@@ -1,0 +1,108 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-brand: #00B386;
+  --color-brand-bright: #00D09C;
+  --color-brand-soft: #EBFCF7;
+  --color-coral: #EB5B3C;
+  --color-coral-soft: #FEF2F0;
+  --color-ink: #1E2233;
+  --color-slate-body: #44475B;
+  --color-muted: #7C7E8C;
+  --color-line: #ECEDF0;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    font-family: var(--font-sans);
+    background-color: #F8F9FB;
+    color: #1E2233;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F8F9FB;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D5D8DF;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #B4B9C5;
+}
+
+@keyframes ndFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nd-reveal {
+  animation: ndFadeUp 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nd-hero-mesh {
+  background-image:
+    radial-gradient(62% 58% at 12% 18%, rgba(0, 208, 156, 0.14), transparent 68%),
+    radial-gradient(48% 50% at 88% 12%, rgba(59, 130, 246, 0.11), transparent 70%),
+    radial-gradient(46% 42% at 72% 88%, rgba(139, 92, 246, 0.08), transparent 72%);
+}
+
+.nd-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(30, 34, 51, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(30, 34, 51, 0.04) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.nd-card-lift {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease;
+}
+
+.nd-card-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px -12px rgba(15, 23, 42, 0.12);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nd-reveal {
+    animation: none;
+  }
+  .nd-card-lift {
+    transition: none;
+  }
+}
