@@ -6,8 +6,15 @@ export type AlgoStrategyId =
   | 'vwap_orb'
   | 'order_blocks'
   | 'sniper'
+  | 'sniper_dual_side'
   | 'hlc_fundflow'
-  | 'hlc_rejection';
+  | 'hlc_rejection'
+  | 'pattern_engulfing_bullish'
+  | 'pattern_engulfing_bearish'
+  | 'pattern_morning_star'
+  | 'pattern_evening_star'
+  | 'pattern_hammer_pinbar'
+  | 'pattern_shooting_star';
 
 export interface AlgoStrategyMeta {
   id: AlgoStrategyId;
@@ -17,6 +24,9 @@ export interface AlgoStrategyMeta {
   timeframes: string;
   summary: string;
   source: 'backtest' | 'snipper';
+  version: '1.0.0';
+  validation: 'EXPERIMENTAL' | 'RESEARCH_ONLY';
+  executionBasis: 'SPOT_SIGNAL_OPTION_EXECUTION' | 'PREMIUM_PAIR' | 'PATTERN_SIGNAL';
 }
 
 export const ALGO_STRATEGY_CATALOG: Record<AlgoStrategyId, AlgoStrategyMeta> = {
@@ -28,6 +38,7 @@ export const ALGO_STRATEGY_CATALOG: Record<AlgoStrategyId, AlgoStrategyMeta> = {
     timeframes: '5m, 15m',
     summary: 'Breaks out of the opening balance box strictly with session VWAP and volume expansion.',
     source: 'backtest',
+    version: '1.0.0', validation: 'EXPERIMENTAL', executionBasis: 'SPOT_SIGNAL_OPTION_EXECUTION',
   },
   order_blocks: {
     id: 'order_blocks',
@@ -37,6 +48,7 @@ export const ALGO_STRATEGY_CATALOG: Record<AlgoStrategyId, AlgoStrategyMeta> = {
     timeframes: '5m, 15m',
     summary: 'Mitigation retest of ATR-verified supply/demand blocks aligned with EMA 20/50 trend.',
     source: 'backtest',
+    version: '1.0.0', validation: 'EXPERIMENTAL', executionBasis: 'SPOT_SIGNAL_OPTION_EXECUTION',
   },
   sniper: {
     id: 'sniper',
@@ -46,6 +58,12 @@ export const ALGO_STRATEGY_CATALOG: Record<AlgoStrategyId, AlgoStrategyMeta> = {
     timeframes: '5m, 15m',
     summary: 'Enters when a pullback sweeps short-term liquidity and snaps back in the trend direction.',
     source: 'backtest',
+    version: '1.0.0', validation: 'EXPERIMENTAL', executionBasis: 'SPOT_SIGNAL_OPTION_EXECUTION',
+  },
+  sniper_dual_side: {
+    id: 'sniper_dual_side', name: 'Premium Dual-Side Sniper', shortName: 'Dual Sniper', category: 'Option Premium Reversal',
+    timeframes: '5m', summary: 'Synchronized CE and PE premium break, reclaim, support reversal and momentum transfer. Requires fresh broker candles.',
+    source: 'snipper', version: '1.0.0', validation: 'EXPERIMENTAL', executionBasis: 'PREMIUM_PAIR',
   },
   hlc_fundflow: {
     id: 'hlc_fundflow',
@@ -55,6 +73,7 @@ export const ALGO_STRATEGY_CATALOG: Record<AlgoStrategyId, AlgoStrategyMeta> = {
     timeframes: '15m',
     summary: '15m candle close across prior-day fundflow strike aligned with CE/PE premium tilt.',
     source: 'snipper',
+    version: '1.0.0', validation: 'EXPERIMENTAL', executionBasis: 'SPOT_SIGNAL_OPTION_EXECUTION',
   },
   hlc_rejection: {
     id: 'hlc_rejection',
@@ -64,15 +83,24 @@ export const ALGO_STRATEGY_CATALOG: Record<AlgoStrategyId, AlgoStrategyMeta> = {
     timeframes: '15m',
     summary: 'Sweep of prior day high/low that closes back inside and breaks the rejection candle.',
     source: 'snipper',
+    version: '1.0.0', validation: 'EXPERIMENTAL', executionBasis: 'SPOT_SIGNAL_OPTION_EXECUTION',
   },
+  pattern_engulfing_bullish: { id: 'pattern_engulfing_bullish', name: 'Bullish Engulfing', shortName: 'ENG+', category: 'Candlestick Pattern', timeframes: '5m, 15m', summary: 'Bullish engulfing pattern on underlying bars; research classification.', source: 'backtest', version: '1.0.0', validation: 'RESEARCH_ONLY', executionBasis: 'PATTERN_SIGNAL' },
+  pattern_engulfing_bearish: { id: 'pattern_engulfing_bearish', name: 'Bearish Engulfing', shortName: 'ENG-', category: 'Candlestick Pattern', timeframes: '5m, 15m', summary: 'Bearish engulfing pattern on underlying bars; research classification.', source: 'backtest', version: '1.0.0', validation: 'RESEARCH_ONLY', executionBasis: 'PATTERN_SIGNAL' },
+  pattern_morning_star: { id: 'pattern_morning_star', name: 'Morning Star', shortName: 'M-STR', category: 'Candlestick Pattern', timeframes: '5m, 15m', summary: 'Morning Star pattern on underlying bars; research classification.', source: 'backtest', version: '1.0.0', validation: 'RESEARCH_ONLY', executionBasis: 'PATTERN_SIGNAL' },
+  pattern_evening_star: { id: 'pattern_evening_star', name: 'Evening Star', shortName: 'E-STR', category: 'Candlestick Pattern', timeframes: '5m, 15m', summary: 'Evening Star pattern on underlying bars; research classification.', source: 'backtest', version: '1.0.0', validation: 'RESEARCH_ONLY', executionBasis: 'PATTERN_SIGNAL' },
+  pattern_hammer_pinbar: { id: 'pattern_hammer_pinbar', name: 'Hammer / Pin Bar', shortName: 'HMR', category: 'Candlestick Pattern', timeframes: '5m, 15m', summary: 'Hammer or pin bar pattern on underlying bars; research classification.', source: 'backtest', version: '1.0.0', validation: 'RESEARCH_ONLY', executionBasis: 'PATTERN_SIGNAL' },
+  pattern_shooting_star: { id: 'pattern_shooting_star', name: 'Shooting Star', shortName: 'S-STR', category: 'Candlestick Pattern', timeframes: '5m, 15m', summary: 'Shooting Star pattern on underlying bars; research classification.', source: 'backtest', version: '1.0.0', validation: 'RESEARCH_ONLY', executionBasis: 'PATTERN_SIGNAL' },
 };
 
 export const ALL_ALGO_STRATEGY_IDS: AlgoStrategyId[] = [
   'vwap_orb',
   'order_blocks',
   'sniper',
+  'sniper_dual_side',
   'hlc_fundflow',
   'hlc_rejection',
+  'pattern_engulfing_bullish', 'pattern_engulfing_bearish', 'pattern_morning_star', 'pattern_evening_star', 'pattern_hammer_pinbar', 'pattern_shooting_star',
 ];
 
 export interface AlgoConfig {
@@ -98,6 +126,16 @@ export interface AlgoConfig {
   brokeragePerTrade: number;
   slippagePoints: number;
   paperCapital: number;
+  riskSizingMode: 'fixed_lot' | 'risk_percent';
+  riskPerTradePct: number;
+  maxRiskPerTradeRs: number;
+  maxOpenRiskRs: number;
+  maxConcurrentPositions: number;
+  maxConsecutiveLosses: number;
+  killSwitch: boolean;
+  sniperStrategyMode: 'AGGRESSIVE' | 'BALANCED' | 'CONSERVATIVE';
+  sniperExitPolicy: 'ORIGINAL_FIXED' | 'BREAK_EVEN' | 'TARGET_TRAIL' | 'ATR_TRAIL' | 'SWING_LOW_TRAIL' | 'REVERSAL_EXIT';
+  sniperReversalPolicy: 'HOLD_EXISTING' | 'EXIT_ON_CONFIRMED_REVERSAL' | 'EXIT_AND_REEVALUATE' | 'EXIT_ON_OWN_INVALIDATION';
   strategyParams: Pick<
     StrategyParameters,
     | 'orbMinutes'
@@ -137,7 +175,7 @@ export interface AlgoPosition {
   exitTime?: number;
   exitSpot?: number;
   exitOptionPrice?: number;
-  exitReason?: 'target' | 'stop_loss' | 'breakeven' | 'auto_squareoff' | 'manual_close' | 'profit_lock' | 'broker_submitted';
+  exitReason?: 'target' | 'stop_loss' | 'breakeven' | 'auto_squareoff' | 'manual_close' | 'profit_lock' | 'broker_submitted' | 'target_2' | 'opposite_reversal' | 'own_invalidation' | 'momentum_deterioration' | 'max_hold' | 'daily_loss_limit' | 'session_close' | 'data_end';
   grossPnlRs: number;
   brokerageRs: number;
   netPnlRs: number;
@@ -146,6 +184,19 @@ export interface AlgoPosition {
   brokerOrderId?: string;
   signalReason: string;
   priceSource: 'upstox_live' | 'spot_delta_sim';
+  signalId?: string;
+  signalVersion?: string;
+  configurationFingerprint?: string;
+  expiry?: string;
+  priceBasis?: 'underlying_spot' | 'option_premium';
+  dataSourceClassification?: 'LIVE_BROKER' | 'HISTORICAL_BROKER' | 'DELAYED_INDEX' | 'ESTIMATED_OPTION' | 'SIMULATED' | 'STALE' | 'UNAVAILABLE';
+  target1OptionPrice?: number;
+  target2OptionPrice?: number;
+  mfePoints?: number;
+  maePoints?: number;
+  statutoryChargesRs?: number;
+  slippageRs?: number;
+  managementConfigSnapshot?: Record<string, string | number | boolean>;
 }
 
 export interface AlgoLogEvent {
@@ -173,6 +224,9 @@ export interface AlgoCandidateSignal {
   reason: string;
   source: string;
   isFresh: boolean;
+  strategyVersion?: string;
+  dataSourceClassification?: 'LIVE_BROKER' | 'HISTORICAL_BROKER' | 'DELAYED_INDEX' | 'ESTIMATED_OPTION' | 'SIMULATED' | 'STALE' | 'UNAVAILABLE';
+  confirmationStatus?: 'PROVISIONAL' | 'CONFIRMED' | 'INVALIDATED';
 }
 
 export interface AlgoSummary {
@@ -245,6 +299,10 @@ export interface AlgoStatusResponse {
   availableMargin: number | null;
   accountMask: string;
   pairAutoArmedSymbol: SymbolId | null;
+  /** False on serverless deployments until durable state and a background worker are configured. */
+  durableStorage?: boolean;
+  backgroundExecution?: boolean;
+  worker?: { running: boolean; browserIndependent: boolean; lastScanAt: number | null; pid: number | null; storage: 'sqlite' | 'unavailable' };
 }
 
 export const ALL_CANDLE_PATTERN_TAGS = ['ENG+', 'ENG-', 'M-STR', 'E-STR', 'HMR', 'S-STR'] as const;
@@ -272,6 +330,18 @@ export const DEFAULT_ALGO_CONFIG: AlgoConfig = {
   brokeragePerTrade: 60,
   slippagePoints: 1.0,
   paperCapital: 100000,
+  riskSizingMode: 'fixed_lot',
+  riskPerTradePct: 1,
+  maxRiskPerTradeRs: 10000,
+  maxOpenRiskRs: 20000,
+  maxConcurrentPositions: 1,
+  maxConsecutiveLosses: 3,
+  // Fresh installs and isolated recovery stores must fail closed until an
+  // operator explicitly reviews the configuration and clears the kill switch.
+  killSwitch: true,
+  sniperStrategyMode: 'CONSERVATIVE',
+  sniperExitPolicy: 'ORIGINAL_FIXED',
+  sniperReversalPolicy: 'HOLD_EXISTING',
   strategyParams: {
     orbMinutes: 30,
     orbVolumeMultiplier: 1.1,

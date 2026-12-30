@@ -1,0 +1,26 @@
+[
+  {
+    "id": "2026-12-29:20:45:hourly",
+    "capturedAt": "2026-12-29T15:15:08.557Z",
+    "sessionDate": "2026-12-29",
+    "kind": "hourly",
+    "giftPrice": 25421.5,
+    "giftPreviousClose": 25421.5,
+    "niftyPreviousClose": 25274.85,
+    "rawGapPoints": 146.65,
+    "rawGapPercent": 0.58,
+    "bias": "up"
+  },
+  {
+    "id": "2026-12-29:21:45:hourly",
+    "capturedAt": "2026-12-29T16:15:11.195Z",
+    "sessionDate": "2026-12-29",
+    "kind": "hourly",
+    "giftPrice": 25477.5,
+    "giftPreviousClose": 25477.5,
+    "niftyPreviousClose": 25274.85,
+    "rawGapPoints": 202.65,
+    "rawGapPercent": 0.8,
+    "bias": "up"
+  }
+]

@@ -1,0 +1,7 @@
+.env*
+!.env.example
+data/.hlc-orders/
+data/algo-state.json
+tests/
+test-results/
+PRODUCTION_AUDIT.md

@@ -8,6 +8,7 @@ import type {
   SymbolId,
 } from '../types/trading';
 import { SYMBOL_CATALOG } from '../types/trading';
+import { earliestTradableOptionDate, istSessionTime } from './marketSession';
 
 const RISK_FREE_RATE = 0.068; // Realistic Indian 91-day T-bill yield proxy
 
@@ -84,16 +85,16 @@ export interface ExpiryChoice {
   daysToExpiry: number;
 }
 
-export function getUpcomingExpiries(): ExpiryChoice[] {
-  const now = new Date();
+export function getUpcomingExpiries(now = new Date()): ExpiryChoice[] {
   const choices: ExpiryChoice[] = [];
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   // NSE Tuesday expiry cycle (matches Dec 29, Jan 05, Jan 12, etc.)
-  const cursor = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const sessionDate = istSessionTime(now).date;
+  const cursor = new Date(`${earliestTradableOptionDate(now)}T00:00:00Z`);
   while (choices.length < 3) {
     if (cursor.getUTCDay() === 2) {
-      const diffMs = cursor.getTime() - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const diffMs = cursor.getTime() - Date.parse(`${sessionDate}T00:00:00Z`);
       const dte = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)));
       const y = cursor.getUTCFullYear();
       const m = String(cursor.getUTCMonth() + 1).padStart(2, '0');
@@ -466,13 +467,16 @@ export function detectCandlePatterns(candles: Candle[]): CandlePatternHit[] {
 export function buildActionableOptionSignals(
   spotCandles: Candle[],
   chain: OptionChainSnapshot,
-  lotSize: number
+  lotSize: number,
+  selectedStrike?: number
 ): ActionableOptionSignal[] {
   if (spotCandles.length < 5 || chain.rows.length === 0) return [];
   const patterns = detectCandlePatterns(spotCandles).filter((p) => p.bias !== 'neutral');
   if (patterns.length === 0) return [];
 
-  const atmRow = chain.rows.find((r) => r.isAtm) ?? chain.rows[Math.floor(chain.rows.length / 2)];
+  const atmRow = (selectedStrike === undefined ? undefined : chain.rows.find((r) => r.strike === selectedStrike))
+    ?? chain.rows.find((r) => r.isAtm)
+    ?? chain.rows[Math.floor(chain.rows.length / 2)];
   const rows = [...patterns].reverse().slice(0, 12);
 
   return rows.map((pat) => {
@@ -507,6 +511,7 @@ export function buildActionableOptionSignals(
       time: pat.time,
       barIndex: pat.barIndex,
       pattern: pat.pattern,
+      patternSource: 'underlying',
       shortTag: pat.shortTag,
       optionType,
       strike: atmRow.strike,

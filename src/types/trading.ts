@@ -165,6 +165,8 @@ export interface BacktestMetrics {
   losses: number;
   breakevens: number;
   winRate: number;
+  allTradeWinRate: number;
+  nonBreakevenWinRate: number;
   profitFactor: number;
   netPnl: number;
   grossProfit: number;
@@ -192,6 +194,7 @@ export interface BacktestResult {
     name: string;
     trades: number;
     winRate: number;
+    nonBreakevenWinRate: number;
     profitFactor: number;
     netPnl: number;
     avgR: number;
@@ -310,6 +313,7 @@ export interface ActionableOptionSignal {
   time: number;
   barIndex: number;
   pattern: string;
+  patternSource: 'underlying';
   shortTag: string;
   optionType: 'CE' | 'PE';
   strike: number;
@@ -332,10 +336,14 @@ export interface OrderTicketDraft {
   symbol: SymbolId;
   contractLabel: string;
   instrumentKey?: string;
+  expiryDate?: string;
   strike: number;
   optionType: 'CE' | 'PE';
   side: 'BUY' | 'SELL';
   ltp: number;
+  delta?: number;
+  spotPrice?: number;
+  source?: 'upstox_live' | 'modelled_from_spot';
   bid?: number;
   ask?: number;
   changePct?: number;

@@ -30,7 +30,7 @@ const ALL_SYMBOLS: SymbolId[] = ['NIFTY50', 'BANKNIFTY', 'SENSEX'];
 
 interface AlgoDeskViewProps {
   onStatusChange?: (armed: boolean, mode: AlgoMode) => void;
-  onNavigateTab: (tab: 'backtest' | 'snipper') => void;
+  onNavigateTab: (tab: 'backtest' | 'snipper' | 'automation') => void;
   onRequestModeChange?: (mode: AlgoMode) => void;
   globalMode?: AlgoMode;
 }
@@ -49,7 +49,19 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
   const [evalTimeframe, setEvalTimeframe] = useState<'5m' | '15m'>('5m');
   const [evalBusy, setEvalBusy] = useState(false);
   const [evalResult, setEvalResult] = useState<StrategyEvalResponse | null>(null);
-
+  const [automation, setAutomation] = useState<Record<string, unknown> | null>(null);
+  const [automationBusy, setAutomationBusy] = useState(false);
+  const automationAction = async (action: string, method = 'POST') => {
+    setAutomationBusy(true);
+    try {
+      const response = await fetch(`/api/automation/${action}`, { method, headers: { 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : '{}', cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+      if (!response.ok) throw new Error(String(payload.error ?? `HTTP ${response.status}`));
+      if (action === 'status') setAutomation(payload);
+      else { setNotice({ tone: 'ok', text: action === 'start' ? 'Monitoring enabled; trading remains unchanged.' : `${action} completed.` }); const refresh = await fetch('/api/automation/status'); if (refresh.ok) setAutomation(await refresh.json() as Record<string, unknown>); }
+    } catch (error) { setNotice({ tone: 'warn', text: error instanceof Error ? error.message : 'Automation request failed.' }); }
+    finally { setAutomationBusy(false); }
+  };
   const applyServerStatus = useCallback(
     (data: AlgoStatusResponse, forceDraft = false) => {
       setStatus(data);
@@ -88,6 +100,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
 
   useEffect(() => {
     void fetchStatus(true);
+    void automationAction('status', 'GET');
     const id = window.setInterval(() => {
       void fetchStatus(false);
     }, 8000);
@@ -304,9 +317,10 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
             <span className="ml-2 font-mono text-xs text-[#667085]">{status.istLabel}</span>
             <span className="mx-1.5 text-[#CBD0D8]">·</span>
             <span className={status.marketOpen ? 'text-[#008B68] font-medium' : 'text-[#8A6500] font-medium'}>
-              {status.marketOpen ? 'Market Open' : 'Market Closed'}
+              {status.marketOpen ? 'Strategy session open' : 'Strategy session closed'}
             </span>
           </p>
+          <p className="mt-1 text-[11px] text-[#667085]">Local worker: <b className={status.worker?.running ? 'text-[#008B68]' : 'text-[#C94126]'}>{status.worker?.running ? 'running without browser' : 'not running'}</b> · Store: <b>{status.worker?.storage ?? (status.durableStorage ? 'local' : 'unavailable')}</b> · Upstox token: <b>{status.hasUpstoxToken ? 'configured; freshness validated per scan' : 'not configured'}</b></p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -348,6 +362,11 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
         </div>
       </div>
 
+      <section aria-label="Automation status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D8EAE5] bg-[#F7FCFA] px-4 py-3">
+        <div className="min-w-0"><p className="text-xs font-semibold text-[#1E2233]">Automation · {automation ? (automation.enabled ? 'Monitoring ON' : 'Monitoring OFF') : 'status unavailable'}</p><p className="mt-1 truncate text-[11px] text-[#667085]">Worker {String(automation?.scheduler ?? 'unavailable')} · Telegram alerts {automation?.telegramEnabled ? 'ON' : 'OFF'} · Trading PAPER {automation?.armed === false && automation?.killSwitch === true ? 'disarmed, kill switch active' : 'safety state unavailable'}</p>{Boolean(automation?.lastError) && <p role="status" className="mt-1 text-[11px] text-[#C94126]">{String(automation?.lastError)}</p>}</div>
+        <div className="flex shrink-0 items-center gap-2"><button type="button" disabled={automationBusy} onClick={() => void automationAction('status', 'GET')} className="rounded-lg border border-[#CBD5D1] bg-white px-3 py-2 text-xs font-semibold disabled:opacity-50">{automationBusy ? 'Refreshing…' : 'Refresh'}</button><button type="button" onClick={() => onNavigateTab('automation')} className="rounded-lg bg-[#00B386] px-3 py-2 text-xs font-semibold text-white">Open Automation Center</button></div>
+      </section>
+
       {notice && (
         <div
           role="status"
@@ -370,6 +389,15 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           <button type="button" onClick={() => setNotice(null)} className="cursor-pointer opacity-70 hover:opacity-100">
             <X className="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+
+      {status.backgroundExecution === false && (
+        <div role="status" className="flex items-start gap-2 rounded-lg border border-[#F6D98A] bg-[#FFF8E8] px-4 py-3 text-xs text-[#765800]">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Hosted Algo automation is paused: this deployment has no durable paper state or always-on scanner. Start the project’s persistent local server for paper execution, or connect durable storage and a scheduled worker before enabling hosted automation.
+          </span>
         </div>
       )}
 
@@ -830,6 +858,8 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-xs font-semibold text-[#1E2233]">
                         <span>{meta.shortName}</span>
+                        <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5 font-mono text-[9px] text-[#667085]">{meta.version}</span>
+                        <span className="text-[9px] font-normal uppercase tracking-wide text-[#8A6500]">{meta.validation}</span>
                         <span className="text-[10px] font-normal text-[#7C7E8C]">
                           {meta.timeframes}
                         </span>
@@ -842,10 +872,68 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 );
               })}
             </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3 pt-3 border-t border-[#ECEDF0]">
+              <label className="space-y-1 block">
+                <span className="text-[11px] text-[#7C7E8C]">Dual Sniper confirmation</span>
+                <select value={draft.sniperStrategyMode} onChange={(event) => updateDraft('sniperStrategyMode', event.target.value as AlgoConfig['sniperStrategyMode'])} className="w-full px-2.5 py-1.5 text-xs bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]">
+                  <option value="AGGRESSIVE">Aggressive warnings (no auto-entry)</option>
+                  <option value="BALANCED">Balanced candle confirmation</option>
+                  <option value="CONSERVATIVE">Conservative high-break confirmation</option>
+                </select>
+              </label>
+              <label className="space-y-1 block">
+                <span className="text-[11px] text-[#7C7E8C]">Dual Sniper exit policy</span>
+                <select value={draft.sniperExitPolicy} onChange={(event) => updateDraft('sniperExitPolicy', event.target.value as AlgoConfig['sniperExitPolicy'])} className="w-full px-2.5 py-1.5 text-xs bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]">
+                  <option value="ORIGINAL_FIXED">Original fixed stop / target</option>
+                  <option value="BREAK_EVEN">Cost-adjusted break-even</option>
+                  <option value="TARGET_TRAIL">Target trailing stop</option>
+                  <option value="ATR_TRAIL">ATR trailing stop</option>
+                  <option value="SWING_LOW_TRAIL">Completed swing-low trail</option>
+                  <option value="REVERSAL_EXIT">Momentum deterioration exit</option>
+                </select>
+              </label>
+              <label className="space-y-1 block">
+                <span className="text-[11px] text-[#7C7E8C]">Opposite-side policy</span>
+                <select value={draft.sniperReversalPolicy} onChange={(event) => updateDraft('sniperReversalPolicy', event.target.value as AlgoConfig['sniperReversalPolicy'])} className="w-full px-2.5 py-1.5 text-xs bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]">
+                  <option value="HOLD_EXISTING">Hold existing</option>
+                  <option value="EXIT_ON_CONFIRMED_REVERSAL">Exit on confirmed reversal</option>
+                  <option value="EXIT_AND_REEVALUATE">Exit and reevaluate opposite entry</option>
+                  <option value="EXIT_ON_OWN_INVALIDATION">Exit on own invalidation</option>
+                </select>
+              </label>
+            </div>
           </div>
 
           {/* Numeric Risk Limits */}
           <div className="grid grid-cols-2 gap-3 pt-1 border-t border-[#ECEDF0]">
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[#7C7E8C]">Risk sizing</span>
+              <select value={draft.riskSizingMode} onChange={(e) => updateDraft('riskSizingMode', e.target.value as AlgoConfig['riskSizingMode'])} className="w-full px-2.5 py-1.5 text-xs bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]"><option value="fixed_lot">Fixed lots, risk capped</option><option value="risk_percent">Risk percentage</option></select>
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[#7C7E8C]">Risk per trade (%)</span>
+              <input type="number" min={0.1} max={10} step={0.1} value={draft.riskPerTradePct} onChange={(e) => updateDraft('riskPerTradePct', Math.max(0.1, Number(e.target.value) || 0.1))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]" />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[#7C7E8C]">Maximum risk / trade (₹)</span>
+              <input type="number" min={500} step={500} value={draft.maxRiskPerTradeRs} onChange={(e) => updateDraft('maxRiskPerTradeRs', Math.max(500, Number(e.target.value) || 500))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]" />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[#7C7E8C]">Maximum open risk (₹)</span>
+              <input type="number" min={500} step={500} value={draft.maxOpenRiskRs} onChange={(e) => updateDraft('maxOpenRiskRs', Math.max(500, Number(e.target.value) || 500))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]" />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[#7C7E8C]">Max concurrent positions</span>
+              <input type="number" min={1} max={10} value={draft.maxConcurrentPositions} onChange={(e) => updateDraft('maxConcurrentPositions', Math.max(1, Number(e.target.value) || 1))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]" />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[#7C7E8C]">Max consecutive losses</span>
+              <input type="number" min={1} max={25} value={draft.maxConsecutiveLosses} onChange={(e) => updateDraft('maxConsecutiveLosses', Math.max(1, Number(e.target.value) || 1))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]" />
+            </label>
+            <label className="col-span-2 flex items-center gap-2 text-[11px] font-semibold text-[#C94126]">
+              <input type="checkbox" checked={draft.killSwitch} onChange={(e) => updateDraft('killSwitch', e.target.checked)} className="accent-[#C94126]" />
+              Kill switch — blocks all new PAPER entries until explicitly cleared while disarmed.
+            </label>
             <label className="space-y-1 block">
               <span className="text-[11px] text-[#7C7E8C]">Timeframe</span>
               <select
@@ -1304,7 +1392,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                         <td className="px-4 py-2.5 text-right">
                           <button
                             type="button"
-                            disabled={busy}
+                            disabled={busy || draft.mode !== 'paper' || !cand.isFresh}
                             onClick={() =>
                               void callAction(
                                 'simulate-trade',
@@ -1315,7 +1403,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                             }
                             className="px-2.5 py-1 text-[11px] font-sans font-semibold text-[#008B68] bg-[#EBFCF7] border border-[#BFECE0] rounded hover:bg-[#DCF7EF] disabled:opacity-50 cursor-pointer whitespace-nowrap"
                           >
-                            Test Paper
+                            {draft.mode !== 'paper' ? 'Paper mode only' : cand.isFresh ? 'Test Paper' : 'Stale signal'}
                           </button>
                         </td>
                       </tr>

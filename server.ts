@@ -5,14 +5,26 @@ import { mountHlcTrading } from './hlcTrading';
 import { mountAlgoEngine } from './algoEngine';
 import { fetchMarketNewsSentiment } from './newsService';
 import dotenv from 'dotenv';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
+import {
+  assertLiveTradingDisabled,
+  clearAuthCookies,
+  isAppAuthenticated,
+  isAppConfigured,
+  safetyMiddleware,
+  setSessionCookie,
+  setUpstoxTokenCookie,
+  verifyPassword,
+} from './serverSafety';
 import {
   DEFAULT_SNIPPER_FORMULA,
   deriveSnipperRecord,
   isSnipperFormulaId,
+  isSnipperTradingDate,
+  nextSnipperTradingDate,
+  snipperInputLevelsFromClose,
   SNIPPER_FACTOR,
   SNIPPER_FORMULAS,
   SNIPPER_SEED,
@@ -21,13 +33,43 @@ import {
 } from './src/engine/snipper';
 import { closedHlcBars } from './src/engine/hlcReplay';
 import { getIstDateKey } from './src/engine/indicators';
+import {
+  buildGiftPremarketBacktest,
+  createGiftSnapshot,
+  GIFT_NIFTY_INSTRUMENT_KEY,
+  GIFT_NIFTY_SOURCE_DELAY_SECONDS,
+  type GiftNiftySnapshot,
+} from './src/engine/giftNifty';
+import { earliestTradableOptionDate, snipperForecastTargetDate } from './src/engine/marketSession';
+import { aggregateSessionCandles, verifiedOptionSessionClose } from './src/engine/sessionCandles';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const envFilePath = path.join(__dirname, '.env');
-const snipperDbPath = path.join(__dirname, 'data', 'snipper-records.json');
+const snipperDbPath = [path.join(__dirname, 'data', 'snipper-records.json'), path.join(process.cwd(), 'data', 'snipper-records.json')].find((p) => existsSync(p)) ?? path.join(__dirname, 'data', 'snipper-records.json');
+const giftNiftySnapshotsPath = [path.join(__dirname, 'data', 'gift-nifty-snapshots.json'), path.join(process.cwd(), 'data', 'gift-nifty-snapshots.json')].find((p) => existsSync(p)) ?? path.join(__dirname, 'data', 'gift-nifty-snapshots.json');
+const marketArchiveDir = path.join(__dirname, 'data', 'historical', 'archive');
+
+type ArchivedMarketCandle = { time: number; open: number; high: number; low: number; close: number; volume: number };
+function persistUpstoxMarketCandles(fileKey: string, metadata: Record<string, unknown>, candles: ArchivedMarketCandle[]): 'local_file' | 'hosted_ephemeral' | 'not_written' {
+  if (process.env.VERCEL) return 'hosted_ephemeral';
+  if (!candles.length || !/^[A-Z0-9_-]{1,80}$/.test(fileKey)) return 'not_written';
+  const filePath = path.join(marketArchiveDir, `${fileKey}.json`);
+  let previous: { candles?: ArchivedMarketCandle[] } = {};
+  try { if (existsSync(filePath)) previous = JSON.parse(readFileSync(filePath, 'utf8')); } catch { previous = {}; }
+  const merged = new Map<number, ArchivedMarketCandle>();
+  for (const candle of [...(previous.candles ?? []), ...candles]) {
+    if (Number.isInteger(candle.time) && [candle.open, candle.high, candle.low, candle.close, candle.volume].every(Number.isFinite) && candle.low > 0 && candle.high >= Math.max(candle.open, candle.close, candle.low) && candle.low <= Math.min(candle.open, candle.close, candle.high) && candle.volume >= 0) merged.set(candle.time, candle);
+  }
+  const output = { version: 1, source: 'Upstox authorized API', archivedAt: new Date().toISOString(), ...metadata, candles: [...merged.values()].sort((a, b) => a.time - b.time).slice(-5000) };
+  mkdirSync(marketArchiveDir, { recursive: true });
+  const tempPath = `${filePath}.${process.pid}.tmp`;
+  try { writeFileSync(tempPath, `${JSON.stringify(output)}\n`, { encoding: 'utf8', mode: 0o600 }); renameSync(tempPath, filePath); }
+  catch (error) { if (existsSync(tempPath)) unlinkSync(tempPath); throw error; }
+  return 'local_file';
+}
 
 function readSnipperDatabase(): SnipperRecord[] {
   if (!existsSync(snipperDbPath)) return SNIPPER_SEED;
@@ -51,6 +93,28 @@ function writeSnipperDatabase(records: SnipperRecord[]) {
   }
 }
 
+function readGiftNiftySnapshots(): GiftNiftySnapshot[] {
+  if (!existsSync(giftNiftySnapshotsPath)) return [];
+  try {
+    const snapshots = JSON.parse(readFileSync(giftNiftySnapshotsPath, 'utf8')) as GiftNiftySnapshot[];
+    return Array.isArray(snapshots) ? snapshots : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeGiftNiftySnapshots(snapshots: GiftNiftySnapshot[]) {
+  mkdirSync(path.dirname(giftNiftySnapshotsPath), { recursive: true });
+  const tempPath = `${giftNiftySnapshotsPath}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tempPath, `${JSON.stringify(snapshots, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    renameSync(tempPath, giftNiftySnapshotsPath);
+  } catch (error) {
+    if (existsSync(tempPath)) unlinkSync(tempPath);
+    throw error;
+  }
+}
+
 function isSnipperRecord(value: unknown): value is SnipperRecord {
   if (!value || typeof value !== 'object') return false;
   const record = value as Partial<SnipperRecord>;
@@ -58,6 +122,9 @@ function isSnipperRecord(value: unknown): value is SnipperRecord {
   return typeof record.id === 'string' && typeof record.date === 'string'
     && ['NIFTY50', 'SENSEX', 'BANKNIFTY'].includes(String(record.symbol))
     && (record.inputDate === undefined || (typeof record.inputDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(record.inputDate)))
+    && (record.expiry === undefined || (typeof record.expiry === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(record.expiry)))
+    && (record.closeSource === undefined || record.closeSource === 'UPSTOX_DAILY_OHLC')
+    && (record.premiumSource === undefined || record.premiumSource === 'UPSTOX_HISTORICAL_CANDLES')
     && (record.sessionStatus === undefined || record.sessionStatus === 'trading' || record.sessionStatus === 'holiday')
     && numeric.every((number) => typeof number === 'number' && Number.isFinite(number) && number >= 0);
 }
@@ -208,10 +275,13 @@ function sanitizeRangeForInterval(interval: TimeframeId, requested: RangeId): Ra
   if (interval === '15m' && (requested === '6mo' || requested === '1y')) {
     return '1mo';
   }
-  if (interval === '1h' && requested === '1y') {
-    return '6mo';
-  }
   return requested;
+}
+
+function maxHistoryCandles(interval: TimeframeId): number {
+  if (interval === '1h') return 2600;
+  if (interval === '1d') return 1500;
+  return 750;
 }
 
 // In-memory caches
@@ -228,9 +298,11 @@ const INSTRUMENT_KEY_REGEX = /^(NSE_INDEX|NSE_FO|BSE_INDEX|BSE_FO)\|[A-Za-z0-9 _
 
 async function resolveContractMeta(
   cfg: SymbolConfig,
-  accessToken: string
+  accessToken: string,
+  requiredSessionDate = earliestTradableOptionDate(new Date())
 ): Promise<{ nearestExpiry?: string; lotSize?: number; strikeStep?: number; error?: string } | null> {
-  const cached = contractMetaCache.get(cfg.id);
+  const cacheKey = `${cfg.id}:${requiredSessionDate}`;
+  const cached = contractMetaCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return {
       nearestExpiry: cached.nearestExpiry,
@@ -268,12 +340,11 @@ async function resolveContractMeta(
   const list = json?.data ?? [];
   if (list.length === 0) return { error: 'Upstox returned no option contracts for this index.' };
 
-  const todayIst = formatIsoDate(new Date(Date.now() + IST_OFFSET_SEC * 1000));
   const futureExpiries = Array.from(
     new Set(
       list
         .map((x) => x.expiry ?? '')
-        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= todayIst)
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= requiredSessionDate)
     )
   ).sort();
 
@@ -295,7 +366,7 @@ async function resolveContractMeta(
     if (diffs.length > 0) strikeStep = Math.min(...diffs);
   }
 
-  contractMetaCache.set(cfg.id, {
+  contractMetaCache.set(cacheKey, {
     expiresAt: Date.now() + 60 * 60 * 1000,
     nearestExpiry,
     lotSize,
@@ -309,43 +380,6 @@ function formatIsoDate(date: Date): string {
   const m = String(date.getUTCMonth() + 1).padStart(2, '0');
   const d = String(date.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
-}
-
-function aggregateCandlesToMinutes(raw: Candle[], targetMinutes: number): Candle[] {
-  if (targetMinutes <= 1 || targetMinutes >= 375) return raw;
-  const buckets = new Map<number, Candle>();
-  const bucketSec = targetMinutes * 60;
-  // Align buckets to NSE session open 09:15 IST (555 min past midnight IST)
-  const sessionOpenOffsetSec = (9 * 60 + 15) * 60;
-
-  for (const bar of raw) {
-    const istSec = bar.time + IST_OFFSET_SEC;
-    const dayStartIst = Math.floor(istSec / 86400) * 86400;
-    const openIst = dayStartIst + sessionOpenOffsetSec;
-    const sinceOpen = istSec - openIst;
-    if (sinceOpen < 0 || sinceOpen >= 375 * 60) continue;
-    const bucketIst = openIst + Math.floor(sinceOpen / bucketSec) * bucketSec;
-    const bucketUtc = bucketIst - IST_OFFSET_SEC;
-
-    const existing = buckets.get(bucketUtc);
-    if (!existing) {
-      buckets.set(bucketUtc, {
-        time: bucketUtc,
-        open: bar.open,
-        high: bar.high,
-        low: bar.low,
-        close: bar.close,
-        volume: bar.volume,
-      });
-    } else {
-      existing.high = Math.max(existing.high, bar.high);
-      existing.low = Math.min(existing.low, bar.low);
-      existing.close = bar.close;
-      existing.volume += bar.volume;
-    }
-  }
-
-  return Array.from(buckets.values()).sort((a, b) => a.time - b.time);
 }
 
 function parseUpstoxRows(rows: Array<[string, number, number, number, number, number]>): Candle[] {
@@ -412,7 +446,7 @@ async function fetchUpstoxSeries(
     upstoxUnit === '1minute'
       ? Math.min(requestedDays, 28)
       : upstoxUnit === '30minute'
-      ? Math.min(requestedDays, 180)
+      ? Math.min(requestedDays, 365)
       : requestedDays;
 
   const fromDate = new Date(now.getTime() - lookbackDays * 86400 * 1000);
@@ -451,11 +485,11 @@ async function fetchUpstoxSeries(
   let sorted = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
 
   if (interval === '5m' && upstoxUnit === '1minute') {
-    sorted = aggregateCandlesToMinutes(sorted, 5);
+    sorted = aggregateSessionCandles(sorted, 5);
   } else if (interval === '15m' && upstoxUnit === '1minute') {
-    sorted = aggregateCandlesToMinutes(sorted, 15);
+    sorted = aggregateSessionCandles(sorted, 15);
   } else if (interval === '1h' && upstoxUnit === '30minute') {
-    sorted = aggregateCandlesToMinutes(sorted, 60);
+    sorted = aggregateSessionCandles(sorted, 60);
   }
 
   if (sorted.length < 5) return null;
@@ -474,7 +508,7 @@ async function fetchUpstoxSeries(
   }
 
   return {
-    candles: sorted.slice(-750),
+    candles: sorted.slice(-maxHistoryCandles(interval)),
     volumeEstimated,
   };
 }
@@ -647,20 +681,27 @@ function generateCalibratedArchive(
   }
 
   // Keep candle count responsive for instant chart + strategy compute
-  return candles.slice(-750);
+  return candles.slice(-maxHistoryCandles(interval));
 }
 
 async function fetchYahooHistory(
   cfg: SymbolConfig,
   interval: TimeframeId,
-  range: RangeId
+  range: RangeId | 'max',
+  maxCandles = maxHistoryCandles(interval),
+  timeoutMs = 7500
 ): Promise<{ candles: Candle[]; volumeEstimated: boolean } | null> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 7500);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const encodedTicker = encodeURIComponent(cfg.yahooTicker);
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodedTicker}?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}&includePrePost=false`;
+    const archiveStart = range === 'max' ? Math.floor((Date.now() - 16 * 366 * 86400 * 1000) / 1000) : 0;
+    const archiveEnd = Math.floor(Date.now() / 1000);
+    const historyQuery = range === 'max'
+      ? `interval=1d&period1=${archiveStart}&period2=${archiveEnd}`
+      : `interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`;
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodedTicker}?${historyQuery}&includePrePost=false`;
 
     const resp = await fetch(url, {
       signal: controller.signal,
@@ -764,7 +805,7 @@ async function fetchYahooHistory(
     }
 
     return {
-      candles: deduped.slice(-750),
+      candles: deduped.slice(-maxCandles),
       volumeEstimated,
     };
   } catch {
@@ -774,10 +815,51 @@ async function fetchYahooHistory(
   }
 }
 
-async function startServer() {
+function getBaseAppUrl(req: Request): string {
+  const configured = process.env.APP_URL?.trim();
+  if (configured) return configured.replace(/\/$/, '');
+  const forwardedHost = (req.get('x-forwarded-host') ?? '').split(',')[0].trim();
+  const host = forwardedHost || req.get('host') || '';
+  const forwardedProto = (req.get('x-forwarded-proto') ?? '').split(',')[0].trim();
+  if (host) return `${forwardedProto || (process.env.VERCEL ? 'https' : 'http')}://${host}`;
+  if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`;
+  return 'http://localhost:3000';
+}
+
+export async function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
+  app.use('/api', safetyMiddleware);
+
+  const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+  app.get('/api/auth/session', (req: Request, res: Response) => {
+    res.json({ configured: isAppConfigured(), authenticated: isAppAuthenticated(req) });
+  });
+
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    const ip = req.get('x-forwarded-for')?.split(',')[0].trim() || req.ip || 'local';
+    const now = Date.now();
+    const attempt = loginAttempts.get(ip);
+    if (attempt && attempt.resetAt > now && attempt.count >= 8) {
+      res.status(429).json({ error: 'Too many login attempts. Try again later.' });
+      return;
+    }
+    if (!verifyPassword(req.body?.password)) {
+      const next = attempt && attempt.resetAt > now ? attempt.count + 1 : 1;
+      loginAttempts.set(ip, { count: next, resetAt: now + 15 * 60_000 });
+      res.status(401).json({ error: 'Invalid password.' });
+      return;
+    }
+    loginAttempts.delete(ip);
+    setSessionCookie(res, req);
+    res.json({ authenticated: true });
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    clearAuthCookies(res, req);
+    res.json({ authenticated: false });
+  });
 
   // Protect mutating broker/algo endpoints with same-origin CSRF check while
   // supporting both localhost and reverse-proxied preview hosts (iframe-safe).
@@ -806,7 +888,344 @@ async function startServer() {
   mountHlcTrading(app, SYMBOLS, orderDirectory, autoActive);
 
   let snipperRecords = readSnipperDatabase();
-  if (!existsSync(snipperDbPath)) writeSnipperDatabase(snipperRecords);
+  let giftNiftySnapshots = readGiftNiftySnapshots();
+  if (!process.env.VERCEL && !existsSync(snipperDbPath)) writeSnipperDatabase(snipperRecords);
+
+  const snipperAutomationStatus: {
+    lastAttemptAt: string | null;
+    lastCompletedAt: string | null;
+    lastGenerated: string[];
+    lastError: string | null;
+    lastStatus: 'READY' | 'PARTIAL' | 'BLOCKED' | null;
+    targetDate: string | null;
+  } = { lastAttemptAt: null, lastCompletedAt: null, lastGenerated: [], lastError: null, lastStatus: null, targetDate: null };
+  let snipperAutomationRunning = false;
+
+  const latestCompleteSession = (candles: Candle[]) => {
+    const sessions = new Map<string, Candle[]>();
+    for (const candle of candles) {
+      const date = getIstDateKey(candle.time);
+      const ist = new Date((candle.time + IST_OFFSET_SEC) * 1000);
+      const minute = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+      if (minute < 555 || minute > 930) continue;
+      const session = sessions.get(date) ?? [];
+      session.push(candle);
+      sessions.set(date, session);
+    }
+    const eligible = [...sessions.entries()]
+      .filter(([, bars]) => {
+        const last = bars.reduce((latest, bar) => Math.max(latest, bar.time), 0);
+        const ist = new Date((last + IST_OFFSET_SEC) * 1000);
+        const minute = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+        return bars.length >= 70 && minute >= 925;
+      })
+      .sort(([a], [b]) => b.localeCompare(a));
+    const [date, bars] = eligible[0] ?? [];
+    if (!date || !bars) return null;
+    const ordered = [...bars].sort((a, b) => a.time - b.time);
+    return {
+      date,
+      high: Math.max(...ordered.map((bar) => bar.high)),
+      low: Math.min(...ordered.map((bar) => bar.low)),
+      close: ordered[ordered.length - 1].close,
+    };
+  };
+
+  const getVerifiedFinalIndexOhlc = async (cfg: SymbolConfig, token: string, inputDate: string) => {
+    const url = `https://api.upstox.com/v3/market-quote/ohlc?instrument_key=${encodeURIComponent(cfg.upstoxInstrumentKey)}&interval=1d`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    let response: globalThis.Response;
+    try {
+      response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
+    } finally { clearTimeout(timeout); }
+    if (!response.ok) throw new Error(`Upstox final daily OHLC returned HTTP ${response.status}.`);
+    const payload = (await response.json()) as { status?: string; data?: Record<string, { instrument_token?: string; live_ohlc?: { open?: number; high?: number; low?: number; close?: number; ts?: number } }> };
+    const quote = Object.values(payload.data ?? {}).find((row) => row.instrument_token === cfg.upstoxInstrumentKey);
+    const ohlc = quote?.live_ohlc;
+    const timestamp = Number(ohlc?.ts);
+    if (payload.status !== 'success' || !ohlc || !Number.isFinite(timestamp) || getIstDateKey(Math.floor(timestamp / 1000)) !== inputDate) {
+      throw new Error(`Upstox final daily OHLC is unavailable for ${inputDate}; continuous-session candle close cannot replace CAS close.`);
+    }
+    const { open, high, low, close } = ohlc;
+    if (![open, high, low, close].every((value) => typeof value === 'number' && Number.isFinite(value) && value > 0)
+      || high! < Math.max(open!, close!) || low! > Math.min(open!, close!)) {
+      throw new Error('Upstox returned an invalid final daily OHLC.');
+    }
+    return { high: Number(high), low: Number(low), close: Number(close) };
+  };
+
+  const getVerifiedOptionCloses = async (
+    cfg: SymbolConfig,
+    token: string,
+    expiry: string,
+    ceStrike: number,
+    peStrike: number,
+    inputDate: string
+  ) => {
+    const url = `https://api.upstox.com/v2/option/chain?instrument_key=${encodeURIComponent(cfg.upstoxInstrumentKey)}&expiry_date=${encodeURIComponent(expiry)}`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    let response: globalThis.Response;
+    try {
+      response = await fetch(url, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (!response.ok) throw new Error(`Upstox option chain returned HTTP ${response.status}.`);
+    const payload = (await response.json()) as {
+      status?: string;
+      data?: Array<{
+        strike_price?: number;
+        call_options?: { instrument_key?: string };
+        put_options?: { instrument_key?: string };
+      }>;
+    };
+    if (payload.status !== 'success') throw new Error('Upstox did not return a successful option-chain response.');
+    const rows = payload.data ?? [];
+    const callKey = rows.find((row) => row.strike_price === ceStrike)?.call_options?.instrument_key;
+    const putKey = rows.find((row) => row.strike_price === peStrike)?.put_options?.instrument_key;
+    const segment = cfg.id === 'SENSEX' ? 'BSE_FO|' : 'NSE_FO|';
+    if (!callKey?.startsWith(segment) || !putKey?.startsWith(segment)) {
+      throw new Error(`Verified ${expiry} CE/PE contract keys are unavailable at ${ceStrike}/${peStrike}.`);
+    }
+    const [callSeries, putSeries] = await Promise.all([
+      fetchUpstoxSeries(callKey, '5m', '5d', token, 1),
+      fetchUpstoxSeries(putKey, '5m', '5d', token, 1),
+    ]);
+    const ce = verifiedOptionSessionClose(callSeries?.candles ?? [], inputDate, expiry);
+    const pe = verifiedOptionSessionClose(putSeries?.candles ?? [], inputDate, expiry);
+    if (ce === null || pe === null) {
+      throw new Error(`Verified ${inputDate} closing-session CE/PE candles are unavailable at ${ceStrike}/${peStrike}.`);
+    }
+    return { ce, pe };
+  };
+
+  const runSnipperAutomation = async (): Promise<{
+    status: 'READY' | 'PARTIAL' | 'BLOCKED';
+    targetDate: string | null;
+    records: Array<{ symbol: string; date: string; inputDate: string; expiry?: string; close?: number; fundFlow: number; ceStrike: number; peStrike: number; ce: number; pe: number; sniper: number }>;
+    errors: string[];
+  }> => {
+    if (process.env.VERCEL || snipperAutomationRunning) return { status: 'BLOCKED', targetDate: null, records: [], errors: ['Local worker unavailable or forecast already running.'] };
+    snipperAutomationRunning = true;
+    snipperAutomationStatus.lastAttemptAt = new Date().toISOString();
+    snipperAutomationStatus.lastGenerated = [];
+    snipperAutomationStatus.lastError = null;
+    snipperAutomationStatus.lastStatus = null;
+    const errors: string[] = [];
+    const generated: string[] = [];
+    const prepared: Array<{ symbol: string; date: string; inputDate: string; expiry?: string; close?: number; fundFlow: number; ceStrike: number; peStrike: number; ce: number; pe: number; sniper: number }> = [];
+    const today = getIstDateKey(Math.floor(Date.now() / 1000));
+    const expectedTargetDate = snipperForecastTargetDate(new Date());
+    try {
+      const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+      if (!token || /^(your_access_token|replace|changeme|xxx)/i.test(token)) {
+        throw new Error('Upstox session is unavailable or expired. Reconnect before verified closing prices can be used.');
+      }
+
+      for (const symbol of ['NIFTY50', 'BANKNIFTY', 'SENSEX'] as const) {
+        const cfg = SYMBOLS[symbol];
+        try {
+          const scale = symbol === 'BANKNIFTY' ? 1400 : 2000;
+          const upstox = await fetchUpstoxSeries(cfg.upstoxInstrumentKey, '5m', '5d', token, scale);
+          const input = latestCompleteSession(upstox?.candles ?? []);
+          if (!input || !isSnipperTradingDate(input.date)) {
+            throw new Error('No complete Upstox prior cash-session candles are available.');
+          }
+          const date = nextSnipperTradingDate(input.date);
+          if (date !== expectedTargetDate) throw new Error(`Upstox session ${input.date} is stale; expected the latest session inputs for ${expectedTargetDate}.`);
+          const id = `${symbol}:${date}`;
+
+          const finalIndex = await getVerifiedFinalIndexOhlc(cfg, token, input.date);
+          const levels = snipperInputLevelsFromClose(finalIndex.close);
+          const contract = await resolveContractMeta(cfg, token, date);
+          if (!contract?.nearestExpiry) {
+            throw new Error(contract?.error ?? 'Upstox did not provide a current option expiry.');
+          }
+          const premiums = await getVerifiedOptionCloses(
+            cfg, token, contract.nearestExpiry, levels.ceStrike, levels.peStrike, input.date
+          );
+          const verifiedRecord: SnipperRecord = {
+            id,
+            symbol,
+            date,
+            inputDate: input.date,
+            expiry: contract.nearestExpiry,
+            closeSource: 'UPSTOX_DAILY_OHLC',
+            premiumSource: 'UPSTOX_HISTORICAL_CANDLES',
+            high: Number(finalIndex.high.toFixed(2)),
+            low: Number(finalIndex.low.toFixed(2)),
+            close: Number(finalIndex.close.toFixed(2)),
+            fundFlow: levels.fundFlow,
+            ceStrike: levels.ceStrike,
+            peStrike: levels.peStrike,
+            ce: premiums.ce,
+            pe: premiums.pe,
+          };
+          const existing = snipperRecords.find((record) => record.id === id);
+          if (existing) {
+            const matchesVerified = existing.inputDate === input.date && existing.close === verifiedRecord.close && existing.expiry === verifiedRecord.expiry && existing.premiumSource === verifiedRecord.premiumSource && existing.fundFlow === verifiedRecord.fundFlow && existing.ceStrike === verifiedRecord.ceStrike && existing.peStrike === verifiedRecord.peStrike && existing.ce === verifiedRecord.ce && existing.pe === verifiedRecord.pe;
+            if (matchesVerified) {
+              const sniper = deriveSnipperRecord(existing).sniper;
+              prepared.push({ symbol, date, inputDate: input.date, expiry: existing.expiry, close: existing.close, fundFlow: existing.fundFlow, ceStrike: existing.ceStrike, peStrike: existing.peStrike, ce: existing.ce, pe: existing.pe, sniper });
+              continue;
+            }
+            const auditDir = path.join(__dirname, 'data', 'audit', 'snipper-forecast-revisions');
+            mkdirSync(auditDir, { recursive: true });
+            writeFileSync(path.join(auditDir, `${date}-${symbol}-${Date.now()}.json`), `${JSON.stringify({ revisedAt: new Date().toISOString(), previous: existing, verified: verifiedRecord }, null, 2)}\n`, { mode: 0o600 });
+            snipperRecords = snipperRecords.map((record) => record.id === id ? verifiedRecord : record);
+            writeSnipperDatabase(snipperRecords);
+            generated.push(id);
+            prepared.push({ symbol, date, inputDate: input.date, expiry: verifiedRecord.expiry, close: verifiedRecord.close, fundFlow: verifiedRecord.fundFlow, ceStrike: verifiedRecord.ceStrike, peStrike: verifiedRecord.peStrike, ce: verifiedRecord.ce, pe: verifiedRecord.pe, sniper: deriveSnipperRecord(verifiedRecord).sniper });
+            continue;
+          }
+          snipperRecords = [...snipperRecords, verifiedRecord].sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
+          writeSnipperDatabase(snipperRecords);
+          generated.push(id);
+          prepared.push({ symbol, date, inputDate: input.date, expiry: verifiedRecord.expiry, close: verifiedRecord.close, fundFlow: verifiedRecord.fundFlow, ceStrike: verifiedRecord.ceStrike, peStrike: verifiedRecord.peStrike, ce: verifiedRecord.ce, pe: verifiedRecord.pe, sniper: deriveSnipperRecord(verifiedRecord).sniper });
+        } catch (error) {
+          errors.push(`${symbol}: ${error instanceof Error ? error.message : 'record generation failed'}`);
+        }
+      }
+      snipperAutomationStatus.lastGenerated = generated;
+      snipperAutomationStatus.lastError = errors.length ? errors.join(' · ') : null;
+      snipperAutomationStatus.lastCompletedAt = new Date().toISOString();
+      const status = errors.length ? prepared.length ? 'PARTIAL' : 'BLOCKED' : prepared.length === 3 ? 'READY' : prepared.length ? 'PARTIAL' : 'BLOCKED';
+      snipperAutomationStatus.lastStatus = status;
+      snipperAutomationStatus.targetDate = expectedTargetDate;
+      return { status, targetDate: expectedTargetDate, records: prepared, errors };
+    } catch (error) {
+      snipperAutomationStatus.lastError = error instanceof Error ? error.message : 'SNIPPER automation failed.';
+      snipperAutomationStatus.lastCompletedAt = new Date().toISOString();
+      errors.push(snipperAutomationStatus.lastError);
+      snipperAutomationStatus.lastStatus = 'BLOCKED';
+      snipperAutomationStatus.targetDate = expectedTargetDate;
+      return { status: 'BLOCKED', targetDate: expectedTargetDate, records: prepared, errors };
+    } finally {
+      snipperAutomationRunning = false;
+    }
+  };
+
+  let giftTrackerLastError: string | null = null;
+  let giftOverviewCache: { expiresAt: number; payload: Record<string, unknown> } | null = null;
+  let giftCaptureRunning = false;
+
+  const fetchGiftNiftyQuote = async () => {
+    const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    if (!token || /^(your_access_token|replace|changeme|xxx)/i.test(token)) {
+      throw new Error('Connect Upstox to load GIFT Nifty market data.');
+    }
+    const keys = `${GIFT_NIFTY_INSTRUMENT_KEY},NSE_INDEX|Nifty 50`;
+    const raw = await fetchUpstoxJson(
+      `https://api.upstox.com/v3/market-quote/quotes?instrument_key=${encodeURIComponent(keys)}`,
+      token,
+      6500
+    ) as {
+      status?: string;
+      data?: Record<string, {
+        instrument_token?: string;
+        symbol?: string;
+        last_price?: number;
+        prev_close_price?: number;
+        net_change?: number;
+        timestamp?: string;
+        last_trade_time?: string | number;
+        ohlc?: { open?: number; high?: number; low?: number; close?: number };
+      }>;
+    } | null;
+    if (raw?.status !== 'success' || !raw.data) throw new Error('Upstox could not return GIFT Nifty quotes.');
+    const rows = Object.entries(raw.data);
+    const findQuote = (key: string, symbolMatch: RegExp) => rows.find(([entryKey, quote]) =>
+      quote.instrument_token === key || entryKey === key.replace('|', ':') || symbolMatch.test(quote.symbol ?? '')
+    )?.[1];
+    const gift = findQuote(GIFT_NIFTY_INSTRUMENT_KEY, /SGX\s*NIFTY|GIFT\s*NIFTY/i);
+    const nifty = findQuote('NSE_INDEX|Nifty 50', /NIFTY\s*50/i);
+    if (!gift || !nifty || typeof gift.last_price !== 'number' || gift.last_price <= 0) {
+      throw new Error('Upstox returned no usable GIFT Nifty or NIFTY 50 quote.');
+    }
+    const niftyPreviousClose = Number(nifty.prev_close_price ?? nifty.ohlc?.close ?? 0);
+    const giftPreviousClose = Number(gift.prev_close_price ?? gift.ohlc?.close ?? 0);
+    if (niftyPreviousClose <= 0 || giftPreviousClose <= 0) {
+      throw new Error('Prior session close is missing from the Upstox quote.');
+    }
+    const timestamp = gift.timestamp ?? new Date().toISOString();
+    const rawTradeTime = gift.last_trade_time;
+    let exchangeTimestamp: string | undefined;
+    if (typeof rawTradeTime === 'number' && Number.isFinite(rawTradeTime)) {
+      const ms = rawTradeTime < 1_000_000_000_000 ? rawTradeTime * 1000 : rawTradeTime;
+      exchangeTimestamp = new Date(ms).toISOString();
+    } else if (typeof rawTradeTime === 'string' && Number.isFinite(Date.parse(rawTradeTime))) {
+      exchangeTimestamp = new Date(rawTradeTime).toISOString();
+    }
+    return {
+      price: Number(gift.last_price.toFixed(2)),
+      previousClose: giftPreviousClose,
+      niftyPreviousClose,
+      open: Number((gift.ohlc?.open ?? 0).toFixed(2)),
+      high: Number((gift.ohlc?.high ?? 0).toFixed(2)),
+      low: Number((gift.ohlc?.low ?? 0).toFixed(2)),
+      netChange: Number((gift.net_change ?? (gift.last_price - giftPreviousClose)).toFixed(2)),
+      exchangeTimestamp,
+      quoteTimestamp: timestamp,
+      source: 'upstox_global_index',
+      sourceDelaySeconds: GIFT_NIFTY_SOURCE_DELAY_SECONDS,
+    };
+  };
+
+  const captureGiftSnapshot = async (kind: 'hourly' | 'premarket', slot: string) => {
+    if (giftCaptureRunning) return;
+    const id = `${slot}:${kind}`;
+    if (giftNiftySnapshots.some((snapshot) => snapshot.id === id)) return;
+    giftCaptureRunning = true;
+    try {
+      const quote = await fetchGiftNiftyQuote();
+      const now = new Date();
+      const capturedAt = now.toISOString();
+      const sessionDate = getIstDateKey(Math.floor(now.getTime() / 1000));
+      const snapshot = createGiftSnapshot({
+        id,
+        capturedAt,
+        sessionDate,
+        kind,
+        giftPrice: quote.price,
+        giftPreviousClose: quote.previousClose,
+        niftyPreviousClose: quote.niftyPreviousClose,
+        exchangeTimestamp: quote.exchangeTimestamp,
+      });
+      giftNiftySnapshots = [...giftNiftySnapshots, snapshot].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
+      writeGiftNiftySnapshots(giftNiftySnapshots);
+      giftTrackerLastError = null;
+    } catch (error) {
+      giftTrackerLastError = error instanceof Error ? error.message : 'GIFT Nifty tracking failed.';
+    } finally {
+      giftCaptureRunning = false;
+    }
+  };
+
+  const giftTrackerSlotNow = () => {
+    const local = new Date(Date.now() + IST_OFFSET_SEC * 1000);
+    const weekday = local.getUTCDay();
+    if (weekday === 0 || weekday === 6) return null;
+    const hour = local.getUTCHours();
+    const minute = local.getUTCMinutes();
+    const date = formatIsoDate(local);
+    if (hour === 9 && minute === 14) return { kind: 'premarket' as const, slot: `${date}:09:14` };
+    if (minute === 45 && (hour >= 15 || hour <= 2)) {
+      return { kind: 'hourly' as const, slot: `${date}:${String(hour).padStart(2, '0')}:45` };
+    }
+    return null;
+  };
+  if (!process.env.VERCEL) {
+    const timer = setInterval(() => {
+      const slot = giftTrackerSlotNow();
+      if (slot) void captureGiftSnapshot(slot.kind, slot.slot);
+    }, 15_000);
+    timer.unref();
+  }
 
   mountAlgoEngine(app, {
     symbols: SYMBOLS,
@@ -843,7 +1262,27 @@ async function startServer() {
       }
       return { candles: generateCalibratedArchive(cfg, interval, range), source: 'calibrated_archive' };
     },
+    getContractCandles: async (instrumentKey, interval) => {
+      const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+      if (!token || !INSTRUMENT_KEY_REGEX.test(instrumentKey)) return { candles: [], source: 'unavailable' };
+      const series = await fetchUpstoxSeries(instrumentKey, interval, '5d', token, 1);
+      return series?.candles?.length ? { candles: series.candles, source: 'upstox_live' } : { candles: [], source: 'unavailable' };
+    },
+    getOptionQuote: async (instrumentKey) => {
+      const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+      if (!token || !INSTRUMENT_KEY_REGEX.test(instrumentKey)) return { price: 0, source: 'unavailable', time: 0, fresh: false };
+      const payload = await fetchUpstoxJson(
+        `https://api.upstox.com/v2/market-quote/quotes?instrument_key=${encodeURIComponent(instrumentKey)}`,
+        token,
+      );
+      const quoteRows = payload && typeof payload === 'object' && 'data' in payload ? (payload as { data?: Record<string, { instrument_token?: string; last_price?: number; timestamp?: string }> }).data : undefined;
+      const quote = quoteRows ? Object.values(quoteRows).find((row) => row.instrument_token === instrumentKey) : undefined;
+      const time = quote?.timestamp ? Math.floor(Date.parse(quote.timestamp) / 1000) : 0;
+      const age = Date.now() / 1000 - time;
+      return { price: Number(quote?.last_price ?? 0), source: quote ? 'upstox_live' : 'unavailable', time, fresh: Boolean(quote?.last_price && Number.isFinite(age) && age >= -5 && age <= 20) };
+    },
     getSnipperRecords: () => snipperRecords,
+    runSnipperForecast: runSnipperAutomation,
     getPairAutoArmedSymbol: () => autoActive.getArmedSymbol(),
     stopPairAuto: () => autoActive.stop(),
   });
@@ -897,7 +1336,111 @@ async function startServer() {
   });
 
   app.get('/api/snipper/records', (_req: Request, res: Response) => {
-    res.json({ records: snipperRecords });
+    res.json({ records: snipperRecords, durableStorage: !process.env.VERCEL });
+  });
+
+  app.get('/api/snipper/automation', (_req: Request, res: Response) => {
+    const localFileStorage = !process.env.VERCEL;
+    const targetDate = snipperForecastTargetDate(new Date());
+    const savedTargetRecords = snipperRecords.filter((record) => record.date === targetDate);
+    const savedStatus = savedTargetRecords.length === 3 ? 'READY' : savedTargetRecords.length ? 'PARTIAL' : null;
+    res.json({
+      enabled: localFileStorage,
+      storage: localFileStorage ? 'local-file' : 'unavailable',
+      schedule: localFileStorage ? 'Daily after 20:05 IST; the next verified trading session is selected from the exchange calendar. The shared fenced worker recovers a missed same-day job after restart.' : null,
+      telegramConfigured: process.env.TELEGRAM_ENABLED === 'true' && Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim() && process.env.TELEGRAM_CHAT_ID?.trim()),
+      formula: 'Fundflow = nearest 100 to prior session close; CE = Fundflow + 100; PE = Fundflow - 100; SNIPER = (CE premium + PE premium) / 2.',
+      tokenConfigured: Boolean(
+        process.env.UPSTOX_ACCESS_TOKEN?.trim()
+        && !/^(your_access_token|replace|changeme|xxx)/i.test(process.env.UPSTOX_ACCESS_TOKEN.trim())
+      ),
+      running: snipperAutomationRunning,
+      ...snipperAutomationStatus,
+      lastStatus: snipperAutomationStatus.lastStatus ?? savedStatus,
+      targetDate: snipperAutomationStatus.targetDate ?? (savedStatus ? targetDate : null),
+      lastGenerated: snipperAutomationStatus.lastGenerated.length ? snipperAutomationStatus.lastGenerated : savedTargetRecords.map((record) => record.id),
+    });
+  });
+
+  app.get('/api/gift-nifty/overview', async (_req: Request, res: Response) => {
+    const localTrackingEnabled = !process.env.VERCEL;
+    const cached = giftOverviewCache;
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json(cached.payload);
+      return;
+    }
+    try {
+      const quote = await fetchGiftNiftyQuote();
+      const token = process.env.UPSTOX_ACCESS_TOKEN!.trim();
+      const istNow = new Date(Date.now() + IST_OFFSET_SEC * 1000);
+      const toDate = formatIsoDate(istNow);
+      const fromDate = formatIsoDate(new Date(istNow.getTime() - 30 * 86400 * 1000));
+      const instrument = encodeURIComponent(GIFT_NIFTY_INSTRUMENT_KEY);
+      const [historyRaw, intradayRaw, niftySeries, yahooNifty] = await Promise.all([
+        fetchUpstoxJson(
+          `https://api.upstox.com/v3/historical-candle/${instrument}/minutes/1/${toDate}/${fromDate}`,
+          token,
+          9000
+        ),
+        fetchUpstoxJson(
+          `https://api.upstox.com/v3/historical-candle/intraday/${instrument}/minutes/1`,
+          token,
+          9000
+        ),
+        fetchUpstoxSeries(SYMBOLS.NIFTY50.upstoxInstrumentKey, '1d', '1mo', token),
+        fetchYahooHistory(SYMBOLS.NIFTY50, '1d', '1mo'),
+      ]);
+      const historyRows = (historyRaw as { status?: string; data?: { candles?: Array<[string, number, number, number, number, number]> } } | null)?.data?.candles ?? [];
+      const intradayRows = (intradayRaw as { status?: string; data?: { candles?: Array<[string, number, number, number, number, number]> } } | null)?.data?.candles ?? [];
+      const giftMinuteCandles = parseUpstoxRows([...historyRows, ...intradayRows]);
+      const niftyDailyCandles = niftySeries?.candles?.length ? niftySeries.candles : yahooNifty?.candles ?? [];
+      const historicalRows = buildGiftPremarketBacktest(giftMinuteCandles, niftyDailyCandles);
+      const directionalRows = historicalRows.filter((row) => row.indicatedBias !== 'flat');
+      const correctDirectional = directionalRows.filter((row) => row.indicatedBias === row.actualBias).length;
+      const tracking = {
+        enabled: localTrackingEnabled,
+        storage: localTrackingEnabled ? 'local-file' : 'unavailable',
+        lastError: giftTrackerLastError,
+        lastCapturedAt: giftNiftySnapshots.at(-1)?.capturedAt ?? null,
+        hourlySnapshots: giftNiftySnapshots.filter((snapshot) => snapshot.kind === 'hourly').length,
+        premarketSnapshots: giftNiftySnapshots.filter((snapshot) => snapshot.kind === 'premarket').length,
+      };
+      const payload = {
+        connected: true,
+        quote,
+        source: 'Upstox Global Index',
+        sourceDelaySeconds: GIFT_NIFTY_SOURCE_DELAY_SECONDS,
+        tracking,
+        snapshots: giftNiftySnapshots.slice(-72).reverse(),
+        backtest: {
+          rows: historicalRows.slice(0, 20),
+          sampleCount: historicalRows.length,
+          correctCount: historicalRows.filter((row) => row.correct).length,
+          directionalCount: directionalRows.length,
+          directionalCorrectCount: correctDirectional,
+          directionalAccuracy: directionalRows.length ? Number((correctDirectional / directionalRows.length * 100).toFixed(1)) : null,
+        },
+        checkedAt: new Date().toISOString(),
+      };
+      giftOverviewCache = { expiresAt: Date.now() + 45_000, payload };
+      res.set('Cache-Control', 'no-store');
+      res.json(payload);
+    } catch (error) {
+      res.status(503).json({
+        connected: false,
+        error: error instanceof Error ? error.message : 'Unable to load GIFT Nifty data.',
+        tracking: {
+          enabled: localTrackingEnabled,
+          storage: localTrackingEnabled ? 'local-file' : 'unavailable',
+          lastError: giftTrackerLastError,
+          lastCapturedAt: giftNiftySnapshots.at(-1)?.capturedAt ?? null,
+          hourlySnapshots: giftNiftySnapshots.filter((snapshot) => snapshot.kind === 'hourly').length,
+          premarketSnapshots: giftNiftySnapshots.filter((snapshot) => snapshot.kind === 'premarket').length,
+        },
+        snapshots: giftNiftySnapshots.slice(-72).reverse(),
+        backtest: { rows: [], sampleCount: 0, correctCount: 0, directionalCount: 0, directionalCorrectCount: 0, directionalAccuracy: null },
+      });
+    }
   });
 
   app.get('/api/snipper/level-stats', async (req: Request, res: Response) => {
@@ -1024,7 +1567,7 @@ async function startServer() {
       const slipPts = symbolId === 'NIFTY50' ? 3 : symbolId === 'BANKNIFTY' ? 8 : symbolId === 'SENSEX' ? 10 : 3;
       const pct = (n: number, d: number) => (d > 0 ? Number(((n / d) * 100).toFixed(0)) : 0);
 
-      const formulaOrder: SnipperFormulaId[] = ['classic_pivot', 'hybrid_2611', 'original_2611'];
+      const formulaOrder: SnipperFormulaId[] = ['snipper_2611', 'classic_pivot', 'hybrid_2611', 'original_2611'];
       const formulaComparison = formulaOrder.map((fid) => {
         let trades = 0;
         let wins = 0;
@@ -1032,6 +1575,8 @@ async function startServer() {
         let netR = 0;
         let trainR = 0;
         let holdoutR = 0;
+        let trainTrades = 0;
+        let holdoutTrades = 0;
         let netPoints = 0;
         let rrSum = 0;
         let bothInner = 0;
@@ -1084,8 +1629,13 @@ async function startServer() {
           totalR += rMult;
           netR += nR;
           netPoints += nPts;
-          if (rec.date < splitDate) trainR += rMult;
-          else holdoutR += rMult;
+          if (rec.date < splitDate) {
+            trainR += nR;
+            trainTrades++;
+          } else {
+            holdoutR += nR;
+            holdoutTrades++;
+          }
         }
 
         return {
@@ -1098,6 +1648,8 @@ async function startServer() {
           netR: Number(netR.toFixed(1)),
           trainR: Number(trainR.toFixed(1)),
           holdoutR: Number(holdoutR.toFixed(1)),
+          trainTrades,
+          holdoutTrades,
           netPoints: Number(netPoints.toFixed(0)),
           bothInnerPct: pct(bothInner, matchedRecs.length),
           closeInsidePct: pct(closeIn, matchedRecs.length),
@@ -1204,7 +1756,7 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ status: 'ok', service: 'NiftyDesk API' });
+    res.json({ status: 'ok', service: 'NiftyDesk API', liveTradingEnabled: false, appAuthEnabled: isAppConfigured(), durableStorage: !process.env.VERCEL, backgroundExecution: !process.env.VERCEL });
   });
 
   app.get('/api/news/sentiment', async (req: Request, res: Response) => {
@@ -1386,6 +1938,24 @@ async function startServer() {
     }
 
     const cfg = SYMBOLS[rawSymbol];
+    const marketLabel = cfg.id === 'CRUDEOIL'
+      ? 'NYMEX WTI crude oil'
+      : cfg.id === 'GOLD'
+      ? 'COMEX gold'
+      : cfg.id === 'USDINR'
+      ? 'USD/INR FX'
+      : cfg.id === 'SENSEX'
+      ? 'BSE SENSEX'
+      : cfg.displayName;
+    const exchangeLabel = cfg.id === 'CRUDEOIL'
+      ? 'NYMEX'
+      : cfg.id === 'GOLD'
+      ? 'COMEX'
+      : cfg.id === 'USDINR'
+      ? 'FX'
+      : cfg.id === 'SENSEX'
+      ? 'BSE'
+      : 'NSE';
     const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
     const scale = cfg.id === 'BANKNIFTY' ? 1400 : 2000;
 
@@ -1402,15 +1972,15 @@ async function startServer() {
         payload = {
           symbol: cfg.id,
           displayName: cfg.displayName,
-          exchange: 'NSE',
+          exchange: exchangeLabel,
           tradingViewSymbol: cfg.tradingViewSymbol,
           upstoxInstrumentKey: cfg.upstoxInstrumentKey,
           interval: rawInterval,
           range: effectiveRange,
           source: 'upstox_live',
           sourceNote: upstoxResult.volumeEstimated
-            ? 'Live Upstox v2 NSE index candles (historical + intraday) with proxy volume.'
-            : 'Live Upstox v2 NSE index candles (historical + intraday).',
+            ? `Live Upstox v2 ${marketLabel} candles (historical + intraday) with proxy volume.`
+            : `Live Upstox v2 ${marketLabel} candles (historical + intraday).`,
           lotSize: cfg.lotSize,
           tickSize: cfg.tickSize,
           lastUpdated: new Date().toISOString(),
@@ -1426,15 +1996,15 @@ async function startServer() {
         payload = {
           symbol: cfg.id,
           displayName: cfg.displayName,
-          exchange: 'NSE',
+          exchange: exchangeLabel,
           tradingViewSymbol: cfg.tradingViewSymbol,
           upstoxInstrumentKey: cfg.upstoxInstrumentKey,
           interval: rawInterval,
           range: effectiveRange,
           source: 'yahoo_live',
           sourceNote: yahooResult.volumeEstimated
-            ? 'Live NSE index OHLC via Yahoo Finance with range-weighted proxy volume (spot indices carry zero traded volume).'
-            : 'Live NSE historical OHLCV via Yahoo Finance.',
+            ? `Live ${marketLabel} OHLC via Yahoo Finance with range-weighted proxy volume.`
+            : `Live ${marketLabel} historical OHLCV via Yahoo Finance.`,
           lotSize: cfg.lotSize,
           tickSize: cfg.tickSize,
           lastUpdated: new Date().toISOString(),
@@ -1446,14 +2016,14 @@ async function startServer() {
         payload = {
           symbol: cfg.id,
           displayName: cfg.displayName,
-          exchange: 'NSE',
+          exchange: exchangeLabel,
           tradingViewSymbol: cfg.tradingViewSymbol,
           upstoxInstrumentKey: cfg.upstoxInstrumentKey,
           interval: rawInterval,
           range: effectiveRange,
           source: 'calibrated_archive',
           sourceNote:
-            'Calibrated NSE market-session archive (upstream market feed unreachable). Upload a TradingView/NSE CSV or refresh Upstox token.',
+            `SIMULATED synthetic candles — not ${marketLabel} historical or live market data (upstream feed unreachable). Upload a valid history CSV or refresh Upstox token.`,
           lotSize: cfg.lotSize,
           tickSize: cfg.tickSize,
           lastUpdated: new Date().toISOString(),
@@ -1470,13 +2040,51 @@ async function startServer() {
     res.json(payload);
   });
 
+  // Separate, read-only long-term context source. Never fall back to generated
+  // candles here: this view returns real provider data or an explicit error.
+  app.get('/api/nifty/long-history', async (req: Request, res: Response) => {
+    const symbol = String(req.query.symbol ?? 'NIFTY50').toUpperCase() as SymbolId;
+    if (!['NIFTY50', 'BANKNIFTY', 'SENSEX'].includes(symbol)) {
+      res.status(400).json({ error: 'Long-term archive supports NIFTY50, BANKNIFTY, and SENSEX.' });
+      return;
+    }
+
+    const cacheKey = `long-history:${symbol}`;
+    const cached = historyCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      res.json(cached.payload);
+      return;
+    }
+
+    const cfg = SYMBOLS[symbol];
+    const result = await fetchYahooHistory(cfg, '1d', 'max', 6000, 20000);
+    if (!result || result.candles.length < 200) {
+      res.status(503).json({ error: 'Provider did not return enough real daily candles for long-term context. Try again later.' });
+      return;
+    }
+
+    const payload = {
+      symbol,
+      displayName: cfg.displayName,
+      interval: '1d',
+      range: 'max',
+      source: 'yahoo_live',
+      sourceNote: 'Actual Yahoo Finance daily index OHLC. Index volume is unavailable and is not used for this research view. This is spot-index context, not historical option-premium data.',
+      lastUpdated: new Date().toISOString(),
+      candles: result.candles.map((candle) => ({ ...candle, volume: 0, volumeEstimated: false })),
+    };
+    historyCache.set(cacheKey, { expiresAt: Date.now() + 6 * 60 * 60 * 1000, payload });
+    res.json(payload);
+  });
+
   // Upstox API v2 integration status (never reveals secret values)
-  app.get('/api/upstox/status', (_req: Request, res: Response) => {
+  app.get('/api/upstox/status', (req: Request, res: Response) => {
     const hasApiKey = Boolean(process.env.UPSTOX_API_KEY?.trim());
     const hasApiSecret = Boolean(process.env.UPSTOX_API_SECRET?.trim());
     const hasRedirectUri = Boolean(process.env.UPSTOX_REDIRECT_URI?.trim());
     const hasAccessToken = Boolean(process.env.UPSTOX_ACCESS_TOKEN?.trim());
-    const baseAppUrl = process.env.APP_URL?.replace(/\/$/, '') || 'http://localhost:3000';
+    const baseAppUrl = getBaseAppUrl(req);
+    const redirectUriHint = process.env.UPSTOX_REDIRECT_URI?.trim() || `${baseAppUrl}/api/upstox/callback`;
     const configured = hasAccessToken || (hasApiKey && hasApiSecret);
 
     res.json({
@@ -1485,7 +2093,7 @@ async function startServer() {
       hasApiSecret,
       hasRedirectUri,
       hasAccessToken,
-      redirectUriHint: `${baseAppUrl}/api/upstox/callback`,
+      redirectUriHint,
       instrumentKeys: {
         NIFTY50: SYMBOLS.NIFTY50.upstoxInstrumentKey,
         SENSEX: SYMBOLS.SENSEX.upstoxInstrumentKey,
@@ -1530,8 +2138,8 @@ async function startServer() {
     const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
     const hasApiKey = Boolean(process.env.UPSTOX_API_KEY?.trim());
     const hasApiSecret = Boolean(process.env.UPSTOX_API_SECRET?.trim());
-    const baseAppUrl = process.env.APP_URL?.replace(/\/$/, '') || 'http://localhost:3000';
-    const redirectUriHint = `${baseAppUrl}/api/upstox/callback`;
+    const baseAppUrl = getBaseAppUrl(req);
+    const redirectUriHint = process.env.UPSTOX_REDIRECT_URI?.trim() || `${baseAppUrl}/api/upstox/callback`;
 
     if (!token) {
       const payload = {
@@ -1932,6 +2540,11 @@ async function startServer() {
     const instrumentKey = String(req.query.instrumentKey ?? '').trim();
     const rawInterval = String(req.query.interval ?? '5m') as TimeframeId;
     const rawRange = String(req.query.range ?? '5d') as RangeId;
+    const archiveSymbol = String(req.query.symbol ?? '').toUpperCase();
+    const archiveExpiry = String(req.query.expiry ?? '');
+    const archiveStrike = Number(req.query.strike);
+    const archiveOptionType = String(req.query.optionType ?? '').toUpperCase();
+    const archiveAuthorized = isAppConfigured() && isAppAuthenticated(req);
 
     if (!INSTRUMENT_KEY_REGEX.test(instrumentKey)) {
       res.status(400).json({ error: 'Invalid instrumentKey format.' });
@@ -1949,6 +2562,13 @@ async function startServer() {
     const cacheKey = `${instrumentKey}:${rawInterval}:${rawRange}`;
     const cached = contractCandleCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
+      const expiryDate = new Date(`${archiveExpiry}T00:00:00Z`);
+      const validExpiry = /^\d{4}-\d{2}-\d{2}$/.test(archiveExpiry) && Number.isFinite(expiryDate.getTime()) && expiryDate.toISOString().slice(0, 10) === archiveExpiry;
+      const cachedCandles = (cached.payload as { candles?: ArchivedMarketCandle[] }).candles;
+      if (archiveAuthorized && cachedCandles && ['NIFTY50', 'BANKNIFTY', 'SENSEX'].includes(archiveSymbol) && validExpiry && Number.isFinite(archiveStrike) && archiveStrike > 0 && ['CE', 'PE'].includes(archiveOptionType)) {
+        try { persistUpstoxMarketCandles(`OPTION_${archiveSymbol}_${archiveExpiry}_${archiveStrike}_${archiveOptionType}_${rawInterval}`, { instrumentKey, symbol: archiveSymbol, expiry: archiveExpiry, strike: archiveStrike, optionType: archiveOptionType, interval: rawInterval }, cachedCandles); }
+        catch { /* keep serving candles if the local archive is unavailable */ }
+      }
       res.json(cached.payload);
       return;
     }
@@ -1959,17 +2579,54 @@ async function startServer() {
       return;
     }
 
+    let archive = 'not_written';
+    const expiryDate = new Date(`${archiveExpiry}T00:00:00Z`);
+    const validExpiry = /^\d{4}-\d{2}-\d{2}$/.test(archiveExpiry) && Number.isFinite(expiryDate.getTime()) && expiryDate.toISOString().slice(0, 10) === archiveExpiry;
+    if (archiveAuthorized && ['NIFTY50', 'BANKNIFTY', 'SENSEX'].includes(archiveSymbol) && validExpiry && Number.isFinite(archiveStrike) && archiveStrike > 0 && ['CE', 'PE'].includes(archiveOptionType)) {
+      try {
+        archive = persistUpstoxMarketCandles(`OPTION_${archiveSymbol}_${archiveExpiry}_${archiveStrike}_${archiveOptionType}_${rawInterval}`, { instrumentKey, symbol: archiveSymbol, expiry: archiveExpiry, strike: archiveStrike, optionType: archiveOptionType, interval: rawInterval }, result.candles);
+      } catch { archive = 'not_written'; }
+    }
     const payload = {
       instrumentKey,
       interval: rawInterval,
       range: rawRange,
       source: 'upstox_live',
+      archive,
       volumeEstimated: result.volumeEstimated,
       candles: result.candles,
       updatedAt: new Date().toISOString(),
     };
     contractCandleCache.set(cacheKey, { expiresAt: Date.now() + 8 * 1000, payload });
     res.json(payload);
+  });
+
+  app.get('/api/history/archive', (req: Request, res: Response) => {
+    if (!isAppConfigured() || !isAppAuthenticated(req)) { res.status(401).json({ error: 'Sign in to inspect the private local market archive.' }); return; }
+    if (process.env.VERCEL) { res.status(409).json({ error: 'The Vercel filesystem is ephemeral; collect on the authenticated local server.' }); return; }
+    let files: string[] = [];
+    try { files = readdirSync(marketArchiveDir).filter((file) => /^[A-Z0-9_-]{1,80}\.json$/.test(file)); } catch { files = []; }
+    const records = files.flatMap((file) => {
+      try {
+        const parsed = JSON.parse(readFileSync(path.join(marketArchiveDir, file), 'utf8')) as Record<string, unknown>;
+        const candles = Array.isArray(parsed.candles) ? parsed.candles : [];
+        return [{ file, symbol: parsed.symbol ?? null, expiry: parsed.expiry ?? null, strike: parsed.strike ?? null, optionType: parsed.optionType ?? null, instrumentKey: parsed.instrumentKey ?? null, interval: parsed.interval ?? null, archivedAt: parsed.archivedAt ?? null, candleCount: candles.length, firstTime: candles[0]?.time ?? null, lastTime: candles.at(-1)?.time ?? null }];
+      } catch { return []; }
+    });
+    res.json({ storage: 'local-private-json', restartRecovery: true, records });
+  });
+
+  app.get('/api/history/archive/export', (req: Request, res: Response) => {
+    if (!isAppConfigured() || !isAppAuthenticated(req)) { res.status(401).json({ error: 'Sign in to export the private local market archive.' }); return; }
+    if (process.env.VERCEL) { res.status(409).json({ error: 'The Vercel filesystem is ephemeral; export from the authenticated local server.' }); return; }
+    let files: string[] = [];
+    try { files = readdirSync(marketArchiveDir).filter((file) => /^[A-Z0-9_-]{1,80}\.json$/.test(file)); } catch { files = []; }
+    const archive: Record<string, unknown> = {};
+    for (const file of files) {
+      try { archive[file.replace(/\.json$/, '')] = JSON.parse(readFileSync(path.join(marketArchiveDir, file), 'utf8')); } catch { /* skip corrupt files, keep export available */ }
+    }
+    res.setHeader('Content-Disposition', 'attachment; filename="niftydesk-market-archive.json"');
+    res.json({ exportedAt: new Date().toISOString(), source: 'private local Upstox archive', records: archive });
   });
 
   // Live Upstox available funds & margin
@@ -2088,6 +2745,75 @@ async function startServer() {
     res.status(502).json({ connected: false, orders: [], error: 'Unable to fetch Upstox orders.' });
   });
 
+  // One-time Upstox WebSocket URL for browser-side live order updates.
+  app.get('/api/upstox/portfolio-stream/authorize', async (_req: Request, res: Response) => {
+    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    if (!accessToken) {
+      res.status(401).json({ connected: false, error: 'Connect Upstox before opening live order updates.' });
+      return;
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    try {
+      const response = await fetch('https://api.upstox.com/v2/feed/portfolio-stream-feed/authorize?update_types=order', {
+        signal: controller.signal,
+        headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+      });
+      if (!response.ok) {
+        res.status(response.status).json({ connected: false, error: `Upstox stream authorization returned HTTP ${response.status}.` });
+        return;
+      }
+      const payload = await response.json() as {
+        status?: string;
+        data?: { authorized_redirect_uri?: string; authorizedRedirectUri?: string };
+      };
+      const url = payload.data?.authorized_redirect_uri ?? payload.data?.authorizedRedirectUri;
+      if (payload.status !== 'success' || !url || !url.startsWith('wss://')) {
+        res.status(502).json({ connected: false, error: 'Upstox did not provide a valid portfolio stream URL.' });
+        return;
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ connected: true, url });
+    } catch {
+      res.status(502).json({ connected: false, error: 'Could not authorize the Upstox portfolio stream.' });
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
+
+  // Upstox Market Data Feed V3 uses an expiring, one-use WebSocket URL.
+  // Keep the broker token server-side and hand only that URL to the browser.
+  app.get('/api/upstox/market-data-feed/authorize', async (_req: Request, res: Response) => {
+    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    if (!accessToken) {
+      res.status(401).json({ connected: false, error: 'Connect Upstox to receive tick-by-tick market data.' });
+      return;
+    }
+    try {
+      const response = await fetch('https://api.upstox.com/v3/feed/market-data-feed/authorize', {
+        signal: AbortSignal.timeout(6000),
+        headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+      });
+      if (!response.ok) {
+        res.status(response.status).json({ connected: false, error: `Upstox market feed authorization returned HTTP ${response.status}.` });
+        return;
+      }
+      const payload = await response.json() as {
+        status?: string;
+        data?: { authorized_redirect_uri?: string; authorizedRedirectUri?: string };
+      };
+      const url = payload.data?.authorized_redirect_uri ?? payload.data?.authorizedRedirectUri;
+      if (payload.status !== 'success' || !url || !url.startsWith('wss://')) {
+        res.status(502).json({ connected: false, error: 'Upstox did not provide a valid market feed URL.' });
+        return;
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ connected: true, url });
+    } catch {
+      res.status(502).json({ connected: false, error: 'Could not authorize the Upstox market feed.' });
+    }
+  });
+
   // Live Upstox v2 Order Execution (requires explicit confirmed: true and strict validation)
   app.post('/api/upstox/order', async (req: Request, res: Response) => {
     const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
@@ -2160,6 +2886,7 @@ async function startServer() {
     };
 
     try {
+      assertLiveTradingDisabled();
       const resp = await fetch('https://api.upstox.com/v2/order/place', {
         method: 'POST',
         headers: {
@@ -2199,12 +2926,13 @@ async function startServer() {
     return state;
   }
 
-  app.get('/api/upstox/connect', (_req: Request, res: Response) => {
+  app.get('/api/upstox/connect', (req: Request, res: Response) => {
     const apiKey = process.env.UPSTOX_API_KEY?.trim();
-    const baseAppUrl = process.env.APP_URL?.replace(/\/$/, '') || 'http://localhost:3000';
+    const apiSecret = process.env.UPSTOX_API_SECRET?.trim();
+    const baseAppUrl = getBaseAppUrl(req);
     const redirectUri = process.env.UPSTOX_REDIRECT_URI?.trim() || `${baseAppUrl}/api/upstox/callback`;
-    if (!apiKey) {
-      res.status(400).send('UPSTOX_API_KEY is not configured.');
+    if (!apiKey || !apiSecret) {
+      res.status(400).send('Configure UPSTOX_API_KEY and UPSTOX_API_SECRET in the server environment before connecting.');
       return;
     }
     const params = new URLSearchParams({
@@ -2216,14 +2944,15 @@ async function startServer() {
     res.redirect(`https://api.upstox.com/v2/login/authorization/dialog?${params.toString()}`);
   });
 
-  app.post('/api/upstox/auth-url', (_req: Request, res: Response) => {
+  app.post('/api/upstox/auth-url', (req: Request, res: Response) => {
     const apiKey = process.env.UPSTOX_API_KEY?.trim();
-    const baseAppUrl = process.env.APP_URL?.replace(/\/$/, '') || 'http://localhost:3000';
+    const apiSecret = process.env.UPSTOX_API_SECRET?.trim();
+    const baseAppUrl = getBaseAppUrl(req);
     const redirectUri = process.env.UPSTOX_REDIRECT_URI?.trim() || `${baseAppUrl}/api/upstox/callback`;
 
-    if (!apiKey) {
+    if (!apiKey || !apiSecret) {
       res.status(400).json({
-        error: 'UPSTOX_API_KEY is not configured. Add it to .env first.',
+        error: 'Configure UPSTOX_API_KEY and UPSTOX_API_SECRET in the server environment before connecting.',
       });
       return;
     }
@@ -2242,7 +2971,7 @@ async function startServer() {
 
   app.get('/api/upstox/callback', async (req: Request, res: Response) => {
     const failRedirect = (reason: string) => {
-      res.redirect(`/?upstox=error&reason=${encodeURIComponent(reason)}#snipper`);
+      res.redirect(`/?upstox=error&reason=${encodeURIComponent(reason)}#automation`);
     };
 
     const state = String(req.query.state ?? '');
@@ -2255,7 +2984,7 @@ async function startServer() {
     const code = String(req.query.code ?? '').trim();
     const apiKey = process.env.UPSTOX_API_KEY?.trim();
     const apiSecret = process.env.UPSTOX_API_SECRET?.trim();
-    const baseAppUrl = process.env.APP_URL?.replace(/\/$/, '') || 'http://localhost:3000';
+    const baseAppUrl = getBaseAppUrl(req);
     const redirectUri = process.env.UPSTOX_REDIRECT_URI?.trim() || `${baseAppUrl}/api/upstox/callback`;
 
     if (!code) {
@@ -2303,6 +3032,7 @@ async function startServer() {
         // Still keep token active in memory if filesystem is read-only.
       }
       process.env.UPSTOX_ACCESS_TOKEN = tokenJson.access_token;
+      setUpstoxTokenCookie(res, req, tokenJson.access_token);
       // Clear caches so live data is fetched immediately
       historyCache.clear();
       optionChainCache.clear();
@@ -2310,7 +3040,7 @@ async function startServer() {
       contractMetaCache.clear();
       verifyCache = null;
 
-      res.redirect('/?upstox=connected#snipper');
+      res.redirect('/?upstox=connected#automation');
     } catch (err) {
       failRedirect(err instanceof Error ? err.message : 'Upstox callback error.');
     }
@@ -2367,11 +3097,15 @@ async function startServer() {
         data?: { candles?: Array<[string, number, number, number, number, number]> };
       };
       const candles = parseUpstoxRows(data.data?.candles ?? []).sort((a, b) => a.time - b.time);
+      let archive = 'not_written';
+      try { if (isAppConfigured() && isAppAuthenticated(req)) archive = persistUpstoxMarketCandles(`INDEX_${cfg.id}_${rawInterval}`, { instrumentKey: cfg.upstoxInstrumentKey, symbol: cfg.id, assetType: 'underlying_index', interval: rawInterval }, candles); }
+      catch { archive = 'not_written'; }
 
       res.json({
         symbol: cfg.id,
         displayName: cfg.displayName,
         source: 'upstox_live',
+        archive,
         candles,
       });
     } catch {
@@ -2379,9 +3113,13 @@ async function startServer() {
     }
   });
 
+  app.use('/api', (_req, res) => { res.status(404).json({ error: 'Unknown API route.' }); });
+  if (process.env.VERCEL) return app;
+
   // Vite dev middleware or static production build
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -2395,13 +3133,18 @@ async function startServer() {
     });
   }
 
+  return app;
+}
+
+async function startServer() {
+  const app = await createApp();
   const port = Number(process.env.PORT) || 3000;
   app.listen(port, '0.0.0.0', () => {
     console.log(`NiftyDesk server listening on port ${port}`);
   });
 }
 
-startServer().catch((err) => {
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) startServer().catch((err) => {
   console.error('Failed to start NiftyDesk server:', err);
   process.exit(1);
 });

@@ -1,3 +1,4 @@
+import { installChartZoom } from '../utils/chartZoom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CandlestickSeries,
@@ -30,6 +31,7 @@ import {
   Square,
   Ruler,
   Undo2,
+  Redo2,
   Trash2,
   Zap,
   Slash,
@@ -51,6 +53,7 @@ import {
   Newspaper,
   Compass,
   Check,
+  Search,
 } from 'lucide-react';
 import {
   ALL_SYMBOL_IDS,
@@ -103,6 +106,9 @@ import { OrderTicketModal } from './OrderTicketModal';
 import { ChainSettingsModal } from './ChainSettingsModal';
 import { MiniChartPane, type AssignedOptionContract } from './MiniChartPane';
 import { detectMarketTraps } from '../engine/traps';
+import { classicPivotLevels } from '../engine/pivots';
+import { analyzeSniperPair, backtestSniperPair, DEFAULT_SNIPER_STRATEGY_SETTINGS, resolveSniperStrategySettings, type SniperEngineResult, type SniperPairInput, type SniperPairSignal, type SniperStrategySettings } from '../engine/sniperPair';
+import { DEFAULT_POSITION_MANAGEMENT_CONFIG, manageSniperPositions, type PositionManagementConfig, type ProfitProtectionPolicy, type ReversalPolicy } from '../engine/sniperPositionManager';
 import {
   deriveSnipperRecord,
   readSnipperFormula,
@@ -113,6 +119,9 @@ import {
   type SnipperRecord,
 } from '../engine/snipper';
 import { SIGNAL_GUIDE_ITEMS } from '../data/signalGuide';
+import { decodeUpstoxMarketFeed, type UpstoxMarketTick } from '../utils/upstoxFeed';
+import { nseMarketPhase } from '../engine/marketSession';
+import { withRealtimeCandle } from '../engine/sessionCandles';
 
 interface GrowwTerminalProps {
   snipperRecords: SnipperRecord[];
@@ -125,6 +134,7 @@ interface GrowwTerminalProps {
   onRangeChange: (r: RangeId) => void;
   spotCandles: Candle[];
   historySource: HistoryResponse['source'] | null;
+  volumeEstimated: boolean;
   loading: boolean;
   onRefresh: () => void;
   dailyLevels: DailyLevel[];
@@ -145,16 +155,39 @@ interface GrowwTerminalProps {
   pairLaunch?: PairLaunchPayload | null;
   onClearPairLaunch?: () => void;
   onClearFocus: () => void;
-  onNavigateTab: (tab: 'backtest' | 'strategies' | 'algo' | 'snipper' | 'news') => void;
+  onNavigateTab: (tab: 'backtest' | 'strategies' | 'algo' | 'outcomes' | 'snipper' | 'news') => void;
   fullscreen?: boolean;
   onFullscreenChange?: (next: boolean) => void;
   tradingMode?: 'paper' | 'live';
+  algoArmed?: boolean;
   onRequestModeChange?: (mode: 'paper' | 'live') => void;
 }
 
 type RightPanelMode = 'chain' | 'signals' | 'positions' | 'orders' | 'levels' | 'strategies' | null;
+type OrderFilter = 'all' | 'active' | 'complete' | 'attention';
+type OrderStreamState = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'unavailable';
+
+const orderGroup = (status: string): Exclude<OrderFilter, 'all'> | 'other' => {
+  const value = status.trim().toLowerCase().replaceAll('_', ' ');
+  if (value.includes('complete') || value.includes('filled') || value.includes('executed')) return 'complete';
+  if (value.includes('reject') || value.includes('cancel') || value.includes('error')) return 'attention';
+  if (value.includes('open') || value.includes('pending') || value.includes('received') || value.includes('partial')) return 'active';
+  return 'other';
+};
+
+const orderStatusTone = (status: string) => {
+  const group = orderGroup(status);
+  if (group === 'complete') return 'bg-[#E9F8F1] text-[#087A55]';
+  if (group === 'attention') return 'bg-[#FFF0ED] text-[#B63C2B]';
+  if (group === 'active') return 'bg-[#FFF5DF] text-[#946200]';
+  return 'bg-[#EFF1F5] text-[#596579]';
+};
+
+const SESSION_BARS: Record<TimeframeId, number> = { '5m': 78, '15m': 26, '1h': 7, '1d': 1 };
+const RANGE_SESSIONS: Record<RangeId, number> = { '5d': 5, '1mo': 20, '3mo': 60, '6mo': 120, '1y': 250 };
 
 const IST_OFFSET_SEC = 5.5 * 3600;
+const INTERVAL_SECONDS: Record<TimeframeId, number> = { '5m': 300, '15m': 900, '1h': 3600, '1d': 86400 };
 const TIMEFRAMES: TimeframeId[] = ['5m', '15m', '1h', '1d'];
 const RANGES: RangeId[] = ['5d', '1mo', '3mo', '6mo', '1y'];
 const DRAWING_COLORS = ['#5367F5', '#00B386', '#EB5B3C', '#D97706', '#1E2233', '#9333EA'];
@@ -195,6 +228,7 @@ export function GrowwTerminal({
   onRangeChange,
   spotCandles,
   historySource,
+  volumeEstimated,
   loading,
   onRefresh,
   dailyLevels,
@@ -219,11 +253,28 @@ export function GrowwTerminal({
   fullscreen = false,
   onFullscreenChange,
   tradingMode = 'paper',
+  algoArmed = false,
   onRequestModeChange,
 }: GrowwTerminalProps) {
   const symbolMeta = SYMBOL_CATALOG[symbol];
   const activeQuote = quotes.find((q) => q.id === symbol) ?? null;
   const [snipperFormula, setSnipperFormula] = useState<SnipperFormulaId>(readSnipperFormula);
+  const [sniperSettings, setSniperSettings] = useState<SniperStrategySettings>(() => {
+    try { const saved = localStorage.getItem('niftydesk.sniper.settings'); return saved ? resolveSniperStrategySettings(JSON.parse(saved)) : DEFAULT_SNIPER_STRATEGY_SETTINGS; }
+    catch { return DEFAULT_SNIPER_STRATEGY_SETTINGS; }
+  });
+  useEffect(() => { try { localStorage.setItem('niftydesk.sniper.settings', JSON.stringify(sniperSettings)); } catch { /* storage can be disabled */ } }, [sniperSettings]);
+  const [profitPolicy, setProfitPolicy] = useState<ProfitProtectionPolicy>(() => {
+    try { return (localStorage.getItem('niftydesk.exit.policy') as ProfitProtectionPolicy) || 'ORIGINAL_FIXED'; } catch { return 'ORIGINAL_FIXED'; }
+  });
+  const [reversalPolicy, setReversalPolicy] = useState<ReversalPolicy>(() => {
+    try { return (localStorage.getItem('niftydesk.reversal.policy') as ReversalPolicy) || 'HOLD_EXISTING'; } catch { return 'HOLD_EXISTING'; }
+  });
+  const [positionRiskSettings, setPositionRiskSettings] = useState<PositionManagementConfig>(() => {
+    try { return { ...DEFAULT_POSITION_MANAGEMENT_CONFIG, ...JSON.parse(localStorage.getItem('niftydesk.position.settings') || '{}') }; } catch { return DEFAULT_POSITION_MANAGEMENT_CONFIG; }
+  });
+  useEffect(() => { try { localStorage.setItem('niftydesk.exit.policy', profitPolicy); localStorage.setItem('niftydesk.reversal.policy', reversalPolicy); } catch { /* storage can be disabled */ } }, [profitPolicy, reversalPolicy]);
+  useEffect(() => { try { localStorage.setItem('niftydesk.position.settings', JSON.stringify(positionRiskSettings)); } catch { /* storage can be disabled */ } }, [positionRiskSettings]);
   useEffect(() => {
     const sync = (e: Event) => {
       const next = (e as CustomEvent<SnipperFormulaId>).detail;
@@ -235,15 +286,25 @@ export function GrowwTerminal({
   }, []);
   const snipperRecord = [...snipperRecords].filter((record) => record.symbol === symbol).sort((a, b) => a.date.localeCompare(b.date)).at(-1);
 
-  const fallbackExpiry = useMemo(() => getUpcomingExpiries()[0], []);
+  const [expiryClock, setExpiryClock] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setExpiryClock(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const fallbackExpiry = useMemo(() => getUpcomingExpiries(new Date(expiryClock))[0], [expiryClock]);
 
   // Live Upstox Option Chain (auto resolves real nearest expiry + real lot size for F&O indices only)
   const [liveChain, setLiveChain] = useState<OptionChainSnapshot | null>(null);
   const [liveChainLoading, setLiveChainLoading] = useState(false);
   const [liveChainError, setLiveChainError] = useState('');
+  const [marketFeedStatus, setMarketFeedStatus] = useState<'idle' | 'connecting' | 'live' | 'reconnecting' | 'unavailable'>('idle');
+  const [liveSpotTick, setLiveSpotTick] = useState<{ symbol: SymbolId; price: number; time: number } | null>(null);
+  const [marketTicks, setMarketTicks] = useState<Record<string, UpstoxMarketTick>>({});
 
   useEffect(() => {
     setLiveChain(null);
+    setMarketFeedStatus('idle');
+    setLiveSpotTick(null);
     if (!symbolMeta.hasOptions) {
       setLiveChainLoading(false);
       setLiveChainError('');
@@ -280,7 +341,7 @@ export function GrowwTerminal({
       }
     };
     loadChain(true);
-    const id = window.setInterval(() => loadChain(false), 3000);
+    const id = window.setInterval(() => loadChain(false), 3_000);
     return () => {
       active = false;
       window.clearInterval(id);
@@ -288,11 +349,13 @@ export function GrowwTerminal({
   }, [symbol, symbolMeta.hasOptions]);
 
   const spotPrice =
-    activeQuote?.live && activeQuote.price > 0
+    liveSpotTick?.symbol === symbol && liveSpotTick.price > 0
+      ? liveSpotTick.price
+      : activeQuote?.live && activeQuote.price > 0
       ? activeQuote.price
       : liveChain?.spotPrice ?? spotCandles[spotCandles.length - 1]?.close ?? symbolMeta.basePrice;
-  const spotChange = activeQuote?.live ? activeQuote.change : 0;
-  const spotChangePct = activeQuote?.live ? activeQuote.changePct : 0;
+  const spotChange = activeQuote?.live ? spotPrice - (activeQuote.price - activeQuote.change) : 0;
+  const spotChangePct = activeQuote?.live && activeQuote.price - activeQuote.change > 0 ? (spotChange / (activeQuote.price - activeQuote.change)) * 100 : 0;
   const prevSpotClose = spotPrice - spotChange;
 
   const fallbackChain = useMemo(
@@ -301,8 +364,110 @@ export function GrowwTerminal({
   );
 
   const chain = liveChain ?? fallbackChain;
+  const marketPhase = nseMarketPhase(new Date(expiryClock), chain.expiryDate);
   const isLiveOptionChain = chain.source === 'upstox_live';
   const activeLotSize = chain.lotSize ?? symbolMeta.lotSize;
+
+  const marketFeedKeys = isLiveOptionChain
+    ? Array.from(new Set([
+        symbolMeta.upstoxInstrumentKey,
+        ...chain.rows.flatMap((row) => [row.ce.instrumentKey, row.pe.instrumentKey]).filter((key): key is string => Boolean(key)),
+      ].filter(Boolean)))
+    : [];
+  const marketFeedKeySignature = marketFeedKeys.join('|');
+
+  useEffect(() => {
+    if (!isLiveOptionChain || marketFeedKeys.length === 0) {
+      setMarketFeedStatus('unavailable');
+      return;
+    }
+    let active = true;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | undefined;
+    const applyTicks = (ticks: UpstoxMarketTick[]) => {
+      if (!active || ticks.length === 0) return;
+      setMarketTicks((previous) => {
+        const next = { ...previous };
+        for (const tick of ticks) next[tick.instrumentKey] = tick;
+        return next;
+      });
+      const indexKey = symbolMeta.upstoxInstrumentKey;
+      const spotTick = ticks.find((tick) => tick.instrumentKey === indexKey);
+      if (spotTick) setLiveSpotTick({ symbol, price: spotTick.ltp, time: spotTick.lastTradeTime ?? Date.now() });
+      const byKey = new Map(ticks.map((tick) => [tick.instrumentKey, tick]));
+      setLiveChain((current) => {
+        if (!current) return current;
+        let changed = false;
+        const rows = current.rows.map((row) => {
+          const update = (leg: typeof row.ce) => {
+            const tick = leg.instrumentKey ? byKey.get(leg.instrumentKey) : undefined;
+            if (!tick) return leg;
+            changed = true;
+            const close = leg.closePrice ?? tick.previousClose ?? tick.ltp;
+            return {
+              ...leg,
+              ltp: tick.ltp,
+              bid: tick.bid && tick.bid > 0 ? tick.bid : leg.bid,
+              ask: tick.ask && tick.ask > 0 ? tick.ask : leg.ask,
+              changePct: close > 0 ? Number((((tick.ltp - close) / close) * 100).toFixed(2)) : leg.changePct,
+              iv: tick.iv && tick.iv > 0 ? tick.iv : leg.iv,
+            };
+          };
+          return { ...row, ce: update(row.ce), pe: update(row.pe) };
+        });
+        return changed ? { ...current, spotPrice: spotTick?.ltp ?? current.spotPrice, rows } : current;
+      });
+    };
+    const scheduleReconnect = (delay = 2000) => {
+      if (!active) return;
+      setMarketFeedStatus('reconnecting');
+      reconnectTimer = window.setTimeout(() => void connect(), delay);
+    };
+    const connect = async () => {
+      if (!active) return;
+      setMarketFeedStatus('connecting');
+      try {
+        const response = await fetch('/api/upstox/market-data-feed/authorize', { cache: 'no-store' });
+        const result = await response.json() as { connected?: boolean; url?: string };
+        if (!response.ok || !result.url) {
+          if (active) setMarketFeedStatus('unavailable');
+          scheduleReconnect(10_000);
+          return;
+        }
+        if (!active) return;
+        socket = new WebSocket(result.url);
+        socket.binaryType = 'arraybuffer';
+        socket.onopen = () => {
+          if (!active || !socket) return;
+          setMarketFeedStatus('live');
+          const request = { guid: crypto.randomUUID(), method: 'sub', data: { mode: 'full', instrumentKeys: marketFeedKeys } };
+          socket.send(new TextEncoder().encode(JSON.stringify(request)));
+        };
+        socket.onmessage = (event) => {
+          const parse = async () => {
+            try {
+              const buffer = event.data instanceof ArrayBuffer ? event.data : event.data instanceof Blob ? await event.data.arrayBuffer() : null;
+              if (buffer) applyTicks(decodeUpstoxMarketFeed(buffer));
+            } catch {
+              // Keep the last tick and let the connection retry if the provider payload is malformed.
+            }
+          };
+          void parse();
+        };
+        socket.onerror = () => socket?.close();
+        socket.onclose = () => scheduleReconnect();
+      } catch {
+        if (active) setMarketFeedStatus('unavailable');
+        scheduleReconnect(10_000);
+      }
+    };
+    void connect();
+    return () => {
+      active = false;
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+      socket?.close();
+    };
+  }, [isLiveOptionChain, marketFeedKeySignature, symbol, symbolMeta.upstoxInstrumentKey]);
 
   // Derived Max Pain / Support / Resistance (works for both live & fallback)
   const { supportStrike, resistanceStrike } = useMemo(() => {
@@ -332,6 +497,7 @@ export function GrowwTerminal({
     strike: number;
     type: 'CE' | 'PE';
   }>({ mode: 'spot', strike: chain.atmStrike, type: 'CE' });
+  const [pendingSniperPairJump, setPendingSniperPairJump] = useState<SniperPairSignal | null>(null);
 
   const prevSymbolRef = useRef<SymbolId>(symbol);
   useEffect(() => {
@@ -346,6 +512,8 @@ export function GrowwTerminal({
   const [layoutMode, setLayoutMode] = useState<'standard' | 'wide' | 'split'>('standard');
   const [chartCount, setChartCount] = useState<1 | 2 | 3 | 4>(1);
   const [activePaneIndex, setActivePaneIndex] = useState<0 | 1 | 2 | 3>(0);
+  const [paneKeys, setPaneKeys] = useState([1, 2, 3]);
+  const nextPaneKey = useRef(4);
   const [extraPaneOptions, setExtraPaneOptions] = useState<Record<number, AssignedOptionContract | null>>({});
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const layoutMenuRef = useRef<HTMLDivElement>(null);
@@ -356,7 +524,7 @@ export function GrowwTerminal({
   const railLayoutRef = useRef<HTMLDivElement>(null);
   const lastViewportKeyRef = useRef<string>('');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [showMsr, setShowMsr] = useState(true);
+  const [showMsr, setShowMsr] = useState(false);
   const [showGreeks, setShowGreeks] = useState(false);
   const [showOi, setShowOi] = useState(true);
   const [newsPulse, setNewsPulse] = useState<{
@@ -367,8 +535,9 @@ export function GrowwTerminal({
     totalArticles: number;
   } | null>(null);
   const [plainMode, setPlainMode] = useState(false);
-  const [showTraps, setShowTraps] = useState(true);
+  const [showTraps, setShowTraps] = useState(false);
   const [showSnipperLevels, setShowSnipperLevels] = useState(true);
+  const [showFiveDayProfile, setShowFiveDayProfile] = useState(true);
   const [syncedCrosshair, setSyncedCrosshair] = useState<{ time: number; source: string } | null>(null);
   const [showFrvp, setShowFrvp] = useState(false);
   const [frvpPicking, setFrvpPicking] = useState(false);
@@ -380,8 +549,6 @@ export function GrowwTerminal({
   const [frvpRange, setFrvpRange] = useState<{ from: number; to: number } | null>(null);
   const [frvpHover, setFrvpHover] = useState<{ idx: number; x: number; y: number; time: number; price: number } | null>(null);
   const [activePairHighlight, setActivePairHighlight] = useState<PairLaunchPayload | null>(null);
-  const [instantTrade, setInstantTrade] = useState(false);
-  const [instantLots, setInstantLots] = useState(1);
   const [instantNotice, setInstantNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [indicatorsOpen, setIndicatorsOpen] = useState(false);
   const indicatorsMenuRef = useRef<HTMLDivElement>(null);
@@ -390,6 +557,7 @@ export function GrowwTerminal({
   const [guideModalOpen, setGuideModalOpen] = useState(false);
   const [guideQuery, setGuideQuery] = useState('');
   const [chartMode, setChartMode] = useState<'engine' | 'tradingview'>('engine');
+  const [tvEmbedError, setTvEmbedError] = useState(false);
   const [showPatternsOnChart, setShowPatternsOnChart] = useState(false);
   const [priceScaleMode, setPriceScaleMode] = useState<'normal' | 'log' | 'pct'>('normal');
   const [autoScale, setAutoScale] = useState(true);
@@ -422,6 +590,24 @@ export function GrowwTerminal({
         else if (symbolMenuOpen) setSymbolMenuOpen(false);
         else if (fullscreen) onFullscreenChange?.(false);
         return;
+      }
+      if (!isTyping && (e.metaKey || e.ctrlKey) && !e.altKey) {
+        const key = e.key.toLowerCase();
+        if (key === 'z' && e.shiftKey) {
+          e.preventDefault();
+          window.dispatchEvent(new Event('niftydesk:redo-drawing'));
+          return;
+        }
+        if (key === 'z') {
+          e.preventDefault();
+          window.dispatchEvent(new Event('niftydesk:undo-drawing'));
+          return;
+        }
+        if (key === 'y') {
+          e.preventDefault();
+          window.dispatchEvent(new Event('niftydesk:redo-drawing'));
+          return;
+        }
       }
       if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Enter' && curvePointsRef.current.length >= 2) {
@@ -457,11 +643,14 @@ export function GrowwTerminal({
       } else if (lower === 'e') {
         e.preventDefault();
         setPlainMode((prev) => !prev);
+      } else if (lower === 'r') {
+        e.preventDefault();
+        onRefresh();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [fullscreen, onFullscreenChange, fundFlowMenuOpen, railLayoutOpen, layoutMenuOpen, indicatorsOpen, symbolMenuOpen, symbol]);
+  }, [fullscreen, onFullscreenChange, onRefresh, fundFlowMenuOpen, railLayoutOpen, layoutMenuOpen, indicatorsOpen, symbolMenuOpen, symbol]);
 
   // Clear anchored FRVP when symbol/timeframe/range changes
   useEffect(() => {
@@ -507,34 +696,139 @@ export function GrowwTerminal({
   const [positions, setPositions] = useState<UpstoxPositionRecord[]>([]);
   const [orders, setOrders] = useState<UpstoxOrderRecord[]>([]);
   const [accountLoading, setAccountLoading] = useState(false);
+  const [accountError, setAccountError] = useState<string | null>(null);
+  const [orderStreamState, setOrderStreamState] = useState<OrderStreamState>('idle');
+  const [orderFilter, setOrderFilter] = useState<OrderFilter>('all');
+  const [orderQuery, setOrderQuery] = useState('');
 
   const loadAccountData = useCallback(async () => {
     setAccountLoading(true);
+    setAccountError(null);
     try {
       const [pRes, oRes] = await Promise.all([
-        fetch('/api/upstox/positions'),
-        fetch('/api/upstox/orders'),
+        rightPanel === 'positions' ? fetch('/api/upstox/positions') : Promise.resolve(null),
+        rightPanel === 'orders' ? fetch('/api/upstox/orders') : Promise.resolve(null),
       ]);
-      if (pRes.ok) {
+      if (pRes?.ok) {
         const pj = (await pRes.json()) as { positions?: UpstoxPositionRecord[] };
         setPositions(pj.positions ?? []);
       }
-      if (oRes.ok) {
+      if (oRes?.ok) {
         const oj = (await oRes.json()) as { orders?: UpstoxOrderRecord[] };
         setOrders(oj.orders ?? []);
+      } else if (oRes) {
+        const oj = await oRes.json().catch(() => ({})) as { error?: string };
+        setAccountError(oj.error ?? 'Could not load the Upstox order book.');
       }
     } catch {
-      // ignore transient network errors
+      setAccountError('Connection to Upstox was interrupted. Try refreshing the order book.');
     } finally {
       setAccountLoading(false);
     }
-  }, []);
+  }, [rightPanel]);
 
   useEffect(() => {
     if (rightPanel === 'positions' || rightPanel === 'orders') {
       loadAccountData();
     }
   }, [rightPanel, loadAccountData]);
+
+  useEffect(() => {
+    if (rightPanel !== 'orders') return;
+    let active = true;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | undefined;
+
+    const scheduleReconnect = (delay = 2500) => {
+      if (!active) return;
+      setOrderStreamState('reconnecting');
+      reconnectTimer = window.setTimeout(() => void connect(), delay);
+    };
+
+    const applyOrderUpdate = (update: Record<string, unknown>) => {
+      if (update.update_type !== 'order') return;
+      const orderId = String(update.order_id ?? '');
+      if (!orderId) return;
+      setOrders((current) => {
+        const previous = current.find((order) => order.orderId === orderId);
+        const numeric = (key: string, fallback: number) => {
+          const value = Number(update[key]);
+          return Number.isFinite(value) ? value : fallback;
+        };
+        const next: UpstoxOrderRecord = {
+          orderId,
+          tradingSymbol: String(update.trading_symbol ?? previous?.tradingSymbol ?? ''),
+          transactionType: String(update.transaction_type ?? previous?.transactionType ?? ''),
+          quantity: numeric('quantity', previous?.quantity ?? 0),
+          orderType: String(update.order_type ?? previous?.orderType ?? ''),
+          price: numeric('price', previous?.price ?? 0),
+          status: String(update.status ?? previous?.status ?? 'pending'),
+          product: String(update.product ?? previous?.product ?? ''),
+          orderTimestamp: String(update.order_timestamp ?? previous?.orderTimestamp ?? new Date().toISOString()),
+        };
+        return [next, ...current.filter((order) => order.orderId !== orderId)];
+      });
+    };
+
+    const parseMessage = async (data: unknown): Promise<Record<string, unknown> | null> => {
+      try {
+        const text = typeof data === 'string'
+          ? data
+          : data instanceof Blob
+          ? await data.text()
+          : data instanceof ArrayBuffer
+          ? new TextDecoder().decode(data)
+          : '';
+        const value = JSON.parse(text) as unknown;
+        return value && typeof value === 'object' ? value as Record<string, unknown> : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const connect = async () => {
+      if (!active) return;
+      setOrderStreamState((state) => state === 'idle' ? 'connecting' : 'reconnecting');
+      try {
+        const response = await fetch('/api/upstox/portfolio-stream/authorize', { cache: 'no-store' });
+        const result = await response.json() as { connected?: boolean; url?: string; error?: string };
+        if (!response.ok || !result.url) {
+          if (active) setOrderStreamState('unavailable');
+          scheduleReconnect(10_000);
+          return;
+        }
+        if (!active) return;
+        socket = new WebSocket(result.url);
+        socket.onopen = () => { if (active) setOrderStreamState('live'); };
+        socket.onmessage = (event) => {
+          void parseMessage(event.data).then((update) => { if (update && active) applyOrderUpdate(update); });
+        };
+        socket.onerror = () => {
+          if (active) setOrderStreamState('reconnecting');
+          socket?.close();
+        };
+        socket.onclose = () => scheduleReconnect();
+      } catch {
+        if (active) setOrderStreamState('unavailable');
+        scheduleReconnect(10_000);
+      }
+    };
+
+    void connect();
+    return () => {
+      active = false;
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+      socket?.close();
+      setOrderStreamState('idle');
+    };
+  }, [rightPanel]);
+
+  useEffect(() => {
+    if (rightPanel !== 'orders') return;
+    const interval = orderStreamState === 'live' ? 60_000 : 10_000;
+    const timer = window.setInterval(() => void loadAccountData(), interval);
+    return () => window.clearInterval(timer);
+  }, [rightPanel, orderStreamState, loadAccountData]);
 
   // Lightweight News Sentiment polling for compact Terminal header pill
   useEffect(() => {
@@ -578,7 +872,11 @@ export function GrowwTerminal({
   const [draftStart, setDraftStart] = useState<ManualDrawingPoint | null>(null);
   const [draftCursor, setDraftCursor] = useState<ManualDrawingPoint | null>(null);
   const [curvePoints, setCurvePoints] = useState<ManualDrawingPoint[]>([]);
+  const [canUndoDrawing, setCanUndoDrawing] = useState(false);
+  const [canRedoDrawing, setCanRedoDrawing] = useState(false);
   const drawingsRef = useRef<ManualDrawing[]>([]);
+  const undoDrawingsRef = useRef<ManualDrawing[][]>([]);
+  const redoDrawingsRef = useRef<ManualDrawing[][]>([]);
   const selectedDrawingIdRef = useRef<string | null>(null);
   const curvePointsRef = useRef<ManualDrawingPoint[]>([]);
   useEffect(() => {
@@ -603,17 +901,49 @@ export function GrowwTerminal({
     setDraftCursor(null);
     setCurvePoints([]);
     setSelectedDrawingId(null);
+    undoDrawingsRef.current = [];
+    redoDrawingsRef.current = [];
+    setCanUndoDrawing(false);
+    setCanRedoDrawing(false);
   }, [storageKey]);
 
-  const persistDrawings = (next: ManualDrawing[]) => {
+  const persistDrawings = (next: ManualDrawing[], recordHistory = true) => {
+    if (recordHistory) {
+      undoDrawingsRef.current.push(drawingsRef.current);
+      if (undoDrawingsRef.current.length > 100) undoDrawingsRef.current.shift();
+      redoDrawingsRef.current = [];
+    }
     drawingsRef.current = next;
     setDrawings(next);
+    setCanUndoDrawing(undoDrawingsRef.current.length > 0);
+    setCanRedoDrawing(redoDrawingsRef.current.length > 0);
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(next));
     } catch {
       // ignore quota errors
     }
   };
+
+  useEffect(() => {
+    const undo = () => {
+      const previous = undoDrawingsRef.current.pop();
+      if (!previous) return;
+      redoDrawingsRef.current.push(drawingsRef.current);
+      persistDrawings(previous, false);
+    };
+    const redo = () => {
+      const next = redoDrawingsRef.current.pop();
+      if (!next) return;
+      undoDrawingsRef.current.push(drawingsRef.current);
+      persistDrawings(next, false);
+    };
+    window.addEventListener('niftydesk:undo-drawing', undo);
+    window.addEventListener('niftydesk:redo-drawing', redo);
+    return () => {
+      window.removeEventListener('niftydesk:undo-drawing', undo);
+      window.removeEventListener('niftydesk:redo-drawing', redo);
+    };
+  }, [storageKey]);
 
   const updateDrawing = (id: string, patch: Partial<ManualDrawing>) => {
     persistDrawings(drawingsRef.current.map((d) => (d.id === id ? { ...d, ...patch } : d)));
@@ -718,6 +1048,59 @@ export function GrowwTerminal({
   const selectedLeg = selectedInstrument.type === 'CE' ? selectedRow.ce : selectedRow.pe;
   const selectedInstrumentKey = selectedLeg.instrumentKey;
 
+  const sniperPairRequestKey = [symbol, selectedRow.strike, chain.expiryDate, timeframe, range, selectedRow.ce.instrumentKey ?? '', selectedRow.pe.instrumentKey ?? ''].join(':');
+  const sniperLevelsBySession = useMemo(() => Object.fromEntries(
+    snipperRecords
+      .filter((record) => record.symbol === symbol && /^\d{4}-\d{2}-\d{2}$/.test(record.date))
+      .map((record) => [record.date, deriveSnipperRecord(record, SNIPPER_FACTOR, snipperFormula).sniper])
+  ), [snipperRecords, symbol, snipperFormula]);
+  const [sniperPairHistory, setSniperPairHistory] = useState<{ key: string; ce: Candle[]; pe: Candle[] } | null>(null);
+  const [sniperPairLoadState, setSniperPairLoadState] = useState<'idle' | 'loading' | 'ready' | 'unavailable' | 'error'>('idle');
+  const [sniperPairLoadMessage, setSniperPairLoadMessage] = useState('Select a live option contract to load synchronized CE/PE candles.');
+
+  useEffect(() => {
+    if (selectedInstrument.mode !== 'option' || chain.source !== 'upstox_live' || !selectedRow.ce.instrumentKey || !selectedRow.pe.instrumentKey) {
+      setSniperPairHistory(null);
+      setSniperPairLoadState('unavailable');
+      setSniperPairLoadMessage(selectedInstrument.mode !== 'option'
+        ? 'Select an option contract to compare its exact CE and PE pair.'
+        : 'Live CE/PE contract keys are unavailable; modelled candles cannot create Sniper signals.');
+      return;
+    }
+    let active = true;
+    setSniperPairLoadState('loading');
+    const loadPair = async () => {
+      try {
+        const fetchSeries = async (instrumentKey: string, optionType: 'CE' | 'PE') => {
+          const params = new URLSearchParams({ instrumentKey, interval: timeframe, range, symbol, expiry: chain.expiryDate, strike: String(selectedRow.strike), optionType });
+          const response = await fetch(`/api/upstox/contract-candles?${params}`, { cache: 'no-store' });
+          const payload = await response.json() as { instrumentKey?: string; source?: string; candles?: Candle[]; error?: string };
+          if (!response.ok) throw new Error(payload.error ?? `Contract candles returned HTTP ${response.status}.`);
+          if (payload.instrumentKey !== instrumentKey || payload.source !== 'upstox_live' || !Array.isArray(payload.candles)) {
+            throw new Error('Contract response did not match the requested Upstox instrument.');
+          }
+          return payload.candles;
+        };
+        const [ceCandles, peCandles] = await Promise.all([
+          fetchSeries(selectedRow.ce.instrumentKey!, 'CE'),
+          fetchSeries(selectedRow.pe.instrumentKey!, 'PE'),
+        ]);
+        if (!active) return;
+        setSniperPairHistory({ key: sniperPairRequestKey, ce: ceCandles, pe: peCandles });
+        setSniperPairLoadState('ready');
+        setSniperPairLoadMessage('Live CE, PE and underlying candle histories loaded for the selected strike and expiry.');
+      } catch (error) {
+        if (!active) return;
+        setSniperPairHistory(null);
+        setSniperPairLoadState('error');
+        setSniperPairLoadMessage(error instanceof Error ? error.message : 'Could not synchronize the option candles.');
+      }
+    };
+    void loadPair();
+    const timer = window.setInterval(() => void loadPair(), 10000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [selectedInstrument.mode, chain.source, selectedRow.strike, selectedRow.ce.instrumentKey, selectedRow.pe.instrumentKey, sniperPairRequestKey, timeframe, range, symbol, chain.expiryDate]);
+
   // Live NSE/BSE option contract candles from Upstox v2
   const [liveOptionCandles, setLiveOptionCandles] = useState<Candle[] | null>(null);
   const [liveOptCandlesKey, setLiveOptCandlesKey] = useState<string | null>(null);
@@ -792,6 +1175,94 @@ export function GrowwTerminal({
     activeOptReqKey,
   ]);
 
+  const sniperPairInput = useMemo<SniperPairInput | null>(() => {
+    if (selectedInstrument.mode !== 'option' || !snipperRecord || !selectedRow.ce.instrumentKey || !selectedRow.pe.instrumentKey || !sniperPairHistory || sniperPairHistory.key !== sniperPairRequestKey) return null;
+    const intervalSeconds = INTERVAL_SECONDS[timeframe];
+    const isLiveWindow = nseMarketPhase(new Date(), chain.expiryDate).indexOptionsOpen;
+    const sniperLevel = deriveSnipperRecord(snipperRecord, SNIPPER_FACTOR, snipperFormula).sniper;
+    const marketTickSeconds = (key: string | undefined) => {
+      const tick = key ? marketTicks[key] : undefined;
+      if (!tick || !tick.lastTradeTime) return undefined;
+      const time = tick.lastTradeTime > 1_000_000_000_000 ? Math.floor(tick.lastTradeTime / 1000) : Math.floor(tick.lastTradeTime);
+      return { time, price: tick.ltp };
+    };
+    return {
+      symbol: symbol as 'NIFTY50' | 'BANKNIFTY' | 'SENSEX',
+      strike: selectedRow.strike,
+      expiry: chain.expiryDate,
+      sniperLevel,
+      sniperLevelsBySession,
+      settings: { ...sniperSettings, confirmationTimeframeSeconds: intervalSeconds },
+      touchTolerance: 0.5,
+      timeframeSeconds: intervalSeconds,
+      asOfSeconds: Math.floor(Date.now() / 1000),
+      ...(isLiveWindow ? { maxStaleSeconds: intervalSeconds * 3 } : {}),
+      liveTicks: { CE: marketTickSeconds(selectedRow.ce.instrumentKey), PE: marketTickSeconds(selectedRow.pe.instrumentKey) },
+      ce: {
+        symbol: symbol as 'NIFTY50' | 'BANKNIFTY' | 'SENSEX',
+        strike: selectedRow.strike,
+        expiry: chain.expiryDate,
+        optionType: 'CE',
+        instrumentKey: selectedRow.ce.instrumentKey,
+        lotSize: chain.lotSize ?? symbolMeta.lotSize,
+        source: 'upstox_live',
+        candles: sniperPairHistory.ce,
+      },
+      pe: {
+        symbol: symbol as 'NIFTY50' | 'BANKNIFTY' | 'SENSEX',
+        strike: selectedRow.strike,
+        expiry: chain.expiryDate,
+        optionType: 'PE',
+        instrumentKey: selectedRow.pe.instrumentKey,
+        lotSize: chain.lotSize ?? symbolMeta.lotSize,
+        source: 'upstox_live',
+        candles: sniperPairHistory.pe,
+      },
+      underlying: {
+        symbol: symbol as 'NIFTY50' | 'BANKNIFTY' | 'SENSEX',
+        source: historySource === 'calibrated_archive' || historySource === null ? 'modelled_from_spot' : 'historical',
+        candles: spotCandles,
+      },
+    };
+  }, [selectedInstrument.mode, snipperRecord, sniperLevelsBySession, selectedRow.strike, selectedRow.ce.instrumentKey, selectedRow.pe.instrumentKey, sniperPairHistory, sniperPairRequestKey, timeframe, chain.expiryDate, chain.lotSize, symbolMeta.lotSize, snipperFormula, symbol, spotCandles, historySource, sniperSettings, marketTicks]);
+
+  const sniperPairResult = useMemo<SniperEngineResult>(() => sniperPairInput
+    ? analyzeSniperPair(sniperPairInput)
+    : {
+        readiness: { ready: false, reason: sniperPairLoadState === 'error' ? sniperPairLoadMessage : historySource === 'calibrated_archive' ? 'Real underlying candles are required; generated history is excluded.' : 'Waiting for both exact-contract Upstox histories and a saved SNIPPER level.', commonBars: 0, droppedUnalignedBars: 0, source: 'historical' },
+        bars: [], timeframeSeconds: INTERVAL_SECONDS[timeframe], strategyMode: sniperSettings.strategyMode, lifecycle: { CE: 'WATCHING', PE: 'WATCHING' }, signals: [],
+      }, [sniperPairInput, sniperPairLoadState, sniperPairLoadMessage, historySource, timeframe]);
+  const sniperPairBacktest = useMemo(() => backtestSniperPair(sniperPairResult, {
+    lotSize: chain.lotSize ?? symbolMeta.lotSize,
+    lots: 1,
+    slippagePoints: sniperSettings.slippagePoints,
+    brokeragePerOrderRs: sniperSettings.brokeragePerOrderRs,
+    rewardRisk: sniperSettings.rewardRisk,
+    trailingStopLoss: sniperSettings.trailingStopLoss,
+    trailingStopBufferPoints: sniperSettings.trailingStopBufferPoints,
+    maximumDailyTrades: sniperSettings.maximumDailyTrades,
+    maximumDailyLossRs: sniperSettings.maximumDailyLossRs,
+    cooldownSeconds: sniperSettings.cooldownSeconds,
+  }), [sniperPairResult, chain.lotSize, symbolMeta.lotSize, sniperSettings]);
+  const managedSniperReplay = useMemo(() => manageSniperPositions(sniperPairResult, {
+    ...positionRiskSettings,
+    policy: profitPolicy,
+    reversalPolicy,
+    lotSize: chain.lotSize ?? symbolMeta.lotSize,
+    brokeragePerOrderRs: sniperSettings.brokeragePerOrderRs,
+    slippagePoints: sniperSettings.slippagePoints,
+    target1RewardRisk: sniperSettings.target1RewardRisk,
+    target2RewardRisk: sniperSettings.target2RewardRisk,
+    maximumDailyTrades: sniperSettings.maximumDailyTrades,
+    maximumDailyLossRs: sniperSettings.maximumDailyLossRs,
+    cooldownSeconds: sniperSettings.cooldownSeconds,
+    trailingBufferPoints: sniperSettings.trailingStopBufferPoints,
+  }), [sniperPairResult, chain.lotSize, symbolMeta.lotSize, sniperSettings, profitPolicy, reversalPolicy, positionRiskSettings]);
+  const sniperModeComparisons = useMemo(() => (['AGGRESSIVE', 'BALANCED', 'CONSERVATIVE'] as const).map((mode) => {
+    const result = sniperPairInput ? analyzeSniperPair({ ...sniperPairInput, settings: { ...sniperPairInput.settings, strategyMode: mode } }) : sniperPairResult;
+    return { mode, result, replay: backtestSniperPair(result, { lotSize: chain.lotSize ?? symbolMeta.lotSize, lots: 1, slippagePoints: sniperSettings.slippagePoints, brokeragePerOrderRs: sniperSettings.brokeragePerOrderRs, rewardRisk: sniperSettings.rewardRisk, trailingStopLoss: sniperSettings.trailingStopLoss, trailingStopBufferPoints: sniperSettings.trailingStopBufferPoints, maximumDailyTrades: sniperSettings.maximumDailyTrades, maximumDailyLossRs: sniperSettings.maximumDailyLossRs, cooldownSeconds: sniperSettings.cooldownSeconds }) };
+  }), [sniperPairInput, sniperPairResult, chain.lotSize, symbolMeta.lotSize, sniperSettings]);
+
   // Actionable CE / PE Option Signals derived from Morning Star, Evening Star, Hammer, Shooting Star, Engulfing!
   const spotPatterns = useMemo(() => detectCandlePatterns(spotCandles), [spotCandles]);
   const optionPatterns = useMemo(
@@ -799,8 +1270,13 @@ export function GrowwTerminal({
     [selectedInstrument.mode, optionCandles]
   );
   const actionableSignals = useMemo(
-    () => buildActionableOptionSignals(spotCandles, chain, activeLotSize),
-    [spotCandles, chain, activeLotSize]
+    () => buildActionableOptionSignals(
+      spotCandles,
+      chain,
+      activeLotSize,
+      selectedInstrument.mode === 'option' ? selectedRow.strike : undefined
+    ),
+    [spotCandles, chain, activeLotSize, selectedInstrument.mode, selectedRow.strike]
   );
   const latestActionable = actionableSignals[0] ?? null;
 
@@ -831,11 +1307,45 @@ export function GrowwTerminal({
     [selectedInstrument.mode, optionCandles, timeframe]
   );
 
-  const activeCandles = selectedInstrument.mode === 'option' ? optionCandles : spotCandles;
+  const liveSpotCandles = useMemo(
+    () => liveSpotTick?.symbol === symbol && marketFeedStatus === 'live'
+      ? withRealtimeCandle(spotCandles, liveSpotTick.price, liveSpotTick.time, timeframe)
+      : spotCandles,
+    [spotCandles, liveSpotTick, symbol, timeframe, marketFeedStatus]
+  );
+  const liveOptionCandlesForChart = useMemo(
+    () => {
+      const tick = selectedInstrumentKey ? marketTicks[selectedInstrumentKey] : undefined;
+      return selectedInstrument.mode === 'option' && marketFeedStatus === 'live' && tick
+        ? withRealtimeCandle(optionCandles, tick.ltp, tick.lastTradeTime ?? Date.now(), timeframe)
+        : optionCandles;
+    },
+    [optionCandles, selectedInstrument.mode, selectedInstrumentKey, marketTicks, timeframe, marketFeedStatus]
+  );
+  const activeCandles = selectedInstrument.mode === 'option' ? liveOptionCandlesForChart : liveSpotCandles;
+  useEffect(() => {
+    if (!pendingSniperPairJump || selectedInstrument.mode !== 'option' || selectedInstrument.strike !== pendingSniperPairJump.strike || selectedInstrument.type !== pendingSniperPairJump.optionType || activeCandles.length === 0) return;
+    const index = activeCandles.findIndex((candle) => candle.time === pendingSniperPairJump.candleTime);
+    if (index < 0) return;
+    chartRef.current?.timeScale().setVisibleLogicalRange({ from: Math.max(0, index - 24), to: Math.min(activeCandles.length + 6, index + 16) });
+    setPendingSniperPairJump(null);
+  }, [pendingSniperPairJump, selectedInstrument.mode, selectedInstrument.strike, selectedInstrument.type, activeCandles]);
   const activeDailyLevels =
     selectedInstrument.mode === 'option'
       ? optionDailyLevels
-      : dailyLevels.filter((level) => level.rank <= 2);
+      : dailyLevels.filter((level) => level.rank <= 5);
+  const fiveDayProfile = useMemo(() => {
+    if (selectedInstrument.mode !== 'spot' || !historySource || historySource === 'calibrated_archive') return null;
+    const sessions = dailyLevels.filter((level) => level.rank <= 5).sort((a, b) => a.rank - b.rank);
+    if (sessions.length < 5) return null;
+    const startIndex = Math.min(...sessions.map((session) => session.startIndex));
+    const endIndex = Math.max(...sessions.map((session) => session.endIndex));
+    const profile = computeRangeVolumeProfile(spotCandles, startIndex, endIndex, 40, 70);
+    return profile ? { ...profile, sessionCount: sessions.length } : null;
+  }, [selectedInstrument.mode, historySource, dailyLevels, spotCandles]);
+  const fiveDayProfileTitle = fiveDayProfile
+    ? `Five sessions · POC ${fiveDayProfile.poc.toLocaleString('en-IN', { maximumFractionDigits: 2 })} · VAH ${fiveDayProfile.vah.toLocaleString('en-IN', { maximumFractionDigits: 2 })} · VAL ${fiveDayProfile.val.toLocaleString('en-IN', { maximumFractionDigits: 2 })}${volumeEstimated ? ' · volume estimated' : ''}`
+    : 'Five-session profile unavailable. It needs five real sessions of candle history.';
   const activeEma20 = selectedInstrument.mode === 'option' ? optEma20 : ema20;
   const activeEma50 = selectedInstrument.mode === 'option' ? optEma50 : ema50;
   const activeVwap = selectedInstrument.mode === 'option' ? optVwap : vwap;
@@ -876,33 +1386,35 @@ export function GrowwTerminal({
   );
   const centerTag = trackedSnipper ? `SNIPPER ${trackedSnipper.centerLabel}` : 'SNIPPER Pivot';
   const fundflowLines = useMemo(
-    () =>
-      trackedSnipper && snipperRecord
-        ? trackedSnipper.potential === 'CE'
-          ? [
-              { price: trackedSnipper.high1, label: 'H1 T2', color: '#047857', rgb: '4, 120, 87', dash: [], width: 1.6 },
-              { price: trackedSnipper.high2, label: 'H2 T1', color: '#00B386', rgb: '0, 179, 134', dash: [], width: 1.9 },
-              { price: trackedSnipper.center, label: centerTag, color: '#4F46E5', rgb: '79, 70, 229', dash: [], width: 1.4 },
-              { price: trackedSnipper.low2, label: 'L2 SL', color: '#EB5B3C', rgb: '235, 91, 60', dash: [], width: 1.8 },
-              { price: trackedSnipper.low1, label: 'L1', color: '#B91C1C', rgb: '185, 28, 28', dash: [], width: 1.6 },
-            ]
-          : trackedSnipper.potential === 'PE'
-          ? [
-              { price: trackedSnipper.high1, label: 'H1', color: '#B91C1C', rgb: '185, 28, 28', dash: [], width: 1.6 },
-              { price: trackedSnipper.high2, label: 'H2 SL', color: '#EB5B3C', rgb: '235, 91, 60', dash: [], width: 1.8 },
-              { price: trackedSnipper.center, label: centerTag, color: '#4F46E5', rgb: '79, 70, 229', dash: [], width: 1.4 },
-              { price: trackedSnipper.low2, label: 'L2 T1', color: '#00B386', rgb: '0, 179, 134', dash: [], width: 1.9 },
-              { price: trackedSnipper.low1, label: 'L1 T2', color: '#047857', rgb: '4, 120, 87', dash: [], width: 1.6 },
-            ]
-          : [
-              { price: trackedSnipper.high1, label: 'H1', color: '#047857', rgb: '4, 120, 87', dash: [], width: 1.6 },
-              { price: trackedSnipper.high2, label: 'H2', color: '#00B386', rgb: '0, 179, 134', dash: [], width: 1.8 },
-              { price: trackedSnipper.center, label: centerTag, color: '#4F46E5', rgb: '79, 70, 229', dash: [], width: 1.4 },
-              { price: trackedSnipper.low2, label: 'L2', color: '#EB5B3C', rgb: '235, 91, 60', dash: [], width: 1.8 },
-              { price: trackedSnipper.low1, label: 'L1', color: '#B91C1C', rgb: '185, 28, 28', dash: [], width: 1.6 },
-            ]
-        : [],
-    [trackedSnipper, snipperRecord, centerTag]
+    () => {
+      if (selectedInstrument.mode !== 'spot') return [];
+      if (SYMBOL_CATALOG[symbol].category === 'commodity') {
+        if (historySource === 'calibrated_archive') return [];
+        const latestDaily = activeDailyLevels.find((level) => level.rank === 1);
+        const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+        const input = latestDaily?.dateKey === today
+          ? activeDailyLevels.find((level) => level.rank === 2)
+          : latestDaily;
+        if (!input) return [];
+        const pivot = classicPivotLevels(input);
+        return [
+          { price: pivot.r2, label: `R2 PIVOT · ${input.shortLabel}`, color: '#0F766E', rgb: '15, 118, 110', dash: [], width: 1.8 },
+          { price: pivot.r1, label: 'R1 PIVOT', color: '#D97706', rgb: '217, 119, 6', dash: [], width: 2.2 },
+          { price: pivot.pivot, label: 'DAILY PIVOT', color: '#4F46E5', rgb: '79, 70, 229', dash: [], width: 1.6 },
+          { price: pivot.s1, label: 'S1 PIVOT', color: '#D97706', rgb: '217, 119, 6', dash: [], width: 2.2 },
+          { price: pivot.s2, label: `S2 PIVOT · ${input.shortLabel}`, color: '#0F766E', rgb: '15, 118, 110', dash: [], width: 1.8 },
+        ];
+      }
+      if (!trackedSnipper || !snipperRecord) return [];
+      return [
+            { price: trackedSnipper.high1, label: 'H1 TARGET', color: '#0F766E', rgb: '15, 118, 110', dash: [], width: 1.8 },
+            { price: trackedSnipper.high2, label: 'H2 CE TRIGGER', color: '#D97706', rgb: '217, 119, 6', dash: [], width: 2.2 },
+            { price: trackedSnipper.center, label: centerTag, color: '#4F46E5', rgb: '79, 70, 229', dash: [], width: 1.6 },
+            { price: trackedSnipper.low2, label: 'L2 PE TRIGGER', color: '#D97706', rgb: '217, 119, 6', dash: [], width: 2.2 },
+            { price: trackedSnipper.low1, label: 'L1 TARGET', color: '#0F766E', rgb: '15, 118, 110', dash: [], width: 1.8 },
+      ];
+    },
+    [trackedSnipper, snipperRecord, centerTag, selectedInstrument.mode, symbol, activeDailyLevels, historySource]
   );
   const squareEntryBasis = trackedSnipper?.potential === 'CE'
     ? snipperRecord?.ce
@@ -957,60 +1469,16 @@ export function GrowwTerminal({
     setSelectedInstrument({ mode: 'option', strike, type });
   };
 
-  // Instant 1-click option trade executor (fires live Upstox market order when Instant Trade is ON)
-  const executeInstantTrade = async (
-    strike: number,
-    optionType: 'CE' | 'PE',
-    side: 'BUY' | 'SELL'
-  ) => {
-    const row = chain.rows.find((r) => r.strike === strike) ?? selectedRow;
-    const leg = optionType === 'CE' ? row.ce : row.pe;
-    if (!leg.instrumentKey) {
-      setInstantNotice({ ok: false, text: `No live Upstox key for ${strike} ${optionType}. Connect Upstox on SNIPPER tab.` });
-      window.setTimeout(() => setInstantNotice(null), 4000);
-      return;
-    }
-    const qty = Math.max(1, instantLots) * activeLotSize;
-    try {
-      const resp = await fetch('/api/upstox/order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          confirmed: true,
-          instrumentToken: leg.instrumentKey,
-          quantity: qty,
-          transactionType: side,
-          orderType: 'MARKET',
-          product: 'I',
-          price: 0,
-        }),
-      });
-      const json = (await resp.json()) as { ok?: boolean; orderId?: string; error?: string };
-      if (!resp.ok || !json.ok) {
-        setInstantNotice({ ok: false, text: json.error ?? 'Order rejected by Upstox.' });
-      } else {
-        setInstantNotice({
-          ok: true,
-          text: `${side} ${qty} ${strike} ${optionType} sent (#${json.orderId ?? 'OK'})`,
-        });
-        loadAccountData();
-      }
-    } catch {
-      setInstantNotice({ ok: false, text: 'Network error sending instant order.' });
-    }
-    window.setTimeout(() => setInstantNotice(null), 4500);
-  };
-
-  // Open Order Ticket helper (routes to instant execution when Instant Mode is ON)
+  // Open the paper ticket for an exact option-chain contract; live submission stays disabled.
   const openOrderTicket = (
     strike: number,
     optionType: 'CE' | 'PE',
     side: 'BUY' | 'SELL',
-    extra?: { suggestedSl?: number; suggestedTarget?: number; signalReason?: string },
-    bypassInstant = false
+    extra?: { suggestedSl?: number; suggestedTarget?: number; signalReason?: string }
   ) => {
-    if (instantTrade && !bypassInstant && !extra?.suggestedSl) {
-      void executeInstantTrade(strike, optionType, side);
+    if (side === 'SELL') {
+      setInstantNotice({ ok: false, text: 'Paper option selling is not enabled. Use the Paper Orders ledger to close an open paper buy.' });
+      window.setTimeout(() => setInstantNotice(null), 4000);
       return;
     }
     const row = chain.rows.find((r) => r.strike === strike) ?? selectedRow;
@@ -1021,10 +1489,14 @@ export function GrowwTerminal({
         optionType === 'CE' ? 'Call' : 'Put'
       }`,
       instrumentKey: leg.instrumentKey,
+      expiryDate: chain.expiryDate,
       strike: row.strike,
       optionType,
       side,
       ltp: leg.ltp,
+      delta: leg.delta,
+      spotPrice,
+      source: chain.source,
       bid: leg.bid,
       ask: leg.ask,
       changePct: leg.changePct,
@@ -1052,6 +1524,9 @@ export function GrowwTerminal({
   const overlayStateRef = useRef({
     candles: activeCandles,
     dailyLevels: activeDailyLevels,
+    fiveDayProfile,
+    showFiveDayProfile,
+    volumeEstimated,
     highlightedDayKey,
     volumeProfile,
     orderBlocks,
@@ -1084,6 +1559,9 @@ export function GrowwTerminal({
     overlayStateRef.current = {
       candles: activeCandles,
       dailyLevels: activeDailyLevels,
+      fiveDayProfile,
+      showFiveDayProfile,
+      volumeEstimated,
       highlightedDayKey,
       volumeProfile,
       orderBlocks,
@@ -1114,6 +1592,9 @@ export function GrowwTerminal({
   }, [
     activeCandles,
     activeDailyLevels,
+    fiveDayProfile,
+    showFiveDayProfile,
+    volumeEstimated,
     highlightedDayKey,
     volumeProfile,
     orderBlocks,
@@ -1203,10 +1684,11 @@ export function GrowwTerminal({
       baselineY: number,
       bg: string,
       textColor: string,
-      borderColor?: string
+      borderColor?: string,
+      paddingX = 7
     ) => {
       const tw = ctx.measureText(text).width;
-      const padX = 7;
+      const padX = paddingX;
       const boxH = 17;
       const boxW = tw + padX * 2;
       const rx = Math.max(4, Math.min(plotWidth - boxW - 4, x));
@@ -1329,8 +1811,56 @@ export function GrowwTerminal({
       }
     }
 
+    // Fixed five-session profile: aggregate POC plus 70% value-area high/low.
+    if (st.mode === 'spot' && st.showFiveDayProfile && st.fiveDayProfile) {
+      const profile = st.fiveDayProfile;
+      if (!st.showFrvp && !st.overlays.volumeProfile) {
+        const maxBarW = Math.min(110, plotWidth * 0.14);
+        for (const bin of profile.bins) {
+          const yHigh = series.priceToCoordinate(bin.priceHigh);
+          const yLow = series.priceToCoordinate(bin.priceLow);
+          if (yHigh === null || yLow === null) continue;
+          const barWidth = (bin.volume / profile.maxBinVolume) * maxBarW;
+          const top = Math.min(yHigh, yLow) + 0.5;
+          const barHeight = Math.max(2, Math.abs(yLow - yHigh) - 1);
+          ctx.fillStyle = bin.isPoc
+            ? 'rgba(67, 56, 202, 0.68)'
+            : bin.isValueArea
+            ? 'rgba(15, 118, 110, 0.24)'
+            : 'rgba(100, 116, 139, 0.12)';
+          ctx.fillRect(plotWidth - barWidth - 3, top, barWidth, barHeight);
+        }
+      }
+
+      const volumeSuffix = st.volumeEstimated ? ' EST' : '';
+      const fiveDayLines = [
+        { price: profile.poc, label: `5D POC${volumeSuffix} ${profile.poc.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, color: '#4338CA', bg: 'rgba(238, 242, 255, 0.97)', border: 'rgba(165, 180, 252, 0.9)', width: 2, dash: [] as number[] },
+        { price: profile.vah, label: `5D VAH${volumeSuffix} ${profile.vah.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, color: '#0F766E', bg: 'rgba(240, 253, 250, 0.97)', border: 'rgba(94, 234, 212, 0.9)', width: 1.4, dash: [5, 3] },
+        { price: profile.val, label: `5D VAL${volumeSuffix} ${profile.val.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, color: '#D97706', bg: 'rgba(255, 247, 237, 0.97)', border: 'rgba(253, 186, 116, 0.9)', width: 1.4, dash: [5, 3] },
+      ];
+      for (const level of fiveDayLines) {
+        const y = series.priceToCoordinate(level.price);
+        if (y === null || y < 8 || y > plotHeight - 6) continue;
+        ctx.beginPath();
+        ctx.strokeStyle = level.color;
+        ctx.globalAlpha = level.width > 1.5 ? 0.94 : 0.78;
+        ctx.lineWidth = level.width;
+        ctx.setLineDash(level.dash);
+        ctx.moveTo(0, y);
+        ctx.lineTo(plotWidth, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        ctx.font = '700 9px "JetBrains Mono", monospace';
+        const labelWidth = ctx.measureText(level.label).width;
+        drawPill(level.label, plotWidth - labelWidth - 12, reserveRightY(y + 4), level.bg, level.color, level.border, 3);
+      }
+    }
+
     // Fixed Range Volume Profile (FRVP) with Buy/Sell split + solid POC/VAH/VAL lines
-    if ((st.showFrvp || st.overlays.volumeProfile) && st.candles.length > 5) {
+    // Keep the fixed five-session profile as the single active volume profile
+    // unless the user explicitly switches to FRVP.
+    if (!st.showFiveDayProfile && (st.showFrvp || st.overlays.volumeProfile) && st.candles.length > 5) {
       const visRng = timeScale.getVisibleLogicalRange();
       const startIdx = st.frvpRange
         ? st.frvpRange.from
@@ -1432,9 +1962,9 @@ export function GrowwTerminal({
         const tw = ctx.measureText(tag).width;
         const pillBg = isCenter
           ? 'rgba(238, 242, 255, 0.97)'
-          : level.color === '#047857' || level.color === '#00B386'
-          ? 'rgba(236, 253, 245, 0.97)'
-          : 'rgba(254, 242, 242, 0.97)';
+          : level.color === '#0F766E'
+          ? 'rgba(240, 253, 250, 0.97)'
+          : 'rgba(255, 247, 237, 0.97)';
         drawPill(
           tag,
           plotWidth - tw - 18,
@@ -1449,7 +1979,7 @@ export function GrowwTerminal({
     // Dated High & Low Lines — Clean Groww style (Today + Prev Day by default, or focused day)
     if (st.overlays.dailyLevels && st.dailyLevels.length > 0) {
       const ordered = [...st.dailyLevels]
-        .filter((d) => (st.highlightedDayKey ? d.dateKey === st.highlightedDayKey : d.rank <= 2))
+        .filter((d) => (st.highlightedDayKey ? d.dateKey === st.highlightedDayKey : d.rank <= 1))
         .sort((a, b) => a.rank - b.rank);
       for (const day of ordered) {
         const isHl = st.highlightedDayKey !== null && st.highlightedDayKey === day.dateKey;
@@ -1896,6 +2426,7 @@ export function GrowwTerminal({
       },
     });
 
+    const removeChartZoom = installChartZoom(container, chart);
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#00B386',
       downColor: '#EB5B3C',
@@ -1903,6 +2434,17 @@ export function GrowwTerminal({
       wickUpColor: '#00B386',
       wickDownColor: '#EB5B3C',
       priceFormat: { type: 'price', precision: 2, minMove: 0.05 },
+      autoscaleInfoProvider: (base: () => import('lightweight-charts').AutoscaleInfo | null) => {
+        const info = base();
+        const st = overlayStateRef.current;
+        if (!info?.priceRange || !st.overlays.dailyLevels) return info;
+        const prices = st.dailyLevels.flatMap(d => [d.high, d.low]).filter(Number.isFinite);
+        if (prices.length) {
+          info.priceRange.minValue = Math.min(info.priceRange.minValue, ...prices);
+          info.priceRange.maxValue = Math.max(info.priceRange.maxValue, ...prices);
+        }
+        return info;
+      },
     });
 
     const volSeries = chart.addSeries(HistogramSeries, {
@@ -2239,6 +2781,7 @@ export function GrowwTerminal({
       window.removeEventListener('pointercancel', onPointerUp);
       ro.disconnect();
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(handleRange);
+      removeChartZoom();
       chart.remove();
     };
   }, [chartMode]);
@@ -2333,6 +2876,22 @@ export function GrowwTerminal({
             size: 1,
           });
         }
+        const pairLabels: Record<SniperPairSignal['type'], string> = {
+          SNIPER_BREAKOUT: 'BRK', SNIPER_RECLAIM: 'REC', SNIPER_SUPPORT_BOUNCE: 'BNC',
+          SNIPER_RESISTANCE_REJECTION: 'REJ', SNIPER_BEAR_TRAP: 'BTR',
+          SNIPER_BULL_TRAP: 'UTR', MOMENTUM_TRANSFER: 'XFER', SNIPER_INVALIDATED: 'INV',
+        };
+        for (const signal of sniperPairResult.signals.filter((item) => item.strike === selectedInstrument.strike && item.optionType === selectedInstrument.type).slice(-12)) {
+          const ts = shift(signal.candleTime);
+          markerByTime.set(Number(ts), {
+            time: ts,
+            position: signal.bias === 'bullish' ? 'belowBar' : 'aboveBar',
+            color: signal.provisional ? '#D97706' : signal.type.includes('TRAP') ? '#D97706' : signal.type === 'SNIPER_INVALIDATED' ? '#B91C1C' : signal.bias === 'bullish' ? '#008B68' : '#C94126',
+            shape: signal.provisional ? 'circle' : signal.bias === 'bullish' ? 'arrowUp' : 'arrowDown',
+            text: signal.provisional ? 'EARLY' : pairLabels[signal.type],
+            size: 1,
+          });
+        }
       } else if (selectedInstrument.mode === 'spot') {
         if (showPatternsOnChart) {
           for (const p of spotPatterns.filter((x) => x.bias !== 'neutral').slice(-10)) {
@@ -2363,6 +2922,18 @@ export function GrowwTerminal({
         }
       }
 
+      if (selectedInstrument.mode === 'option' && managedSniperReplay.events.length) {
+        const managementLabels: Record<string, string> = { ENTRY: 'E', TARGET_1: 'T1', TARGET_2: 'T2', BREAK_EVEN: 'BE', STOP_MOVED: 'TR', REVERSAL_EXIT: 'REV', INVALIDATION: 'INV', EXIT: 'X' };
+        for (const event of managedSniperReplay.events.slice(-24)) {
+          const matching = activeCandles.find((bar) => bar.time === event.time || bar.time + INTERVAL_SECONDS[timeframe] === event.time);
+          if (!matching) continue;
+          const ts = shift(matching.time);
+          const isEntry = event.kind === 'ENTRY';
+          const isExit = ['EXIT', 'REVERSAL_EXIT', 'INVALIDATION'].includes(event.kind);
+          markerByTime.set(Number(ts), { time: ts, position: isEntry ? 'belowBar' : 'aboveBar', color: isEntry ? '#008B68' : isExit ? '#B91C1C' : '#4F46E5', shape: isEntry ? 'arrowUp' : isExit ? 'arrowDown' : 'circle', text: managementLabels[event.kind] ?? 'M', size: 1 });
+        }
+      }
+
       if (showTraps && detectedTraps.length > 0) {
         for (const t of detectedTraps.slice(0, 6)) {
           const ts = shift(t.time);
@@ -2390,8 +2961,9 @@ export function GrowwTerminal({
       lastViewportKeyRef.current !== viewportKey
     ) {
       lastViewportKeyRef.current = viewportKey;
+      const visibleBars = SESSION_BARS[timeframe] * RANGE_SESSIONS[range];
       chart.timeScale().setVisibleLogicalRange({
-        from: Math.max(0, activeCandles.length - 115),
+        from: Math.max(0, activeCandles.length - visibleBars),
         to: activeCandles.length + 8,
       });
     }
@@ -2405,6 +2977,8 @@ export function GrowwTerminal({
     signals,
     enabledStrategies,
     optionPatterns,
+    sniperPairResult.signals,
+    managedSniperReplay.events,
     spotPatterns,
     showPatternsOnChart,
     overlays,
@@ -2420,6 +2994,9 @@ export function GrowwTerminal({
     plainMode,
     showTraps,
     detectedTraps,
+    fiveDayProfile,
+    showFiveDayProfile,
+    volumeEstimated,
   ]);
 
   useEffect(() => {
@@ -2448,6 +3025,18 @@ export function GrowwTerminal({
           series.createPriceLine({ price: squareLevels.stop1, color: '#DC2626', lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: 'Stop 1' }),
           series.createPriceLine({ price: squareLevels.stop2, color: '#B91C1C', lineWidth: 2, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: 'Stop 2' }),
         ];
+      }
+    }
+
+    if (!plainMode && selectedInstrument.mode === 'option') {
+      const pairSetup = sniperPairResult.signals
+        .filter((signal) => signal.strike === selectedInstrument.strike && signal.optionType === selectedInstrument.type && signal.bias === 'bullish' && signal.lifecycle === 'ENTRY_CONFIRMED')
+        .at(-1);
+      if (pairSetup) {
+        squarePriceLinesRef.current.push(
+          series.createPriceLine({ price: pairSetup.invalidationLevel, color: '#B91C1C', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `SNIPER SL ${pairSetup.invalidationLevel.toFixed(2)}` }),
+          series.createPriceLine({ price: pairSetup.targetPrice, color: '#047857', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `SNIPER TARGET ${pairSetup.targetPrice.toFixed(2)}` }),
+        );
       }
     }
 
@@ -2489,11 +3078,11 @@ export function GrowwTerminal({
       squarePriceLinesRef.current = [];
       snipperPriceLineRef.current = null;
     };
-  }, [chartMode, plainMode, showSnipperLevels, showSnipperOptionMark, trackedSnipper?.sniper, trackedSnipper?.potential, squareLevels?.target1, squareLevels?.target2, squareLevels?.stop1, squareLevels?.stop2, snipperDateTag, selectedInstrument.type, selectedInstrument.mode, selectedInstrument.strike, symbol, activePairHighlight]);
+  }, [chartMode, plainMode, showSnipperLevels, showSnipperOptionMark, trackedSnipper?.sniper, trackedSnipper?.potential, squareLevels?.target1, squareLevels?.target2, squareLevels?.stop1, squareLevels?.stop2, snipperDateTag, selectedInstrument.type, selectedInstrument.mode, selectedInstrument.strike, symbol, activePairHighlight, sniperPairResult.signals]);
 
   useEffect(() => {
     if (chartMode === 'engine') requestAnimationFrame(drawOverlays);
-  }, [highlightedDayKey, overlays, activeDailyLevels, focusedSignal, focusedTrade, chartMode, showMsr, drawings, selectedDrawingId, draftStart, draftCursor, curvePoints, fundflowLines, showSnipperLevels, syncedCrosshair, showFrvp, frvpRange, frvpAnchorStart, frvpHover, fairValueGaps, plainMode]);
+  }, [highlightedDayKey, overlays, activeDailyLevels, focusedSignal, focusedTrade, chartMode, showMsr, drawings, selectedDrawingId, draftStart, draftCursor, curvePoints, fundflowLines, showSnipperLevels, syncedCrosshair, showFrvp, frvpRange, frvpAnchorStart, frvpHover, fairValueGaps, plainMode, fiveDayProfile, showFiveDayProfile, volumeEstimated]);
 
   useEffect(() => {
     if (chartMode !== 'engine' || !chartRef.current || spotCandles.length === 0) return;
@@ -2517,8 +3106,12 @@ export function GrowwTerminal({
     if (chartMode !== 'tradingview' || !tvContainerRef.current) return;
     const container = tvContainerRef.current;
     container.innerHTML = '';
+    container.style.width = '100%';
+    container.style.height = '100%';
+    setTvEmbedError(false);
     const widgetHost = document.createElement('div');
-    widgetHost.className = 'tradingview-widget-container__widget h-full w-full';
+    widgetHost.className = 'tradingview-widget-container__widget w-full';
+    widgetHost.style.height = 'calc(100% - 32px)';
     container.appendChild(widgetHost);
     const script = document.createElement('script');
     script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
@@ -2539,8 +3132,17 @@ export function GrowwTerminal({
       studies: ['STD;VWAP'],
       support_host: 'https://www.tradingview.com',
     });
+    let active = true;
+    const embedTimeout = window.setTimeout(() => {
+      if (active && !widgetHost.querySelector('iframe')) setTvEmbedError(true);
+    }, 20_000);
+    script.onerror = () => {
+      if (active) setTvEmbedError(true);
+    };
     container.appendChild(script);
     return () => {
+      active = false;
+      window.clearTimeout(embedTimeout);
       container.innerHTML = '';
     };
   }, [chartMode, symbolMeta.tradingViewSymbol, timeframe]);
@@ -2743,6 +3345,8 @@ export function GrowwTerminal({
   };
 
   const handleRemovePane = (paneIdx: 1 | 2 | 3) => {
+    const replacement = nextPaneKey.current++;
+    setPaneKeys(keys => [...keys.filter((_, index) => index !== paneIdx - 1), replacement]);
     setExtraPaneOptions((prev) => {
       const next: Record<number, AssignedOptionContract | null> = { ...prev };
       if (paneIdx === 1) {
@@ -2829,13 +3433,6 @@ export function GrowwTerminal({
       ? selectedLeg.ask ?? selectedLeg.ltp + 0.45
       : selectedRow.ce.ask ?? selectedRow.ce.ltp;
 
-  const isRangeDisabled = (r: RangeId) => {
-    if (timeframe === '5m' && (r === '3mo' || r === '6mo' || r === '1y')) return true;
-    if (timeframe === '15m' && (r === '6mo' || r === '1y')) return true;
-    if (timeframe === '1h' && r === '1y') return true;
-    return false;
-  };
-
   const focusBarIndex = (barIndex: number) => {
     if (!chartRef.current || spotCandles.length === 0) return;
     setSelectedInstrument({ mode: 'spot', strike: chain.atmStrike, type: 'CE' });
@@ -2846,18 +3443,42 @@ export function GrowwTerminal({
     requestAnimationFrame(drawOverlays);
   };
 
+  const jumpToSniperPairSignal = (signal: SniperPairSignal) => {
+    setSelectedInstrument({ mode: 'option', strike: signal.strike, type: signal.optionType });
+    setPendingSniperPairJump(signal);
+  };
+
   const atmInsertIndex = chain.rows.findIndex((r) => r.strike > spotPrice);
+  const orderCounts = useMemo(() => {
+    const counts = { all: orders.length, active: 0, complete: 0, attention: 0 };
+    for (const order of orders) {
+      const group = orderGroup(order.status);
+      if (group !== 'other') counts[group]++;
+    }
+    return counts;
+  }, [orders]);
+  const visibleOrders = useMemo(() => {
+    const query = orderQuery.trim().toLowerCase();
+    return [...orders]
+      .filter((order) => orderFilter === 'all' || orderGroup(order.status) === orderFilter)
+      .filter((order) => !query || `${order.tradingSymbol} ${order.orderId} ${order.transactionType} ${order.status}`.toLowerCase().includes(query))
+      .sort((a, b) => Date.parse(b.orderTimestamp) - Date.parse(a.orderTimestamp));
+  }, [orders, orderFilter, orderQuery]);
   const panelWidthClass =
     layoutMode === 'split'
       ? rightPanel === 'chain' && showGreeks
         ? 'w-[650px] max-w-[54vw]'
         : rightPanel === 'chain'
         ? 'w-[450px] max-w-[44vw]'
+        : rightPanel === 'orders'
+        ? 'w-[430px] max-w-[46vw]'
         : 'w-[376px] max-w-[40vw]'
       : rightPanel === 'chain' && showGreeks
       ? 'w-[640px] max-w-[54vw]'
       : rightPanel === 'chain'
       ? 'w-[436px] max-w-[44vw]'
+      : rightPanel === 'orders'
+      ? 'w-[410px] max-w-[46vw]'
       : 'w-[356px] max-w-[40vw]';
 
   const applyLayout = (mode: 'standard' | 'wide' | 'split') => {
@@ -2952,12 +3573,12 @@ export function GrowwTerminal({
       )}
 
       {/* Main Groww Split Terminal Body */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      <div className="flex-1 flex min-h-0 overflow-hidden max-md:flex-col">
         {/* LEFT: Primary White TradingView Chart + Vertical Drawing Toolbar */}
         <div className="flex-1 min-w-0 flex flex-col border-r border-[#ECEDF0]">
           {/* Chart Toolbar */}
-          <div className="h-11 px-3 border-b border-[#ECEDF0] bg-white flex items-center justify-between gap-2 relative z-30">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="min-h-11 h-auto px-3 py-1 border-b border-[#ECEDF0] bg-white flex flex-wrap items-center justify-between gap-x-2 gap-y-1 relative z-30">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
               {/* Clickable Symbol Switcher Dropdown */}
               <div className="relative" ref={symbolMenuRef}>
                 <button
@@ -3073,20 +3694,71 @@ export function GrowwTerminal({
                       : 'bg-[#FFF5E8] text-[#9A5B00]'
                   }`}
                 >
-                  {historySource === 'upstox_live'
+                  {selectedInstrument.mode === 'option' && (!liveOptionCandles?.length || liveOptCandlesKey !== activeOptReqKey) ? 'SIMULATED option candles' : historySource === 'upstox_live'
                     ? 'Upstox candles'
                     : historySource === 'yahoo_live'
-                    ? 'Yahoo candles'
+                    ? 'Yahoo · may be delayed'
                     : historySource === 'calibrated_archive'
-                    ? 'Archive candles'
+                    ? 'SIMULATED candles'
                     : 'CSV candles'}
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => onNavigateTab('algo')}
+                title="Open Algo Desk to review auto-execution and risk settings"
+                className={`rounded border px-1.5 py-0.5 text-[9px] font-bold whitespace-nowrap ${
+                  tradingMode === 'live'
+                    ? algoArmed ? 'border-[#F6C8BF] bg-[#FEF2F0] text-[#C94126]' : 'border-[#E6E9EF] bg-[#F8F9FB] text-[#667085]'
+                    : algoArmed ? 'border-[#BFECE0] bg-[#EBFCF7] text-[#008B68]' : 'border-[#E6E9EF] bg-[#F8F9FB] text-[#667085]'
+                }`}
+              >
+                {tradingMode === 'paper' ? 'PAPER' : 'LIVE'} · {algoArmed ? 'AUTO ON' : 'AUTO OFF'}
+              </button>
               {showSnipperOptionMark && (
                 <span className="px-2 py-0.5 text-[10px] font-semibold text-[#008C6A] bg-[#E9F8F2] rounded whitespace-nowrap shrink-0">
                   {snipperDateTag} SNIPPER {trackedSnipper?.sniper.toFixed(3)}
                 </span>
               )}
+              <label className="flex items-center gap-1 rounded border border-[#D9DEE7] bg-white px-1.5 py-0.5 text-[9px] text-[#475467] whitespace-nowrap">
+                SNIPER MODE
+                <select aria-label="Sniper strategy mode" value={sniperSettings.strategyMode} onChange={(event) => setSniperSettings((current) => ({ ...current, strategyMode: event.target.value as SniperStrategySettings['strategyMode'] }))} className="bg-transparent font-semibold text-[#344054] outline-none">
+                  <option value="AGGRESSIVE">Aggressive</option>
+                  <option value="BALANCED">Balanced</option>
+                  <option value="CONSERVATIVE">Conservative</option>
+                </select>
+              </label>
+              <details className="relative shrink-0">
+                <summary className="cursor-pointer list-none rounded border border-[#D9DEE7] bg-white px-2 py-1 text-[9px] font-semibold text-[#475467]">Rules ⚙</summary>
+                <div className="absolute right-0 top-7 z-40 grid w-64 grid-cols-2 gap-2 rounded-lg border border-[#D0D5DD] bg-white p-3 shadow-xl text-[9px]">
+                  {([
+                    ['Touch ± points', 'touchTolerancePoints', 0, 20, 0.1],
+                    ['Touch tolerance %', 'touchTolerancePercent', 0, 5, 0.01],
+                    ['Wick rejection', 'wickRejectionThreshold', 0, 1, 0.01],
+                    ['SL buffer', 'stopLossBufferPoints', 0, 50, 0.05],
+                    ['Reward / risk', 'rewardRisk', 0.5, 10, 0.1],
+                    ['Target 1 RR', 'target1RewardRisk', 0.5, 10, 0.1],
+                    ['Target 2 RR', 'target2RewardRisk', 0.5, 20, 0.1],
+                    ['Trailing buffer', 'trailingStopBufferPoints', 0, 50, 0.05],
+                    ['Max trades / day', 'maximumDailyTrades', 1, 50, 1],
+                    ['Max loss ₹', 'maximumDailyLossRs', 0, 100000, 100],
+                    ['Cooldown seconds', 'cooldownSeconds', 0, 86400, 60],
+                    ['Brokerage / order ₹', 'brokeragePerOrderRs', 0, 1000, 1],
+                    ['Slippage points', 'slippagePoints', 0, 100, 0.05],
+                  ] as const).map(([label, key, min, max, step]) => <label key={key} className="grid gap-0.5 text-[#667085]">{label}<input type="number" min={min} max={max} step={step} value={sniperSettings[key]} onChange={(event) => {
+                    const next = Number(event.target.value);
+                    try { setSniperSettings((current) => resolveSniperStrategySettings({ ...current, [key]: next })); } catch { /* keep last valid saved setting */ }
+                  }} className="w-full rounded border border-[#D0D5DD] px-1.5 py-1 text-[10px] text-[#344054]" /></label>)}
+                  <label className="col-span-2 flex items-center gap-1 text-[#475467]"><input type="checkbox" checked={sniperSettings.wickBasedTouch} onChange={(event) => setSniperSettings((current) => ({ ...current, wickBasedTouch: event.target.checked }))} /> Require wick rejection</label>
+                  <label className="col-span-2 flex items-center gap-1 text-[#475467]"><input type="checkbox" checked={sniperSettings.candleCloseConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, candleCloseConfirmation: event.target.checked }))} /> Require candle close confirmation</label>
+                  <label className="col-span-2 flex items-center gap-1 text-[#475467]"><input type="checkbox" checked={sniperSettings.reclaimRequiresClose} onChange={(event) => setSniperSettings((current) => ({ ...current, reclaimRequiresClose: event.target.checked }))} /> Reclaim must close above level</label>
+                  <label className="col-span-2 flex items-center gap-1 text-[#475467]"><input type="checkbox" checked={sniperSettings.momentumConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, momentumConfirmation: event.target.checked }))} /> Require directional momentum filter</label>
+                  <label className="col-span-2 flex items-center gap-1 text-[#475467]"><input type="checkbox" disabled={sniperSettings.strategyMode === 'CONSERVATIVE'} checked={sniperSettings.strategyMode === 'CONSERVATIVE' || sniperSettings.oppositeMomentumConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, oppositeMomentumConfirmation: event.target.checked }))} /> Confirm opposite option momentum{sniperSettings.strategyMode === 'CONSERVATIVE' ? ' · required' : ''}</label>
+                  <label className="col-span-2 flex items-center gap-1 text-[#475467]"><input type="checkbox" checked={sniperSettings.trailingStopLoss} onChange={(event) => setSniperSettings((current) => ({ ...current, trailingStopLoss: event.target.checked }))} /> Paper trailing stop</label>
+                  <label className="col-span-2 grid gap-0.5 text-[#667085]">Stop-loss method<select value={sniperSettings.stopLossMethod} onChange={(event) => setSniperSettings((current) => ({ ...current, stopLossMethod: event.target.value as SniperStrategySettings['stopLossMethod'] }))} className="rounded border border-[#D0D5DD] px-1.5 py-1 text-[10px] text-[#344054]"><option value="setup_wick">Setup wick</option><option value="sniper_level">SNIPER level + buffer</option><option value="fixed_buffer">Fixed buffer</option></select></label>
+                  <p className="col-span-2 text-[8px] text-[#7C7E8C]">Saved on this browser. Current chart timeframe is used for confirmation.</p>
+                </div>
+              </details>
               {selectedInstrument.mode === 'option' && (
                 <button
                   type="button"
@@ -3142,8 +3814,8 @@ export function GrowwTerminal({
                             setPlainMode(false);
                             setShowFrvp(false);
                             setShowPatternsOnChart(false);
-                            setShowTraps(true);
-                            setShowMsr(true);
+                            setShowTraps(false);
+                            setShowMsr(false);
                             onSetOverlays({
                               dailyLevels: true,
                               volumeProfile: false,
@@ -3167,8 +3839,8 @@ export function GrowwTerminal({
                             setPlainMode(false);
                             setShowFrvp(false);
                             setShowPatternsOnChart(false);
-                            setShowTraps(true);
-                            setShowMsr(true);
+                            setShowTraps(false);
+                            setShowMsr(false);
                             onSetOverlays({
                               dailyLevels: true,
                               volumeProfile: false,
@@ -3215,14 +3887,15 @@ export function GrowwTerminal({
                     )}
                     <div className="space-y-0.5 pt-0.5">
                     {[
-                      { label: 'SNIPPER Levels (H1/H2/L1/L2)', checked: showSnipperLevels, toggle: () => setShowSnipperLevels((v) => !v) },
+                      { label: SYMBOL_CATALOG[symbol].category === 'commodity' ? 'Daily Pivot Levels (R1/R2/S1/S2)' : 'SNIPPER Levels (H1/H2/L1/L2)', checked: showSnipperLevels, toggle: () => setShowSnipperLevels((v) => !v) },
                       { label: 'Dated High / Low', checked: overlays.dailyLevels, toggle: () => onToggleOverlay('dailyLevels') },
                       { label: 'Fair Value Gaps (FVG)', checked: overlays.fvg, toggle: () => onToggleOverlay('fvg') },
                       { label: 'Bull / Bear Traps', checked: showTraps, toggle: () => setShowTraps((v) => !v) },
                       { label: 'Max Pain / S / R', checked: showMsr, toggle: () => setShowMsr((v) => !v) },
                       { label: 'CE/PE Pattern Signals', checked: showPatternsOnChart, toggle: () => setShowPatternsOnChart((v) => !v) },
                       { label: 'Trend Order Blocks', checked: overlays.orderBlocks, toggle: () => onToggleOverlay('orderBlocks') },
-                      { label: 'Fixed Range Vol Profile', checked: showFrvp, toggle: () => setShowFrvp((v) => !v) },
+                      { label: '5-Day Fixed Profile (POC / VAH / VAL)', checked: showFiveDayProfile, toggle: () => { if (!showFiveDayProfile) setShowFrvp(false); setShowFiveDayProfile(!showFiveDayProfile); } },
+                      { label: 'Fixed Range Vol Profile', checked: showFrvp, toggle: () => { if (!showFrvp) setShowFiveDayProfile(false); setShowFrvp(!showFrvp); } },
                       { label: 'Volume Bars', checked: overlays.volume, toggle: () => onToggleOverlay('volume') },
                       { label: 'EMA 20 / 9', checked: overlays.ema20, toggle: () => onToggleOverlay('ema20') },
                       { label: 'EMA 50 / 21', checked: overlays.ema50, toggle: () => onToggleOverlay('ema50') },
@@ -3306,7 +3979,8 @@ export function GrowwTerminal({
                   type="button"
                   onClick={() => {
                     setPlainMode(false);
-                    setShowFrvp((v) => !v);
+                    if (!showFrvp) setShowFiveDayProfile(false);
+                    setShowFrvp(!showFrvp);
                   }}
                   title="Toggle Fixed Range Volume Profile (FRVP)"
                   className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer whitespace-nowrap ${
@@ -3315,6 +3989,25 @@ export function GrowwTerminal({
                 >
                   FRVP
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlainMode(false);
+                    if (!showFiveDayProfile) setShowFrvp(false);
+                    setShowFiveDayProfile(!showFiveDayProfile);
+                  }}
+                  title={fiveDayProfileTitle}
+                  className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer whitespace-nowrap ${
+                    showFiveDayProfile && !plainMode ? 'bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4]' : 'text-[#667085] hover:bg-[#F3F4F6]'
+                  }`}
+                >
+                  5D VP
+                </button>
+                {showFiveDayProfile && selectedInstrument.mode === 'spot' && (
+                  <span className={`hidden lg:inline px-1.5 py-1 text-[9px] font-semibold tabular-nums rounded ${fiveDayProfile ? 'bg-[#F0FDFA] text-[#0F766E]' : 'bg-[#FFF8E8] text-[#8A6500]'}`} title={fiveDayProfileTitle}>
+                    {fiveDayProfile ? `5× POC ${fiveDayProfile.poc.toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : '5D unavailable'}
+                  </span>
+                )}
                 {showFrvp && !plainMode && (
                   <button
                     type="button"
@@ -3349,7 +4042,7 @@ export function GrowwTerminal({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
               {/* One-Click Fund Flow 3-Layout Explorer (Top: Index, Bottom: CE & PE) */}
               <div className="relative" ref={fundFlowMenuRef}>
                 <button
@@ -3584,12 +4277,35 @@ export function GrowwTerminal({
               )}
               <button
                 type="button"
+                onClick={() => window.dispatchEvent(new Event('niftydesk:undo-drawing'))}
+                disabled={!canUndoDrawing}
+                title="Undo chart drawing (Ctrl/Cmd+Z)"
+                aria-label="Undo chart drawing"
+                className="inline-flex shrink-0 items-center gap-1 px-1.5 py-1 text-[10px] font-medium text-[#596579] hover:text-[#1E2233] disabled:opacity-35 disabled:cursor-not-allowed rounded hover:bg-[#F3F4F6] cursor-pointer"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span className="hidden 2xl:inline">Undo</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event('niftydesk:redo-drawing'))}
+                disabled={!canRedoDrawing}
+                title="Redo chart drawing (Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z)"
+                aria-label="Redo chart drawing"
+                className="inline-flex shrink-0 items-center gap-1 px-1.5 py-1 text-[10px] font-medium text-[#596579] hover:text-[#1E2233] disabled:opacity-35 disabled:cursor-not-allowed rounded hover:bg-[#F3F4F6] cursor-pointer"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+                <span className="hidden 2xl:inline">Redo</span>
+              </button>
+              <button
+                type="button"
                 onClick={onRefresh}
-                title="Refresh live data"
-                aria-label="Refresh live data"
-                className="p-1.5 text-[#7C7E8C] hover:text-[#1E2233] rounded hover:bg-[#F3F4F6] cursor-pointer"
+                title="Refresh candles (R)"
+                aria-label="Refresh candles"
+                className="inline-flex shrink-0 items-center gap-1 px-1.5 py-1 text-[10px] font-semibold text-[#344054] hover:text-[#008B68] rounded hover:bg-[#F3F4F6] cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
               </button>
               <button
                 type="button"
@@ -3704,12 +4420,12 @@ export function GrowwTerminal({
                 chartCount === 1
                   ? 'grid-cols-1 grid-rows-1'
                   : chartCount === 2
-                  ? 'grid-cols-1 md:grid-cols-2 md:grid-rows-1'
+                  ? 'grid-cols-1 auto-rows-[minmax(280px,1fr)] md:grid-cols-2 md:grid-rows-1'
                   : chartCount === 3
                   ? fundFlowLayoutActive
-                    ? 'grid-cols-1 md:grid-cols-2 md:grid-rows-[1.15fr_1fr]'
-                    : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 md:grid-rows-2'
-                  : 'grid-cols-1 md:grid-cols-2 md:grid-rows-2'
+                    ? 'grid-cols-1 auto-rows-[minmax(280px,1fr)] md:grid-cols-2 md:grid-rows-[1.15fr_1fr]'
+                    : 'grid-cols-1 auto-rows-[minmax(280px,1fr)] md:grid-cols-2 lg:grid-cols-3 md:grid-rows-2'
+                  : 'grid-cols-1 auto-rows-[minmax(280px,1fr)] md:grid-cols-2 md:grid-rows-2'
               }`}
             >
               <div
@@ -3932,7 +4648,18 @@ export function GrowwTerminal({
                   </div>
                 </>
                   ) : (
-                    <div ref={tvContainerRef} className="tradingview-widget-container w-full h-full" />
+                    <div className="relative h-full min-h-0 w-full">
+                      <div ref={tvContainerRef} className="tradingview-widget-container h-full min-h-0 w-full" />
+                      {tvEmbedError && (
+                        <div role="alert" className="absolute inset-0 z-20 grid place-items-center bg-white/95 px-6 text-center">
+                          <div className="max-w-sm">
+                            <p className="text-sm font-semibold text-[#1E2233]">TradingView could not load</p>
+                            <p className="mt-1 text-xs leading-relaxed text-[#667085]">The chart provider did not respond. Switch to Engine to keep using live candles, SNIPPER levels, and the 5D profile.</p>
+                            <button type="button" onClick={() => setChartMode('engine')} className="mt-3 rounded-lg bg-[#008B68] px-3 py-2 text-xs font-semibold text-white hover:bg-[#006F55]">Open Engine chart</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -3941,6 +4668,7 @@ export function GrowwTerminal({
               {/* Extra Multi-Chart Panes (2, 3, or 4 charts at a time — click any pane to target it from Option Chain, or × to remove) */}
               {chartCount >= 2 && (
                 <MiniChartPane
+                  key={paneKeys[0]}
                   paneLabel={fundFlowLayoutActive ? 'CE' : 'P2'}
                   defaultSymbol={extraSymbols[0]}
                   defaultTimeframe={timeframe === '1d' ? '15m' : timeframe}
@@ -3949,6 +4677,8 @@ export function GrowwTerminal({
                   plainMode={plainMode}
                   showLevels={overlays.dailyLevels}
                   showTraps={showTraps}
+                  sniperPairLevel={snipperRecord ? deriveSnipperRecord(snipperRecord, SNIPPER_FACTOR, snipperFormula).sniper : undefined}
+                  sniperPairSignals={sniperPairResult.signals}
                   syncedCrosshairTime={
                     syncedCrosshair && syncedCrosshair.source !== (fundFlowLayoutActive ? 'CE' : 'P2')
                       ? syncedCrosshair.time
@@ -3962,6 +4692,7 @@ export function GrowwTerminal({
               )}
               {chartCount >= 3 && (
                 <MiniChartPane
+                  key={paneKeys[1]}
                   paneLabel={fundFlowLayoutActive ? 'PE' : 'P3'}
                   defaultSymbol={extraSymbols[1]}
                   defaultTimeframe={timeframe === '1d' ? '15m' : timeframe}
@@ -3970,6 +4701,8 @@ export function GrowwTerminal({
                   plainMode={plainMode}
                   showLevels={overlays.dailyLevels}
                   showTraps={showTraps}
+                  sniperPairLevel={snipperRecord ? deriveSnipperRecord(snipperRecord, SNIPPER_FACTOR, snipperFormula).sniper : undefined}
+                  sniperPairSignals={sniperPairResult.signals}
                   syncedCrosshairTime={
                     syncedCrosshair && syncedCrosshair.source !== (fundFlowLayoutActive ? 'PE' : 'P3')
                       ? syncedCrosshair.time
@@ -3983,6 +4716,7 @@ export function GrowwTerminal({
               )}
               {chartCount >= 4 && (
                 <MiniChartPane
+                  key={paneKeys[2]}
                   paneLabel="P4"
                   defaultSymbol={extraSymbols[2]}
                   defaultTimeframe={timeframe === '1d' ? '15m' : timeframe}
@@ -3991,6 +4725,8 @@ export function GrowwTerminal({
                   plainMode={plainMode}
                   showLevels={overlays.dailyLevels}
                   showTraps={showTraps}
+                  sniperPairLevel={snipperRecord ? deriveSnipperRecord(snipperRecord, SNIPPER_FACTOR, snipperFormula).sniper : undefined}
+                  sniperPairSignals={sniperPairResult.signals}
                   syncedCrosshairTime={syncedCrosshair && syncedCrosshair.source !== 'P4' ? syncedCrosshair.time : null}
                   onCrosshairTimeChange={handleCrosshairTimeChange}
                   onActivate={() => setActivePaneIndex(3)}
@@ -4002,22 +4738,19 @@ export function GrowwTerminal({
           </div>
 
           {/* Bottom Groww Time-Range, IST Clock & Price-Scale Mode Footer */}
-          {!fullscreen && (
           <div className="h-8 px-3 border-t border-[#ECEDF0] bg-white flex items-center justify-between text-[11px] font-mono tabular-nums text-[#44475B]">
             <div className="flex items-center gap-1.5">
               {RANGES.map((r) => {
-                const disabled = isRangeDisabled(r);
+                const switchesToHourly = (r === '3mo' || r === '6mo' || r === '1y') && (timeframe === '5m' || timeframe === '15m');
                 return (
                   <button
                     key={r}
                     type="button"
-                    disabled={disabled}
                     onClick={() => onRangeChange(r)}
+                    title={switchesToHourly ? `Load ${r} of history with 1-hour candles (minute bars are not available that far back)` : `Load ${r} of candle history`}
                     className={`px-1.5 py-0.5 rounded transition-colors ${
                       range === r
                         ? 'text-[#008B68] font-semibold bg-[#EBFCF7]'
-                        : disabled
-                        ? 'text-[#D5D8DF] cursor-not-allowed'
                         : 'hover:text-[#1E2233] cursor-pointer'
                     }`}
                   >
@@ -4038,6 +4771,15 @@ export function GrowwTerminal({
             </div>
             <div className="flex items-center gap-2.5 text-[#44475B]">
               <span className="hidden sm:inline">{istClock}</span>
+              <span className="hidden lg:inline" title="Cash continuous trading ends at 15:30 IST. CAS order entry runs until 15:40, then matching continues until 15:45. Non-expiring index options trade through 15:45; expiring index contracts stop at 15:30.">
+                {marketPhase.cash === 'cas'
+                  ? `Cash CAS to 15:40 · index F&O ${marketPhase.indexOptionsOpen ? 'open' : 'closed'}`
+                  : marketPhase.cash === 'matching'
+                  ? `CAS matching to 15:45 · index F&O ${marketPhase.indexOptionsOpen ? 'open' : 'closed'}`
+                  : marketPhase.cash === 'continuous'
+                  ? 'Cash continuous · CAS 15:30–15:40'
+                  : 'Cash closed · CAS ended 15:40'}
+              </span>
               <span className="text-[#E5E7EB] hidden sm:inline" aria-hidden="true">|</span>
               <div className="flex items-center gap-0.5 text-[10.5px]">
                 <button
@@ -4079,12 +4821,11 @@ export function GrowwTerminal({
               </div>
             </div>
           </div>
-          )}
         </div>
 
         {/* RIGHT: Clean Groww-Style Dock Drawer */}
         {!fullscreen && rightPanel !== null && (
-          <aside className={`${panelWidthClass} shrink-0 bg-white border-l border-[#ECEDF0] flex flex-col transition-all duration-150`}>
+          <aside className={`${panelWidthClass} shrink-0 bg-white border-l border-[#ECEDF0] flex flex-col transition-all duration-150 max-md:w-full max-md:max-w-none max-md:flex-1 max-md:min-h-0 max-md:border-l-0 max-md:border-t`}>
             {/* Minimal Single-Title Drawer Header (matches Groww Terminal) */}
             <div className="h-10 px-4 border-b border-[#ECEDF0] bg-white flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -4441,7 +5182,8 @@ export function GrowwTerminal({
                                   <div className="hidden group-hover:flex items-center gap-0.5 absolute left-0 bg-white/95 pl-0.5 font-sans">
                                     <button
                                       type="button"
-                                      title={`${instantTrade ? 'Instant ' : ''}Buy ${row.strike} CE`}
+                                      title={`Buy Paper ${row.strike} CE`}
+                                      aria-label={`Buy Paper ${row.strike} CE`}
                                       onClick={() => openOrderTicket(row.strike, 'CE', 'BUY')}
                                       className="w-4 h-4 rounded bg-[#00B386] text-white text-[9px] font-bold cursor-pointer"
                                     >
@@ -4449,7 +5191,7 @@ export function GrowwTerminal({
                                     </button>
                                     <button
                                       type="button"
-                                      title={`${instantTrade ? 'Instant ' : ''}Sell ${row.strike} CE`}
+                                      title={`Sell ${row.strike} CE`}
                                       onClick={() => openOrderTicket(row.strike, 'CE', 'SELL')}
                                       className="w-4 h-4 rounded bg-[#EB5B3C] text-white text-[9px] font-bold cursor-pointer"
                                     >
@@ -4513,7 +5255,8 @@ export function GrowwTerminal({
                                   <div className="hidden group-hover:flex items-center gap-0.5 absolute right-0 bg-white/95 pr-0.5 font-sans">
                                     <button
                                       type="button"
-                                      title={`${instantTrade ? 'Instant ' : ''}Buy ${row.strike} PE`}
+                                      title={`Buy Paper ${row.strike} PE`}
+                                      aria-label={`Buy Paper ${row.strike} PE`}
                                       onClick={() => openOrderTicket(row.strike, 'PE', 'BUY')}
                                       className="w-4 h-4 rounded bg-[#00B386] text-white text-[9px] font-bold cursor-pointer"
                                     >
@@ -4521,7 +5264,7 @@ export function GrowwTerminal({
                                     </button>
                                     <button
                                       type="button"
-                                      title={`${instantTrade ? 'Instant ' : ''}Sell ${row.strike} PE`}
+                                      title={`Sell ${row.strike} PE`}
                                       onClick={() => openOrderTicket(row.strike, 'PE', 'SELL')}
                                       className="w-4 h-4 rounded bg-[#EB5B3C] text-white text-[9px] font-bold cursor-pointer"
                                     >
@@ -4566,7 +5309,8 @@ export function GrowwTerminal({
                                   <div className="hidden group-hover:flex items-center gap-0.5 absolute left-0 bg-white/95 font-sans">
                                     <button
                                       type="button"
-                                      title={`${instantTrade ? 'Instant ' : ''}Buy ${row.strike} CE`}
+                                      title={`Buy Paper ${row.strike} CE`}
+                                      aria-label={`Buy Paper ${row.strike} CE`}
                                       onClick={() => openOrderTicket(row.strike, 'CE', 'BUY')}
                                       className="w-4.5 h-4.5 rounded bg-[#00B386] hover:bg-[#009A72] text-white text-[9.5px] font-bold cursor-pointer"
                                     >
@@ -4574,7 +5318,7 @@ export function GrowwTerminal({
                                     </button>
                                     <button
                                       type="button"
-                                      title={`${instantTrade ? 'Instant ' : ''}Sell ${row.strike} CE`}
+                                      title={`Sell ${row.strike} CE`}
                                       onClick={() => openOrderTicket(row.strike, 'CE', 'SELL')}
                                       className="w-4.5 h-4.5 rounded bg-[#EB5B3C] hover:bg-[#D44A2D] text-white text-[9.5px] font-bold cursor-pointer"
                                     >
@@ -4639,7 +5383,8 @@ export function GrowwTerminal({
                                   <div className="hidden group-hover:flex items-center gap-0.5 absolute right-0 bg-white/95 font-sans">
                                     <button
                                       type="button"
-                                      title={`${instantTrade ? 'Instant ' : ''}Buy ${row.strike} PE`}
+                                      title={`Buy Paper ${row.strike} PE`}
+                                      aria-label={`Buy Paper ${row.strike} PE`}
                                       onClick={() => openOrderTicket(row.strike, 'PE', 'BUY')}
                                       className="w-4.5 h-4.5 rounded bg-[#00B386] hover:bg-[#009A72] text-white text-[9.5px] font-bold cursor-pointer"
                                     >
@@ -4647,7 +5392,7 @@ export function GrowwTerminal({
                                     </button>
                                     <button
                                       type="button"
-                                      title={`${instantTrade ? 'Instant ' : ''}Sell ${row.strike} PE`}
+                                      title={`Sell ${row.strike} PE`}
                                       onClick={() => openOrderTicket(row.strike, 'PE', 'SELL')}
                                       className="w-4.5 h-4.5 rounded bg-[#EB5B3C] hover:bg-[#D44A2D] text-white text-[9.5px] font-bold cursor-pointer"
                                     >
@@ -4687,37 +5432,16 @@ export function GrowwTerminal({
                   </div>
                 )}
 
-                {/* Compact Footer: Instant Trade, Lots, PCR & Max Pain */}
+                {/* Compact Footer: Paper execution and chain context */}
                 <div className="px-3.5 py-2 border-t border-[#ECEDF0] bg-[#FAFBFC] text-[10.5px] flex items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => setInstantTrade((v) => !v)}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
-                        instantTrade
-                          ? 'bg-[#EB5B3C] text-white'
-                          : 'bg-white text-[#44475B] border border-[#D0D5DD] hover:bg-[#F3F4F6]'
-                      }`}
-                    >
-                      <Zap className="w-2.5 h-2.5" />
-                      {instantTrade ? 'Instant ON' : 'Instant OFF'}
-                    </button>
-                    <label className="inline-flex items-center gap-1 text-[10px] text-[#667085]">
-                      <span>Lots</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={50}
-                        value={instantLots}
-                        onChange={(e) => setInstantLots(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
-                        className="w-10 px-1 py-0.5 rounded border border-[#D0D5DD] bg-white text-center font-mono text-[10px] font-semibold text-[#1E2233]"
-                      />
-                    </label>
+                    <span className="inline-flex items-center gap-1 rounded bg-[#EBFCF7] px-2 py-0.5 text-[10px] font-semibold text-[#008B68] whitespace-nowrap"><Zap className="w-2.5 h-2.5" />Paper buy enabled</span>
                   </div>
                   <div className="flex items-center gap-2 font-mono text-[10px] text-[#667085] tabular-nums shrink-0">
                     <span className={isLiveOptionChain ? 'text-[#008B68] font-medium' : 'text-[#667085]'}>
                       {isLiveOptionChain ? 'Live' : 'Model'}
                     </span>
+                    {isLiveOptionChain && <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${marketFeedStatus === 'live' ? 'bg-[#EBFCF7] text-[#008B68]' : 'bg-[#FFF6E5] text-[#946200]'}`} title={marketFeedStatus === 'live' ? 'Upstox WebSocket ticks are updating the option chain.' : 'Showing option chain polling while the Upstox WebSocket reconnects.'}>{marketFeedStatus === 'live' ? 'TICK LIVE' : 'POLLING'}</span>}
                     <span>·</span>
                     <span>PCR {chain.pcr.toFixed(2)}</span>
                     <span>·</span>
@@ -4777,6 +5501,74 @@ export function GrowwTerminal({
                   </div>
                 )}
 
+                <section className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-indigo-950">Synchronized SNIPER · PAPER</div>
+                    <div className="text-[10px] text-indigo-700">Exact {selectedRow.strike} CE/PE pair · SNIPER input {snipperRecord?.ceStrike} CE / {snipperRecord?.peStrike} PE · completed candles · paper only</div>
+                    </div>
+                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${sniperPairResult.readiness.ready ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                      {sniperPairResult.readiness.ready ? `${sniperPairResult.readiness.commonBars} synced` : 'Waiting'}
+                    </span>
+                  </div>
+                  {!sniperPairResult.readiness.ready && <p className="text-[10px] leading-relaxed text-[#667085]">{sniperPairResult.readiness.reason}</p>}
+                  <div className="grid grid-cols-3 gap-1">
+                    {sniperModeComparisons.map(({ mode, result, replay }) => <div key={mode} className={`rounded border p-1.5 ${mode === sniperSettings.strategyMode ? 'border-indigo-300 bg-indigo-50' : 'border-[#E7E8EF] bg-white'}`}>
+                      <div className="text-[9px] font-semibold text-[#344054]">{mode}</div>
+                      <div className="text-[9px] text-[#667085]">{result.signals.length} signals · {replay.trades.length} trades</div>
+                      <div className={`font-mono text-[10px] font-semibold ${replay.netPnlRs >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>₹{replay.netPnlRs.toFixed(0)}</div>
+                      {mode === 'AGGRESSIVE' && <div className="text-[8px] text-amber-700">OHLC only · no intrabar replay</div>}
+                    </div>)}
+                  </div>
+                  <div className="rounded-lg border border-[#DDE2EA] bg-white p-2 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[10px] font-semibold text-[#1E2233]">Active Trade Management · PAPER replay</div>
+                      <div className="flex gap-1">
+                        <select aria-label="Profit protection policy" value={profitPolicy} onChange={(event) => setProfitPolicy(event.target.value as ProfitProtectionPolicy)} className="rounded border border-[#D0D5DD] px-1 py-1 text-[9px] text-[#344054]"><option value="ORIGINAL_FIXED">Fixed SL / targets</option><option value="BREAK_EVEN">Cost-adjusted break-even</option><option value="TARGET_TRAIL">Target trailing</option><option value="ATR_TRAIL">ATR trailing</option><option value="SWING_LOW_TRAIL">Swing-low trailing</option><option value="REVERSAL_EXIT">Momentum deterioration</option></select>
+                        <select aria-label="Opposite-side reversal policy" value={reversalPolicy} onChange={(event) => setReversalPolicy(event.target.value as ReversalPolicy)} className="rounded border border-[#D0D5DD] px-1 py-1 text-[9px] text-[#344054]"><option value="HOLD_EXISTING">Hold existing</option><option value="EXIT_ON_CONFIRMED_REVERSAL">Exit on reversal</option><option value="EXIT_AND_REEVALUATE">Exit + reevaluate</option><option value="EXIT_ON_OWN_INVALIDATION">Own invalidation</option></select>
+                      </div>
+                    </div>
+                    <details className="text-[9px] text-[#667085]"><summary className="cursor-pointer font-semibold text-[#475467]">Exit thresholds</summary><div className="mt-1 grid grid-cols-3 gap-1">{([['Break-even at R', 'breakEvenAtR', 0.25, 5, 0.25], ['ATR period', 'atrPeriod', 2, 30, 1], ['ATR multiplier', 'atrMultiplier', 0.25, 5, 0.25], ['Swing lookback', 'swingLookback', 1, 20, 1], ['Max holding bars', 'maxHoldingBars', 1, 100, 1]] as const).map(([label, key, min, max, step]) => <label key={key}>{label}<input type="number" min={min} max={max} step={step} value={positionRiskSettings[key]} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value) && value >= min && value <= max) setPositionRiskSettings((current) => ({ ...current, [key]: value })); }} className="w-full rounded border border-[#D0D5DD] px-1 py-0.5 text-[9px] text-[#344054]" /></label>)}</div><p className="mt-1 text-[8px]">Saved in this browser. Stops update after a completed candle and apply on the next candle.</p></details>
+                    {managedSniperReplay.openPosition ? (() => { const position = managedSniperReplay.openPosition!; const oppositeSignal = sniperPairResult.signals.filter((signal) => signal.optionType !== position.side && !signal.provisional).at(-1); return <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[9px] text-[#667085] sm:grid-cols-4"><div><b className="text-[#344054]">{selectedRow.strike} {position.side}</b> · entry {formatIstDateTime(position.entryTime)} @ ₹{position.entryPrice.toFixed(2)}</div><div>Mark ₹{position.currentPrice.toFixed(2)} · net open ₹{position.unrealizedNetPnlRs.toFixed(2)}</div><div>SL ₹{position.initialStop.toFixed(2)} → ₹{position.currentStop.toFixed(2)}{position.breakEvenActive ? ' · BE on' : ''}</div><div>T1 ₹{position.target1.toFixed(2)} · T2 ₹{position.target2.toFixed(2)} · T1 {position.target1Reached ? 'hit' : 'waiting'}</div><div>MFE {position.mfePoints.toFixed(2)} · MAE {position.maePoints.toFixed(2)} points</div><div>Opposite: {oppositeSignal ? `${oppositeSignal.optionType} confirmed ${formatIstDateTime(oppositeSignal.confirmationTime ?? oppositeSignal.timestamp)}` : 'no confirmed reversal'}</div><div>Exit eligible: {position.exitEligible ? 'yes' : 'no'} · reversal eligible: {position.reversalEligible ? 'yes' : 'no'}</div><div>Daily loss budget ₹{Math.max(0, sniperSettings.maximumDailyLossRs + Math.min(0, managedSniperReplay.netPnlRs)).toFixed(0)}</div></div>; })() : <div className="text-[9px] text-[#667085]">No position open at the end of the available replay · {managedSniperReplay.trades.length} completed · {managedSniperReplay.blockedSignals.length} blocked. {managedSniperReplay.trades.at(-1) ? `Last exit: ${managedSniperReplay.trades.at(-1)?.exitReason.replaceAll('_', ' ')} at ${formatIstDateTime(managedSniperReplay.trades.at(-1)!.exitTime)}.` : managedSniperReplay.note}</div>}
+                    {managedSniperReplay.events.length > 0 && <div className="flex flex-wrap gap-1">{managedSniperReplay.events.slice(-8).map((event, index) => <span key={`${event.time}:${event.kind}:${index}`} className={`rounded px-1.5 py-0.5 text-[8px] ${event.kind === 'EXIT' || event.kind === 'REVERSAL_EXIT' ? 'bg-red-50 text-red-700' : event.kind === 'ENTRY' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700'}`}>{event.kind.replaceAll('_', ' ')} · {formatIstDateTime(event.time)} · ₹{event.price.toFixed(2)}</span>)}</div>}
+                  </div>
+                  {managedSniperReplay.trades.length > 0 && <div className="grid grid-cols-4 gap-1 rounded bg-white p-1.5 text-center text-[9px]"><div><div className="text-[#7C7E8C]">Managed net</div><b className={managedSniperReplay.netPnlRs >= 0 ? 'text-emerald-700' : 'text-red-700'}>₹{managedSniperReplay.netPnlRs.toFixed(0)}</b></div><div><div className="text-[#7C7E8C]">Trades</div><b>{managedSniperReplay.trades.length}</b></div><div><div className="text-[#7C7E8C]">Max DD</div><b className="text-red-700">₹{managedSniperReplay.maxDrawdownRs.toFixed(0)}</b></div><div><div className="text-[#7C7E8C]">Costs</div><b>₹{(managedSniperReplay.totalBrokerageRs + managedSniperReplay.totalSlippageRs + managedSniperReplay.totalStatutoryChargesRs).toFixed(0)}</b></div></div>}
+                  <div className="grid grid-cols-5 gap-1 rounded-lg bg-white p-2 text-center">
+                    <div><div className="text-[9px] text-[#7C7E8C]">Signals</div><div className="text-[11px] font-mono font-semibold">{sniperPairResult.signals.length}</div></div>
+                    <div><div className="text-[9px] text-[#7C7E8C]">Paper trades</div><div className="text-[11px] font-mono font-semibold">{sniperPairBacktest.trades.length}</div></div>
+                    <div><div className="text-[9px] text-[#7C7E8C]">Net P&amp;L*</div><div className={`text-[11px] font-mono font-semibold ${sniperPairBacktest.netPnlRs >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>₹{sniperPairBacktest.netPnlRs.toFixed(0)}</div></div>
+                    <div><div className="text-[9px] text-[#7C7E8C]">Win rate</div><div className="text-[11px] font-mono font-semibold">{sniperPairBacktest.winRatePct.toFixed(0)}%</div></div>
+                    <div><div className="text-[9px] text-[#7C7E8C]">Max DD</div><div className="text-[11px] font-mono font-semibold text-red-700">₹{sniperPairBacktest.maxDrawdownRs.toFixed(0)}</div></div>
+                  </div>
+                  {sniperPairBacktest.trades.slice(-4).reverse().map((trade) => {
+                    const sourceSignal = sniperPairResult.signals.find((signal) => signal.id === trade.signalId);
+                    return <div key={`${trade.signalId}:${trade.entryTime}`} className="rounded-lg border border-[#E7E8EF] bg-white p-2 text-[9px] text-[#667085]">
+                      <div className="flex items-center justify-between gap-1 font-semibold text-[#344054]">
+                        <span>{sourceSignal?.strike ?? selectedRow.strike} {trade.optionType} · {trade.exitReason.toUpperCase()}</span>
+                        <span className={trade.netPnlRs >= 0 ? 'text-emerald-700' : 'text-red-700'}>₹{trade.netPnlRs.toFixed(0)}</span>
+                      </div>
+                      <div>Entry {formatIstDateTime(trade.entryTime)} ₹{trade.entryPrice.toFixed(2)}</div>
+                      <div>Exit {formatIstDateTime(trade.exitTime)} ₹{trade.exitPrice.toFixed(2)} · MFE {trade.mfePoints.toFixed(2)} · MAE {trade.maePoints.toFixed(2)}</div>
+                    </div>;
+                  })}
+                  {sniperPairResult.signals.slice(-8).reverse().map((signal) => (
+                    <div key={signal.id} className="rounded-lg border border-[#E7E8EF] bg-white p-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-semibold text-[#1E2233]">{signal.type.replaceAll('_', ' ')}</span>
+                        <span className="flex items-center gap-1"><span className={`rounded px-1.5 py-0.5 text-[8px] font-semibold ${signal.type === 'SNIPER_INVALIDATED' ? 'bg-red-100 text-red-800' : signal.provisional ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'}`}>{signal.type === 'SNIPER_INVALIDATED' ? 'INVALIDATED' : signal.provisional ? 'EARLY WARNING' : 'CONFIRMED'}</span><span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${signal.optionType === 'CE' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>{signal.strike} {signal.optionType}</span></span>
+                      </div>
+                      <div className="text-[9px] text-[#667085]">Setup {formatIstDateTime(signal.setupDetectedAt)} · candle {formatIstDateTime(signal.setupCandleOpenTime)} · {signal.provisional ? `PROVISIONAL tick ${formatIstDateTime(signal.timestamp)}` : `confirmed ${formatIstDateTime(signal.confirmationTime ?? signal.timestamp)} · delay ${signal.confirmationDelaySeconds}s`} · {signal.expiry} · SNIPER {signal.sniperLevel.toFixed(2)}</div>
+                      <p className="text-[10px] leading-relaxed text-[#344054]">{signal.confirmationReason}</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[9px] text-[#667085]">Stop ₹{signal.invalidationLevel.toFixed(2)} · T1 ₹{signal.target1Price.toFixed(2)} · T2 ₹{signal.targetPrice.toFixed(2)} · {signal.oppositeOption.optionType} {signal.oppositeOption.changePct3Bars.toFixed(1)}%</span>
+                        <button type="button" onClick={() => jumpToSniperPairSignal(signal)} className="shrink-0 rounded bg-[#F3F4F6] px-2 py-1 text-[9px] font-semibold text-[#344054] hover:bg-[#E5E7EB]">Jump</button>
+                      </div>
+                    </div>
+                  ))}
+                  {sniperPairResult.readiness.ready && sniperPairResult.signals.length === 0 && <p className="text-[10px] text-[#667085]">No confirmed synchronized setup on the completed candles.</p>}
+                  <p className="text-[9px] leading-relaxed text-[#7C7E8C]">Replay: next candle open, 0.10 point slippage each way, ₹30 per order; estimated NSE exchange, SEBI, stamp duty, STT and GST charges are deducted separately. Same-bar stop/target resolves to stop. Broker rounding may differ; historical results are not a guarantee.</p>
+                </section>
+
                 {actionableSignals.length === 0 ? (
                   <p className="text-xs text-[#7C7E8C] py-8 text-center">
                     No reversal candle patterns detected on this window yet.
@@ -4793,7 +5585,7 @@ export function GrowwTerminal({
                           <div>
                             <div className="text-xs font-semibold text-[#1E2233]">{sig.pattern}</div>
                             <div className="text-[10px] text-[#7C7E8C] font-mono">
-                              {formatIstDateTime(sig.time)}
+                              {formatIstDateTime(sig.time)} · Underlying pattern
                             </div>
                           </div>
                           <span
@@ -4889,34 +5681,135 @@ export function GrowwTerminal({
 
             {/* 4. LIVE UPSTOX ORDER BOOK */}
             {rightPanel === 'orders' && (
-              <div className="flex-1 overflow-y-auto p-3.5 space-y-2">
-                {orders.length === 0 ? (
-                  <div className="py-10 text-center space-y-1">
-                    <p className="text-xs font-medium text-[#1E2233]">No Upstox orders today</p>
-                    <p className="text-[11px] text-[#7C7E8C]">
-                      Executed, open, and rejected broker orders appear here.
-                    </p>
-                  </div>
-                ) : (
-                  orders.map((o) => (
-                    <div key={o.orderId} className="p-3 rounded-lg border border-[#ECEDF0] space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="font-semibold text-[#1E2233] truncate">{o.tradingSymbol}</span>
-                        <span
-                          className={`font-semibold ${
-                            o.transactionType === 'BUY' ? 'text-[#00B386]' : 'text-[#EB5B3C]'
-                          }`}
-                        >
-                          {o.transactionType}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-[11px] font-mono text-[#7C7E8C] tabular-nums">
-                        <span>Qty {o.quantity} · ₹{o.price.toFixed(2)}</span>
-                        <span className="capitalize">{o.status}</span>
-                      </div>
+              <div className="flex min-h-0 flex-1 flex-col bg-[#F7F8FA]">
+                <div className="shrink-0 border-b border-[#E8EBF0] bg-white px-4 pt-3 pb-3">
+                  <div className="mb-3 flex items-end justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold tracking-[-0.02em] text-[#1E2233]">Today’s order book</h3>
+                      <p className="mt-0.5 text-[11px] text-[#7C7E8C]">Broker updates automatically while this panel is open.</p>
                     </div>
-                  ))
-                )}
+                    <span className={`shrink-0 text-[10px] font-medium ${orderStreamState === 'live' ? 'text-[#087A55]' : orderStreamState === 'connecting' || orderStreamState === 'reconnecting' || accountLoading ? 'text-[#5367F5]' : accountError ? 'text-[#B63C2B]' : 'text-[#946200]'}`}>
+                      {orderStreamState === 'live' ? 'Live updates' : orderStreamState === 'connecting' ? 'Connecting…' : orderStreamState === 'reconnecting' ? 'Reconnecting…' : accountError ? 'Needs attention' : 'Polling fallback'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 divide-x divide-[#E8EBF0] rounded-lg border border-[#E8EBF0] bg-[#FBFCFD]">
+                    {[
+                      { label: 'Orders', value: orderCounts.all, tone: 'text-[#1E2233]' },
+                      { label: 'Active', value: orderCounts.active, tone: 'text-[#946200]' },
+                      { label: 'Complete', value: orderCounts.complete, tone: 'text-[#087A55]' },
+                    ].map((item) => (
+                      <div key={item.label} className="px-3 py-2">
+                        <div className="text-[10px] text-[#8791A1]">{item.label}</div>
+                        <div className={`mt-0.5 text-lg font-semibold leading-none tabular-nums ${item.tone}`}>{item.value}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <label className="mt-3 flex h-9 items-center gap-2 rounded-lg border border-[#E2E6EC] bg-white px-2.5 text-[#8791A1] focus-within:border-[#8ECFBB] focus-within:ring-2 focus-within:ring-[#E9F8F1]">
+                    <Search className="h-3.5 w-3.5 shrink-0" />
+                    <input
+                      value={orderQuery}
+                      onChange={(event) => setOrderQuery(event.target.value)}
+                      placeholder="Search symbol, order ID, side…"
+                      aria-label="Search orders"
+                      className="min-w-0 flex-1 bg-transparent text-xs text-[#1E2233] outline-none placeholder:text-[#A2A9B5]"
+                    />
+                    {orderQuery && <button type="button" onClick={() => setOrderQuery('')} className="rounded px-1 text-[10px] text-[#667085] hover:bg-[#F1F3F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B386]">Clear</button>}
+                  </label>
+
+                  <div className="mt-3 grid grid-cols-4 gap-1 rounded-lg bg-[#F1F3F6] p-1" role="tablist" aria-label="Filter orders">
+                    {([
+                      ['all', 'All', orderCounts.all],
+                      ['active', 'Active', orderCounts.active],
+                      ['complete', 'Complete', orderCounts.complete],
+                      ['attention', 'Attention', orderCounts.attention],
+                    ] as const).map(([id, label, count]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={orderFilter === id}
+                        onClick={() => setOrderFilter(id)}
+                        className={`flex min-w-0 items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B386] ${orderFilter === id ? 'bg-white text-[#1E2233] shadow-[0_1px_2px_rgba(16,24,40,.08)]' : 'text-[#7C8492] hover:text-[#1E2233]'}`}
+                      >
+                        <span className="truncate">{label}</span>
+                        <span className={`tabular-nums ${orderFilter === id ? 'text-[#596579]' : 'text-[#9AA3B0]'}`}>{count}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                  {accountError ? (
+                    <div className="rounded-xl border border-[#F2D5CE] bg-white p-4">
+                      <div className="text-xs font-semibold text-[#9F3425]">Order book could not refresh</div>
+                      <p className="mt-1 text-[11px] leading-5 text-[#7C5A55]">{accountError}</p>
+                      <button type="button" onClick={() => void loadAccountData()} className="mt-3 rounded-md bg-[#1E2233] px-3 py-2 text-[11px] font-semibold text-white hover:bg-[#30374A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B386]">Try again</button>
+                    </div>
+                  ) : orders.length === 0 ? (
+                    <div className="flex min-h-52 flex-col items-center justify-center rounded-xl border border-dashed border-[#D8DDE5] bg-white px-5 text-center">
+                      <div className="grid h-10 w-10 place-items-center rounded-full bg-[#F1F4F7] text-[#758093]"><FileText className="h-4 w-4" /></div>
+                      <p className="mt-3 text-xs font-semibold text-[#1E2233]">No orders for this session</p>
+                      <p className="mt-1 max-w-[230px] text-[11px] leading-5 text-[#7C7E8C]">Orders from Upstox will appear here with their current fill and status.</p>
+                      <button type="button" onClick={() => void loadAccountData()} className="mt-3 rounded-md border border-[#E1E5EB] px-3 py-1.5 text-[11px] font-semibold text-[#596579] hover:bg-[#F7F8FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B386]">Refresh order book</button>
+                    </div>
+                  ) : visibleOrders.length === 0 ? (
+                    <div className="py-10 text-center">
+                      <p className="text-xs font-semibold text-[#1E2233]">No matching orders</p>
+                      <p className="mt-1 text-[11px] text-[#7C7E8C]">Change the filter or search another order.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {visibleOrders.map((order) => {
+                        const group = orderGroup(order.status);
+                        const timestamp = Date.parse(order.orderTimestamp);
+                        const timeLabel = Number.isFinite(timestamp)
+                          ? new Date(timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
+                          : 'Time unavailable';
+                        return (
+                          <article key={order.orderId} className="overflow-hidden rounded-lg border border-[#E6E9EF] bg-white">
+                            <div className="flex gap-2.5 p-3">
+                              <div className={`w-0.5 shrink-0 rounded-full ${group === 'complete' ? 'bg-[#16A773]' : group === 'attention' ? 'bg-[#D95643]' : group === 'active' ? 'bg-[#D19A28]' : 'bg-[#98A2B3]'}`} />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="truncate text-xs font-semibold tracking-[-0.01em] text-[#1E2233]">{order.tradingSymbol}</div>
+                                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                      <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${order.transactionType === 'BUY' ? 'bg-[#E8F7F0] text-[#087A55]' : 'bg-[#FFF0ED] text-[#B63C2B]'}`}>{order.transactionType}</span>
+                                      <span className="text-[10px] text-[#8992A0]">{order.product}</span>
+                                    </div>
+                                  </div>
+                                  <span className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-semibold capitalize ${orderStatusTone(order.status)}`}>{order.status.toLowerCase().replace(/_/g, ' ')}</span>
+                                </div>
+
+                                <div className="mt-3 grid grid-cols-3 border-t border-[#F0F2F5] pt-2.5">
+                                  <div>
+                                    <div className="text-[9px] text-[#98A1AE]">Quantity</div>
+                                    <div className="mt-0.5 text-[11px] font-semibold tabular-nums text-[#344054]">{order.quantity}</div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[9px] text-[#98A1AE]">Price</div>
+                                    <div className="mt-0.5 text-[11px] font-semibold tabular-nums text-[#344054]">{order.orderType === 'MARKET' || order.price <= 0 ? 'Market' : formatInr(order.price)}</div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[9px] text-[#98A1AE]">Order type</div>
+                                    <div className="mt-0.5 text-[11px] font-semibold text-[#344054]">{order.orderType}</div>
+                                  </div>
+                                </div>
+
+                                <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#F0F2F5] pt-2 text-[9px] text-[#98A1AE]">
+                                  <span>{timeLabel}</span>
+                                  <span className="truncate font-mono">ID {order.orderId}</span>
+                                </div>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -5122,8 +6015,8 @@ export function GrowwTerminal({
           draft={orderDraft}
           onClose={() => setOrderDraft(null)}
           onOrderPlaced={() => {
-            setRightPanel('orders');
-            loadAccountData();
+            setOrderDraft(null);
+            onNavigateTab('outcomes');
           }}
         />
       )}

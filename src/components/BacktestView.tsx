@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, Crosshair, Play } from 'lucide-react';
+import { Download, Crosshair } from 'lucide-react';
 import type {
   BacktestResult,
   StrategyId,
@@ -20,7 +20,6 @@ interface BacktestViewProps {
   onParamsChange: (next: StrategyParameters) => void;
   onInspectTrade: (trade: TradeRecord) => void;
   onDeployToAlgo?: () => void;
-  onDeployWinning?: (winningIds: StrategyId[]) => void;
 }
 
 export function BacktestView({
@@ -33,7 +32,6 @@ export function BacktestView({
   onParamsChange,
   onInspectTrade,
   onDeployToAlgo,
-  onDeployWinning,
 }: BacktestViewProps) {
   const [strategyFilter, setStrategyFilter] = useState<'all' | StrategyId>('all');
   const [outcomeFilter, setOutcomeFilter] = useState<'all' | 'win' | 'loss' | 'breakeven'>('all');
@@ -43,37 +41,44 @@ export function BacktestView({
   const deltaFactor = pnlBasis === 'option_est' ? 0.52 : 1.0;
   const scaleMoney = (gross: number, brokerage = 0) =>
     pnlBasis === 'option_est' ? gross * deltaFactor - brokerage : gross - brokerage;
-  const dispNetPnl = scaleMoney(metrics.netPnl + metrics.totalBrokerage, metrics.totalBrokerage);
+  const displayedLedger = useMemo(() => {
+    let equity = params.capital;
+    let peak = equity;
+    let maxDrawdownRs = 0;
+    let maxDrawdownPct = 0;
+    let grossWinningNet = 0;
+    let grossLosingNet = 0;
+    const points = equityCurve.length
+      ? [{ ...equityCurve[0], equity: params.capital, drawdownPct: 0 }]
+      : [];
+    for (const trade of trades) {
+      const netPnl = pnlBasis === 'option_est'
+        ? trade.grossPnl * deltaFactor - trade.brokerage
+        : trade.netPnl;
+      if (netPnl > 0) grossWinningNet += netPnl;
+      else if (netPnl < 0) grossLosingNet += Math.abs(netPnl);
+      equity += netPnl;
+      peak = Math.max(peak, equity);
+      const drawdownRs = peak - equity;
+      const drawdownPct = peak > 0 ? drawdownRs / peak * 100 : 0;
+      maxDrawdownRs = Math.max(maxDrawdownRs, drawdownRs);
+      maxDrawdownPct = Math.max(maxDrawdownPct, drawdownPct);
+      points.push({ time: trade.exitTime, equity: Number(equity.toFixed(2)), drawdownPct: Number(drawdownPct.toFixed(2)) });
+    }
+    return {
+      curve: points,
+      netPnl: Number((equity - params.capital).toFixed(2)),
+      maxDrawdownRs: Number(maxDrawdownRs.toFixed(2)),
+      maxDrawdownPct: Number(maxDrawdownPct.toFixed(2)),
+      profitFactor: grossLosingNet > 0 ? grossWinningNet / grossLosingNet : grossWinningNet > 0 ? 9.99 : 0,
+    };
+  }, [equityCurve, trades, params.capital, pnlBasis, deltaFactor]);
+  const dispNetPnl = displayedLedger.netPnl;
   const dispReturnPct = params.capital > 0 ? (dispNetPnl / params.capital) * 100 : 0;
   const dispExpectancy = metrics.totalTrades > 0 ? dispNetPnl / metrics.totalTrades : 0;
-  const dispMaxDdRs = metrics.maxDrawdownRs * deltaFactor;
-  const dispMaxDdPct = metrics.maxDrawdownPct * deltaFactor;
-  const dispEquityCurve = useMemo(
-    () =>
-      pnlBasis === 'option_est'
-        ? equityCurve.map((pt) => {
-            const deltaFromStart = pt.equity - params.capital;
-            return {
-              ...pt,
-              equity: Number((params.capital + deltaFromStart * deltaFactor).toFixed(2)),
-              drawdownPct: Number((pt.drawdownPct * deltaFactor).toFixed(2)),
-            };
-          })
-        : equityCurve,
-    [equityCurve, params.capital, pnlBasis, deltaFactor]
-  );
-
-  const verdictFor = (row: (typeof byStrategy)[number]): 'keep' | 'watch' | 'drop' => {
-    if (row.trades >= 3 && row.winRate >= 50 && row.netPnl > 0) return 'keep';
-    if (row.trades >= 3 && row.netPnl < 0) return 'drop';
-    return 'watch';
-  };
-
-  const winningIds = byStrategy.filter((r) => verdictFor(r) === 'keep').map((r) => r.strategyId);
-  const deployableIds =
-    winningIds.length > 0
-      ? winningIds
-      : byStrategy.filter((r) => verdictFor(r) !== 'drop' && r.trades > 0).map((r) => r.strategyId);
+  const dispMaxDdRs = displayedLedger.maxDrawdownRs;
+  const dispMaxDdPct = displayedLedger.maxDrawdownPct;
+  const dispEquityCurve = displayedLedger.curve;
 
   const filteredTrades = useMemo(() => {
     return trades.filter((t) => {
@@ -119,23 +124,13 @@ export function BacktestView({
               </button>
             ))}
           </div>
-          {onDeployWinning && deployableIds.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onDeployWinning(deployableIds)}
-              className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#00B386] hover:bg-[#009E76] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Play className="w-3.5 h-3.5" />
-              Deploy Winning Only ({deployableIds.length})
-            </button>
-          )}
           {onDeployToAlgo && (
             <button
               type="button"
               onClick={onDeployToAlgo}
               className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#008B68] bg-[#EBFCF7] border border-[#BFECE0] hover:bg-[#DCF7EF] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              Deploy Active to Algo
+              Send selection to PAPER (disarmed)
             </button>
           )}
           <button
@@ -150,84 +145,9 @@ export function BacktestView({
         </div>
       </div>
 
-      {/* Clear Algo Readiness & ₹50L Capital Allocation Decision Panel */}
-      {(() => {
-        const best = [...byStrategy].sort((a, b) => b.netPnl - a.netPnl)[0];
-        const marginPerLot = 100000;
-        const deployedCapital = params.lots * marginPerLot;
-        const deployPct = params.capital > 0 ? (deployedCapital / params.capital) * 100 : 0;
-        const maxRecommendedLots = Math.max(1, Math.floor((params.capital * 0.1) / marginPerLot));
-        const hasEnoughTrades = metrics.totalTrades >= 5;
-        const strongEdge =
-          hasEnoughTrades && metrics.profitFactor >= 1.25 && metrics.winRate >= 50 && dispNetPnl > 0;
-        const moderateEdge = hasEnoughTrades && metrics.profitFactor >= 1.0 && dispNetPnl >= 0;
-
-        const decisionTitle = strongEdge
-          ? `Recommended: Run ${best?.name ?? 'Top Setup'} in Paper Algo (${params.lots} Lots)`
-          : moderateEdge
-          ? `Cautious: Watch & Keep Size Conservative (${Math.min(params.lots, maxRecommendedLots)} Lots)`
-          : 'Hold Back: Do Not Scale Yet — Filter Weak Strategies First';
-
-        const decisionNote = strongEdge
-          ? `Healthy edge detected (PF ${metrics.profitFactor.toFixed(2)}, ${metrics.winRate.toFixed(0)}% WR). Deploying ${params.lots} lots uses ${formatInr(deployedCapital)} (${deployPct.toFixed(1)}% of capital at ₹1L/lot).`
-          : moderateEdge
-          ? `Borderline expectancy (${formatInr(dispExpectancy)}/trade). Keep default 4 lots (₹4L = 8% of ₹50L) strictly on Paper mode for 10 days before scaling.`
-          : `Current window shows negative or low-sample returns (${metrics.totalTrades} trades). Switch timeframe or disable Drop-rated rules before arming.`;
-
-        const isDefault50L = params.capital === 5000000 && params.lots === 4 && params.sizingMode === 'fixed_lot';
-
-        return (
-          <div
-            className={`rounded-xl border px-5 py-4 flex flex-wrap items-center justify-between gap-4 ${
-              strongEdge
-                ? 'bg-[#EBFCF7] border-[#BFECE0] text-[#006B50]'
-                : moderateEdge
-                ? 'bg-[#FFF8E8] border-[#F6D98A] text-[#7A5600]'
-                : 'bg-[#FEF2F0] border-[#F6C8BF] text-[#8F2D19]'
-            }`}
-          >
-            <div className="space-y-1 max-w-4xl">
-              <div className="text-sm font-semibold">{decisionTitle}</div>
-              <p className="text-xs opacity-90 leading-relaxed">{decisionNote}</p>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 font-mono text-[11px] tabular-nums">
-                <span>Capital: <b>{formatInr(params.capital)}</b></span>
-                <span>1 Lot Est.: <b>₹1,00,000</b></span>
-                <span>Active Lots: <b>{params.lots} ({formatInr(deployedCapital)} · {deployPct.toFixed(1)}%)</b></span>
-                {best && best.trades > 0 && (
-                  <span>Best: <b>{best.name}</b> ({best.winRate.toFixed(0)}% WR · PF {best.profitFactor.toFixed(2)})</span>
-                )}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {!isDefault50L && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onParamsChange({
-                      ...params,
-                      capital: 5000000,
-                      lots: 4,
-                      sizingMode: 'fixed_lot',
-                    })
-                  }
-                  className="px-3.5 py-1.5 text-xs font-semibold text-[#1E2233] bg-white border border-current/20 hover:bg-white/90 rounded-lg cursor-pointer whitespace-nowrap"
-                >
-                  Apply ₹50L · 4 Lots
-                </button>
-              )}
-              {onDeployWinning && deployableIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onDeployWinning(deployableIds)}
-                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1E2233] hover:bg-[#313850] rounded-lg cursor-pointer whitespace-nowrap"
-                >
-                  Send to Algo Desk →
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })()}
+      <div className="rounded-xl border border-[#F6D98A] bg-[#FFF8E8] px-5 py-4 text-xs text-[#7A5600]">
+        Research only: strategy performance here has no independent out-of-sample validation. It does not qualify a strategy for automatic activation. The option-estimate view scales price movement by 0.52Δ and subtracts full per-trade brokerage; it is not an actual option OHLC backtest.
+      </div>
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-px bg-[#ECEDF0] border border-[#ECEDF0] rounded-xl overflow-hidden">
@@ -240,13 +160,13 @@ export function BacktestView({
           },
           {
             label: 'Win Rate',
-            value: `${metrics.winRate.toFixed(1)}%`,
-            sub: `${metrics.wins}W · ${metrics.losses}L · ${metrics.breakevens}BE`,
+            value: `${metrics.allTradeWinRate.toFixed(1)}%`,
+            sub: `${metrics.nonBreakevenWinRate.toFixed(1)}% decisive · ${metrics.wins}W · ${metrics.losses}L · ${metrics.breakevens}BE`,
             tone: 'text-[#1E2233]',
           },
           {
             label: 'Profit Factor',
-            value: metrics.profitFactor.toFixed(2),
+            value: displayedLedger.profitFactor.toFixed(2),
             sub: `Avg ${metrics.avgRMultiple >= 0 ? '+' : ''}${metrics.avgRMultiple.toFixed(2)}R`,
             tone:
               metrics.profitFactor >= 1.2
@@ -430,13 +350,17 @@ export function BacktestView({
             </thead>
             <tbody className="divide-y divide-[#F0F1F4] font-mono tabular-nums">
               {byStrategy.map((row) => {
-                const verdict = verdictFor(row);
                 const isActive = !enabledStrategies || enabledStrategies.includes(row.strategyId);
-                const rowGross = row.netPnl + row.trades * params.brokeragePerTrade;
-                const rowNet =
-                  pnlBasis === 'option_est'
-                    ? rowGross * deltaFactor - row.trades * params.brokeragePerTrade
-                    : row.netPnl;
+                const strategyTrades = trades.filter((trade) => trade.strategyId === row.strategyId);
+                const strategyNet = strategyTrades.map((trade) => scaleMoney(trade.grossPnl, trade.brokerage));
+                const rowNet = strategyNet.reduce((sum, value) => sum + value, 0);
+                const rowWinningNet = strategyNet.filter((value) => value > params.brokeragePerTrade * 1.25).reduce((sum, value) => sum + value, 0);
+                const rowLosingNet = Math.abs(strategyNet.filter((value) => value < -params.brokeragePerTrade * 1.25).reduce((sum, value) => sum + value, 0));
+                const rowProfitFactor = rowLosingNet > 0 ? rowWinningNet / rowLosingNet : rowWinningNet > 0 ? 9.99 : 0;
+                const rowWinRate = rowWinningNet > 0 || rowLosingNet > 0
+                  ? strategyNet.filter((value) => value > params.brokeragePerTrade * 1.25).length /
+                    strategyNet.filter((value) => Math.abs(value) > params.brokeragePerTrade * 1.25).length * 100
+                  : 0;
                 return (
                   <tr
                     key={row.strategyId}
@@ -456,20 +380,20 @@ export function BacktestView({
                     <td className="px-5 py-3 font-sans font-semibold text-[#1E2233]">{row.name}</td>
                     <td className="px-4 py-3 text-right text-[#44475B]">{row.trades}</td>
                     <td className="px-4 py-3 text-right text-[#1E2233]">
-                      {row.trades > 0 ? `${row.winRate.toFixed(1)}%` : '—'}
+                      {row.trades > 0 ? `${rowWinRate.toFixed(1)}%` : '—'}
                     </td>
                     <td
                       className={`px-4 py-3 text-right font-medium ${
                         row.trades === 0
                           ? 'text-[#7C7E8C]'
-                          : row.profitFactor >= 1.2
+                          : rowProfitFactor >= 1.2
                           ? 'text-[#00B386]'
-                          : row.profitFactor >= 1
+                          : rowProfitFactor >= 1
                           ? 'text-[#D97706]'
                           : 'text-[#EB5B3C]'
                       }`}
                     >
-                      {row.trades > 0 ? row.profitFactor.toFixed(2) : '—'}
+                      {row.trades > 0 ? rowProfitFactor.toFixed(2) : '—'}
                     </td>
                     <td className="px-4 py-3 text-right text-[#44475B]">
                       {row.trades > 0 ? `${row.avgR >= 0 ? '+' : ''}${row.avgR.toFixed(2)}R` : '—'}
@@ -486,17 +410,7 @@ export function BacktestView({
                       {row.trades > 0 ? formatInr(rowNet) : '—'}
                     </td>
                     <td className="px-5 py-3 text-right font-sans">
-                      <span
-                        className={`text-[11px] font-semibold ${
-                          verdict === 'keep'
-                            ? 'text-[#008B68]'
-                            : verdict === 'drop'
-                            ? 'text-[#C94126]'
-                            : 'text-[#8A6500]'
-                        }`}
-                      >
-                        {verdict === 'keep' ? 'Keep for Algo' : verdict === 'drop' ? 'Drop' : 'Watch'}
-                      </span>
+                      <span className="text-[11px] font-semibold text-[#8A6500]">Research only</span>
                     </td>
                   </tr>
                 );

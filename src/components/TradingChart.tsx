@@ -1,3 +1,4 @@
+import { installChartZoom } from '../utils/chartZoom';
 import { useEffect, useRef, useState } from 'react';
 import {
   CandlestickSeries,
@@ -499,6 +500,7 @@ export function TradingChart({
       },
     });
 
+    const removeChartZoom = installChartZoom(container, chart);
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#00B386',
       downColor: '#EB5B3C',
@@ -582,6 +584,7 @@ export function TradingChart({
     return () => {
       resizeObserver.disconnect();
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(handleRangeChange);
+      removeChartZoom();
       chart.remove();
       chartRef.current = null;
       candleSeriesRef.current = null;

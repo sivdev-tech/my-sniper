@@ -1,0 +1,34 @@
+{
+  "revisedAt": "2026-12-30T02:19:51.998Z",
+  "previous": {
+    "id": "BANKNIFTY:2026-12-30",
+    "symbol": "BANKNIFTY",
+    "date": "2026-12-30",
+    "inputDate": "2026-12-29",
+    "high": 63522.9,
+    "low": 62541.5,
+    "close": 62803.4,
+    "fundFlow": 62800,
+    "ceStrike": 62900,
+    "peStrike": 62700,
+    "ce": 513.6,
+    "pe": 57.85
+  },
+  "verified": {
+    "id": "BANKNIFTY:2026-12-30",
+    "symbol": "BANKNIFTY",
+    "date": "2026-12-30",
+    "inputDate": "2026-12-29",
+    "expiry": "2027-01-25",
+    "closeSource": "UPSTOX_DAILY_OHLC",
+    "premiumSource": "UPSTOX_HISTORICAL_CANDLES",
+    "high": 63522.9,
+    "low": 62541.5,
+    "close": 62849.75,
+    "fundFlow": 62800,
+    "ceStrike": 62900,
+    "peStrike": 62700,
+    "ce": 1172,
+    "pe": 851
+  }
+}

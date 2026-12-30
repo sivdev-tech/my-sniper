@@ -1,3 +1,4 @@
+import { assertLiveTradingDisabled } from './serverSafety';
 import type { Express, Request, Response } from 'express';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -115,6 +116,7 @@ async function eligible(run: Run, signal: PairSignal) {
 async function submit(run: Run, attempt: Attempt) {
   const { signal, limit, target } = attempt;
   const algo = process.env.UPSTOX_ALGO_NAME?.trim();
+  assertLiveTradingDisabled();
   const response = await fetch('https://api.upstox.com/v3/order/gtt/place', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
     headers: { Authorization: 'Bearer ' + run.token, 'Content-Type': 'application/json', Accept: 'application/json',
@@ -180,7 +182,7 @@ export function mountPairTrading(app: Express, indices: Record<SymbolId, Index>,
     renameSync(file + '.tmp', file);
   }
 
-  setInterval(() => {
+  if (!process.env.VERCEL) setInterval(() => {
     if (!armed || busy) return;
     const run = armed;
     busy = true;

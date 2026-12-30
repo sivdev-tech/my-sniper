@@ -1,3 +1,4 @@
+import { assertLiveTradingDisabled } from './serverSafety';
 import type { Express, Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -292,6 +293,7 @@ export function mountHlcTrading(app: Express, indices: Record<SymbolId, Index>, 
     }
     try {
       const algo = process.env.UPSTOX_ALGO_NAME?.trim();
+  assertLiveTradingDisabled();
       const response = await fetch('https://api-hft.upstox.com/v3/order/place', {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json',

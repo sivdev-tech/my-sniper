@@ -14,6 +14,19 @@
     "lots": 1,
     "maxTradesPerDay": 4,
     "maxDailyLossRs": 5000,
+    "dailyProfitLockRs": 2000,
+    "acceptAllSignals": true,
+    "candleCloseConfirm": true,
+    "slBufferPts": 5,
+    "cooldownBarsAfterSl": 3,
+    "enabledPatterns": [
+      "ENG+",
+      "ENG-",
+      "M-STR",
+      "E-STR",
+      "HMR",
+      "S-STR"
+    ],
     "maxPremiumPerTradeRs": 25000,
     "breakevenAtOneR": true,
     "entryStartMinutes": 5,
@@ -21,6 +34,17 @@
     "autoSquareOffMinutes": 360,
     "brokeragePerTrade": 60,
     "slippagePoints": 1,
+    "paperCapital": 100000,
+    "riskSizingMode": "fixed_lot",
+    "riskPerTradePct": 1,
+    "maxRiskPerTradeRs": 10000,
+    "maxOpenRiskRs": 20000,
+    "maxConcurrentPositions": 1,
+    "maxConsecutiveLosses": 3,
+    "killSwitch": true,
+    "sniperStrategyMode": "CONSERVATIVE",
+    "sniperExitPolicy": "ORIGINAL_FIXED",
+    "sniperReversalPolicy": "HOLD_EXISTING",
     "strategyParams": {
       "orbMinutes": 30,
       "orbVolumeMultiplier": 1.1,
@@ -30,8 +54,171 @@
       "sniperRequireEmaFilter": true
     }
   },
-  "positions": [],
+  "positions": [
+    {
+      "id": "algo-2b6d739f",
+      "sessionDate": "2026-12-29",
+      "mode": "paper",
+      "symbol": "BANKNIFTY",
+      "strategyId": "sniper",
+      "strategyName": "Sniper",
+      "direction": "long",
+      "optionType": "CE",
+      "strike": 63200,
+      "tradingSymbol": "BANKNIFTY 63200 CE (SIM)",
+      "lotSize": 30,
+      "lots": 1,
+      "quantity": 30,
+      "entryTime": 1798516631,
+      "entrySpot": 63189.45,
+      "currentSpot": 63261.7,
+      "entryOptionPrice": 291.19,
+      "currentOptionPrice": 328.76,
+      "stopSpot": 63092.81,
+      "initialStopSpot": 63092.81,
+      "targetSpot": 63369.74,
+      "breakevenArmed": false,
+      "status": "closed",
+      "grossPnlRs": 1127.1,
+      "brokerageRs": 60,
+      "netPnlRs": 1067.1,
+      "points": 72.25,
+      "rMultiple": 0.75,
+      "signalReason": "Uptrend pullback swept 63154 and reclaimed with rejection wick",
+      "priceSource": "spot_delta_sim",
+      "exitTime": 1798516827,
+      "exitSpot": 63261.7,
+      "exitOptionPrice": 328.76,
+      "exitReason": "profit_lock"
+    },
+    {
+      "id": "algo-5732d10d",
+      "sessionDate": "2026-12-29",
+      "mode": "paper",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper",
+      "strategyName": "Sniper",
+      "direction": "long",
+      "optionType": "CE",
+      "strike": 25300,
+      "tradingSymbol": "NIFTY50 25300 CE (SIM)",
+      "lotSize": 65,
+      "lots": 1,
+      "quantity": 65,
+      "entryTime": 1798516631,
+      "entrySpot": 25316.9,
+      "currentSpot": 25348.8,
+      "entryOptionPrice": 106.85,
+      "currentOptionPrice": 123.44,
+      "stopSpot": 25278.01,
+      "initialStopSpot": 25278.01,
+      "targetSpot": 25381.69,
+      "breakevenArmed": false,
+      "status": "closed",
+      "grossPnlRs": 1078.35,
+      "brokerageRs": 60,
+      "netPnlRs": 1018.35,
+      "points": 31.9,
+      "rMultiple": 0.82,
+      "signalReason": "Uptrend pullback swept 25296 and reclaimed with rejection wick",
+      "priceSource": "spot_delta_sim",
+      "exitTime": 1798516827,
+      "exitSpot": 25348.8,
+      "exitOptionPrice": 123.44,
+      "exitReason": "profit_lock"
+    }
+  ],
   "logs": [
+    {
+      "id": "da105545-79e6-4145-8478-4e0cdb315b30",
+      "time": 1798555104,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "f6e15def-d8d5-426f-bd6e-e8ade6d9b513",
+      "time": 1798554674,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "56914df5-ef75-4f90-852a-336c54729224",
+      "time": 1798554255,
+      "level": "info",
+      "message": "Updated config: PAPER mode · NIFTY50, BANKNIFTY · VWAP ORB, Sniper · 5m"
+    },
+    {
+      "id": "8665aeda-ddbb-49aa-9b43-c850ab10d44d",
+      "time": 1798554160,
+      "level": "info",
+      "message": "Updated config: PAPER mode · NIFTY50, BANKNIFTY · VWAP ORB, Sniper · 5m"
+    },
+    {
+      "id": "20dea6b1-838b-4384-b9d1-24535d9b2fd5",
+      "time": 1798519796,
+      "level": "info",
+      "message": "PAPER AUTO-TRADING ARMED · Daily target already reached; no more entries today. Scanner resumes next session."
+    },
+    {
+      "id": "1f9ccf8e-d8b4-414d-81e2-7cc57aebfee7",
+      "time": 1798519683,
+      "level": "risk",
+      "message": "PROFIT LOCKED · Daily target ₹2000 reached (P&L ₹2085.45). Trading locked for today to protect gains."
+    },
+    {
+      "id": "51fbf8d1-eb72-4ba5-b750-c654f41f2b75",
+      "time": 1798519683,
+      "level": "info",
+      "message": "PAPER AUTO-TRADING ARMED · Watching NIFTY50, BANKNIFTY using live quotes/candles (no real money)."
+    },
+    {
+      "id": "89dcb6c8-2364-41a2-8fb2-75de07e75c10",
+      "time": 1798516827,
+      "level": "risk",
+      "message": "PROFIT LOCKED · Daily target ₹2000 reached (P&L ₹2085.45). Trading locked for today to protect gains."
+    },
+    {
+      "id": "465621c7-4218-4f25-b5a0-9a828489ae0b",
+      "time": 1798516827,
+      "level": "trade",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper",
+      "message": "PAPER EXIT · NIFTY50 CE (Sniper) closed via profit lock at spot 25348.8 · Net +₹1018.35"
+    },
+    {
+      "id": "7db60c60-ed67-4802-b205-435d5f19150d",
+      "time": 1798516827,
+      "level": "trade",
+      "symbol": "BANKNIFTY",
+      "strategyId": "sniper",
+      "message": "PAPER EXIT · BANKNIFTY CE (Sniper) closed via profit lock at spot 63261.7 · Net +₹1067.10"
+    },
+    {
+      "id": "962c73fc-ec3f-4fdf-b478-be644ebf5184",
+      "time": 1798516631,
+      "level": "trade",
+      "symbol": "BANKNIFTY",
+      "strategyId": "sniper",
+      "message": "PAPER BUY · BANKNIFTY 63200 CE (SIM) ×30 at ₹291.19 (Sniper) · Spot SL 63097.81 / Target 63369.74"
+    },
+    {
+      "id": "a1186976-dba8-46ab-a1b6-12c4c9ff4642",
+      "time": 1798516631,
+      "level": "trade",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper",
+      "message": "PAPER BUY · NIFTY50 25300 CE (SIM) ×65 at ₹106.85 (Sniper) · Spot SL 25283.01 / Target 25381.69"
+    },
+    {
+      "id": "f0aa5f14-02ef-4a51-b066-e5e05a85e643",
+      "time": 1798513011,
+      "level": "info",
+      "message": "PAPER AUTO-TRADING ARMED · Waiting for the regular market session. Live execution remains off."
+    },
     {
       "id": "7588fef3-1d96-41db-a51a-7a5dd1a1f47d",
       "time": 1798208871,
@@ -51,8 +238,13 @@
       "message": "Algo engine initialized in Paper Mode (safe dry-run). Run a scan or deploy a strategy from Backtest."
     }
   ],
-  "processedSignalIds": [],
+  "processedSignalIds": [
+    "NIFTY50:sniper:1798516500:long",
+    "BANKNIFTY:sniper:1798516500:long"
+  ],
   "riskHaltedDate": null,
-  "lastScanAt": 1798208871,
+  "sniperManagerStates": {},
+  "profitLockedDate": "2026-12-29",
+  "lastScanAt": 1798555104,
   "lastScanNote": "Market closed · Scanned latest real candles across 2 indices (8 recent signals ready to review)."
 }

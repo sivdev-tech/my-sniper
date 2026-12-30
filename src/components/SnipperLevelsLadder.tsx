@@ -17,6 +17,8 @@ export interface FormulaComparisonRow {
   netR: number;
   trainR: number;
   holdoutR: number;
+  trainTrades: number;
+  holdoutTrades: number;
   netPoints: number;
   bothInnerPct: number;
   closeInsidePct: number;
@@ -77,7 +79,7 @@ const fmt = (n: number, digits = 2) =>
 
 const fmtR = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(1)}R`;
 
-const FORMULA_ORDER: SnipperFormulaId[] = ['classic_pivot', 'hybrid_2611', 'original_2611'];
+const FORMULA_ORDER: SnipperFormulaId[] = ['snipper_2611', 'classic_pivot', 'hybrid_2611', 'original_2611'];
 
 export function SnipperLevelsLadder({
   record,
@@ -89,11 +91,18 @@ export function SnipperLevelsLadder({
   const lv = deriveSnipperRecord(record, SNIPPER_FACTOR, formula);
   const formulaMeta = SNIPPER_FORMULAS[formula];
   const centerLabel = lv.centerLabel;
-  const centerFullName = centerLabel === 'Pivot' ? 'Classic Pivot (H+L+C)/3' : 'Fundflow Pivot Strike';
+  const centerFullName = centerLabel === 'Pivot' ? 'Classic Pivot (H+L+C)/3' : 'Fundflow Strike';
   const spot = statsPayload?.lastClose ?? record.close;
   const stats = statsPayload?.stats;
   const matched = statsPayload?.matched ?? 0;
   const comparison = statsPayload?.formulaComparison ?? [];
+  const strongestHoldout = comparison
+    .slice()
+    .filter((row) => row.holdoutTrades >= 3)
+    .sort((a, b) => b.holdoutR - a.holdoutR)[0] ?? null;
+  const bestHoldoutRows = strongestHoldout
+    ? comparison.filter((row) => row.holdoutTrades >= 3 && Math.abs(row.holdoutR - strongestHoldout.holdoutR) < 0.05)
+    : [];
 
   const span = Math.max(1, lv.high1 - lv.low1);
   const spotPct = Math.max(0, Math.min(100, ((spot - lv.low1) / span) * 100));
@@ -142,19 +151,19 @@ export function SnipperLevelsLadder({
   const rows = [
     {
       code: 'H1',
-      label: formula === 'classic_pivot' ? 'Outer High (R2) / Target 2' : 'Outer High / Target 2',
+          label: formula === 'classic_pivot' ? 'Outer High (R2) / Target 2' : 'H1 target',
       price: lv.high1,
       diff: lv.high1 - lv.center,
       role: 'Exhaustion / Book CE',
       hitText: matched > 0 && stats ? `${stats.touchH1}/${matched} (${stats.touchH1Pct}%)` : '—',
       subHit: stats && stats.touchH1 > 0 ? `Rej ${stats.rejectH1}/${stats.touchH1}` : '',
-      color: 'text-[#006B50]',
-      barColor: 'bg-[#008B68]',
+      color: 'text-[#0F766E]',
+      barColor: 'bg-[#0F766E]',
       emphasis: false,
     },
     {
       code: 'H2',
-      label: formula === 'classic_pivot' ? 'Breakout Trigger (R1) / T1' : 'Breakout Trigger / Target 1',
+      label: formula === 'classic_pivot' ? 'Breakout Trigger (R1) / T1' : 'H2 breakout trigger',
       price: lv.high2,
       diff: lv.high2 - lv.center,
       role: '15m Close > H2 → CE',
@@ -163,8 +172,8 @@ export function SnipperLevelsLadder({
         stats && stats.breakH2Count > 0
           ? `→ H1 ${stats.breakH2ToH1}/${stats.breakH2Count} (${stats.breakH2ToH1Pct}%)`
           : '',
-      color: 'text-[#008B68]',
-      barColor: 'bg-[#00B386]',
+      color: 'text-[#B45309]',
+      barColor: 'bg-[#D97706]',
       emphasis: true,
     },
     {
@@ -181,7 +190,7 @@ export function SnipperLevelsLadder({
     },
     {
       code: 'L2',
-      label: formula === 'classic_pivot' ? 'Breakdown Trigger (S1) / T1' : 'Breakdown Trigger / Target 1',
+      label: formula === 'classic_pivot' ? 'Breakdown Trigger (S1) / T1' : 'L2 breakdown trigger',
       price: lv.low2,
       diff: lv.low2 - lv.center,
       role: '15m Close < L2 → PE',
@@ -190,20 +199,20 @@ export function SnipperLevelsLadder({
         stats && stats.breakL2Count > 0
           ? `→ L1 ${stats.breakL2ToL1}/${stats.breakL2Count} (${stats.breakL2ToL1Pct}%)`
           : '',
-      color: 'text-[#C94126]',
-      barColor: 'bg-[#EB5B3C]',
+      color: 'text-[#B45309]',
+      barColor: 'bg-[#D97706]',
       emphasis: true,
     },
     {
       code: 'L1',
-      label: formula === 'classic_pivot' ? 'Outer Low (S2) / Target 2' : 'Outer Low / Target 2',
+      label: formula === 'classic_pivot' ? 'Outer Low (S2) / Target 2' : 'L1 target',
       price: lv.low1,
       diff: lv.low1 - lv.center,
       role: 'Exhaustion / Book PE',
       hitText: matched > 0 && stats ? `${stats.touchL1}/${matched} (${stats.touchL1Pct}%)` : '—',
       subHit: stats && stats.touchL1 > 0 ? `Rej ${stats.rejectL1}/${stats.touchL1}` : '',
-      color: 'text-[#A6321B]',
-      barColor: 'bg-[#C94126]',
+      color: 'text-[#0F766E]',
+      barColor: 'bg-[#0F766E]',
       emphasis: false,
     },
   ];
@@ -219,7 +228,7 @@ export function SnipperLevelsLadder({
           <span className="font-medium text-[#1E2233]">Level Formula</span>
           <span className="hidden sm:inline text-[#7C7E8C]">· Backtested on real 15m sessions</span>
         </div>
-        <div className="inline-flex items-center gap-1 rounded-lg border border-[#ECEDF0] bg-[#F8F9FB] p-0.5">
+        <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-[#ECEDF0] bg-[#F8F9FB] p-0.5">
           {FORMULA_ORDER.map((fid) => {
             const active = fid === formula;
             return (
@@ -234,7 +243,7 @@ export function SnipperLevelsLadder({
                 }`}
               >
                 {SNIPPER_FORMULAS[fid].shortLabel}
-                {fid === 'classic_pivot' ? ' (Best)' : ''}
+                {fid === 'snipper_2611' ? ' (Selected)' : ''}
               </button>
             );
           })}
@@ -391,9 +400,15 @@ export function SnipperLevelsLadder({
                 Rule: first 15m close between H2–H1 (CE) or L2–L1 (PE) → Target H1/L1 · Stop Center · EOD exit. Holdout starts {statsPayload?.splitDate ?? 'mid-month'}.
               </p>
             </div>
-            <span className="text-[11px] text-[#8A6500] bg-[#FFF8E8] border border-[#F6D98A] rounded-md px-2.5 py-1">
-              Small Dec sample · re-test as more days save
-            </span>
+            {strongestHoldout ? (
+              <span className="text-[11px] text-[#0F766E] bg-[#F0FDFA] border border-[#99F6E4] rounded-md px-2.5 py-1">
+                Best holdout: {bestHoldoutRows.map((row) => row.label).join(' / ')} · {fmtR(strongestHoldout.holdoutR)}
+              </span>
+            ) : (
+              <span className="text-[11px] text-[#8A6500] bg-[#FFF8E8] border border-[#F6D98A] rounded-md px-2.5 py-1">
+                Holdout needs at least 3 trades before ranking a formula
+              </span>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-xs text-left">
@@ -403,8 +418,8 @@ export function SnipperLevelsLadder({
                   <th className="px-3 py-2.5 font-medium text-right">Trades</th>
                   <th className="px-3 py-2.5 font-medium text-right">Win Rate</th>
                   <th className="px-3 py-2.5 font-medium text-right">Avg R:R</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Train</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Holdout</th>
+                  <th className="px-3 py-2.5 font-medium text-right">Train net R</th>
+                  <th className="px-3 py-2.5 font-medium text-right">Holdout net R / n</th>
                   <th className="px-3 py-2.5 font-medium text-right">Net R (after slip)</th>
                   <th className="px-3 py-2.5 font-medium text-right">Whipsaw</th>
                   <th className="px-4 py-2.5 font-medium text-right">Close in L1–H1</th>
@@ -413,6 +428,7 @@ export function SnipperLevelsLadder({
               <tbody className="divide-y divide-[#F0F1F4] font-mono tabular-nums">
                 {comparison.map((row) => {
                   const selected = row.formula === formula;
+                  const best = bestHoldoutRows.some((candidate) => candidate.formula === row.formula);
                   return (
                     <tr
                       key={row.formula}
@@ -426,6 +442,7 @@ export function SnipperLevelsLadder({
                         {selected && (
                           <span className="ml-2 text-[10px] font-semibold text-[#008B68]">Active</span>
                         )}
+                        {best && <span className="ml-2 text-[10px] font-semibold text-[#0F766E]">Best holdout</span>}
                       </td>
                       <td className="px-3 py-2.5 text-right text-[#44475B]">{row.trades}</td>
                       <td className="px-3 py-2.5 text-right font-semibold text-[#1E2233]">
@@ -444,7 +461,7 @@ export function SnipperLevelsLadder({
                           row.holdoutR >= 0 ? 'text-[#008B68]' : 'text-[#C94126]'
                         }`}
                       >
-                        {fmtR(row.holdoutR)}
+                        {fmtR(row.holdoutR)} / {row.holdoutTrades}
                       </td>
                       <td
                         className={`px-3 py-2.5 text-right font-semibold ${

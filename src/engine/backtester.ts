@@ -206,17 +206,20 @@ export function runBacktest(
   const lossArr = trades.filter((t) => t.outcome === 'loss');
   const beArr = trades.filter((t) => t.outcome === 'breakeven');
 
-  const grossProfit = winsArr.reduce((acc, t) => acc + t.netPnl, 0);
+  const grossProfit = winsArr.reduce((acc, t) => acc + t.grossPnl, 0);
+  const netProfit = winsArr.reduce((acc, t) => acc + t.netPnl, 0);
   const grossLossAbs = Math.abs(lossArr.reduce((acc, t) => acc + t.netPnl, 0));
+  const grossLoss = Math.abs(lossArr.reduce((acc, t) => acc + t.grossPnl, 0));
   const totalBrokerage = trades.reduce((acc, t) => acc + t.brokerage, 0);
   const netPnl = trades.reduce((acc, t) => acc + t.netPnl, 0);
 
   const decisiveTrades = winsArr.length + lossArr.length;
   const winRate = decisiveTrades > 0 ? (winsArr.length / decisiveTrades) * 100 : 0;
+  const allTradeWinRate = trades.length > 0 ? (winsArr.length / trades.length) * 100 : 0;
   const profitFactor =
-    grossLossAbs > 0 ? grossProfit / grossLossAbs : grossProfit > 0 ? 9.99 : 0;
+    grossLossAbs > 0 ? netProfit / grossLossAbs : netProfit > 0 ? 9.99 : 0;
 
-  const avgWinRs = winsArr.length > 0 ? grossProfit / winsArr.length : 0;
+  const avgWinRs = winsArr.length > 0 ? netProfit / winsArr.length : 0;
   const avgLossRs = lossArr.length > 0 ? grossLossAbs / lossArr.length : 0;
   const avgRMultiple =
     trades.length > 0 ? trades.reduce((acc, t) => acc + t.rMultiple, 0) / trades.length : 0;
@@ -259,10 +262,12 @@ export function runBacktest(
     losses: lossArr.length,
     breakevens: beArr.length,
     winRate: Number(winRate.toFixed(1)),
+    allTradeWinRate: Number(allTradeWinRate.toFixed(1)),
+    nonBreakevenWinRate: Number(winRate.toFixed(1)),
     profitFactor: Number(profitFactor.toFixed(2)),
     netPnl: Number(netPnl.toFixed(2)),
     grossProfit: Number(grossProfit.toFixed(2)),
-    grossLoss: Number((-grossLossAbs).toFixed(2)),
+    grossLoss: Number((-grossLoss).toFixed(2)),
     totalBrokerage: Number(totalBrokerage.toFixed(2)),
     returnPct: Number(((netPnl / params.capital) * 100).toFixed(2)),
     maxDrawdownRs: Number(maxDrawdownRs.toFixed(2)),
@@ -288,6 +293,7 @@ export function runBacktest(
         name: STRATEGY_META[id].name,
         trades: 0,
         winRate: 0,
+        nonBreakevenWinRate: 0,
         profitFactor: 0,
         netPnl: 0,
         avgR: 0,
@@ -299,6 +305,7 @@ export function runBacktest(
         name: STRATEGY_META[id].name,
         trades: metrics.totalTrades,
         winRate: metrics.winRate,
+        nonBreakevenWinRate: metrics.nonBreakevenWinRate,
         profitFactor: metrics.profitFactor,
         netPnl: metrics.netPnl,
         avgR: metrics.avgRMultiple,
@@ -310,6 +317,7 @@ export function runBacktest(
       name: STRATEGY_META[id].name,
       trades: solo.trades,
       winRate: solo.winRate,
+      nonBreakevenWinRate: solo.winRate,
       profitFactor: solo.profitFactor,
       netPnl: solo.netPnl,
       avgR: solo.avgR,
@@ -330,107 +338,14 @@ function runBacktestSolo(
   params: StrategyParameters,
   lotSize: number
 ) {
-  let equity = params.capital;
-  let lastExit = -1;
-  let wins = 0;
-  let losses = 0;
-  let grossP = 0;
-  let grossL = 0;
-  let totalR = 0;
-  let count = 0;
-  let netTotal = 0;
-
-  const isIntraday = detectIsIntraday(candles);
-
-  for (const sig of signals) {
-    if (sig.barIndex <= lastExit || sig.barIndex >= candles.length - 1) continue;
-    const slip = params.slippagePoints;
-    const entry = sig.direction === 'long' ? sig.entryPrice + slip : sig.entryPrice - slip;
-    let activeSl = sig.stopLoss;
-    const riskPts = sig.direction === 'long' ? entry - sig.stopLoss : sig.stopLoss - entry;
-    if (riskPts <= 1) continue;
-
-    const qty =
-      params.sizingMode === 'fixed_lot'
-        ? Math.max(lotSize, params.lots * lotSize)
-        : Math.max(lotSize, Math.floor((equity * (params.riskPerTradePct / 100)) / riskPts / lotSize) * lotSize);
-
-    let exitIdx = candles.length - 1;
-    let exitPrice = candles[exitIdx].close;
-    let armed = false;
-    const oneR = sig.direction === 'long' ? entry + riskPts : entry - riskPts;
-    const entryDay = isIntraday ? getIstDateKey(sig.time) : '';
-
-    for (let j = sig.barIndex + 1; j < candles.length; j++) {
-      const bar = candles[j];
-      if (isIntraday && getIstDateKey(bar.time) !== entryDay) {
-        exitIdx = j - 1;
-        exitPrice = candles[exitIdx].close;
-        break;
-      }
-      if (sig.direction === 'long') {
-        if (bar.low <= activeSl) {
-          exitIdx = j;
-          exitPrice = activeSl - slip * 0.5;
-          break;
-        }
-        if (bar.high >= sig.takeProfit) {
-          exitIdx = j;
-          exitPrice = sig.takeProfit;
-          break;
-        }
-        if (params.breakevenAtOneR && !armed && bar.high >= oneR) {
-          activeSl = entry + slip * 0.5;
-          armed = true;
-        }
-      } else {
-        if (bar.high >= activeSl) {
-          exitIdx = j;
-          exitPrice = activeSl + slip * 0.5;
-          break;
-        }
-        if (bar.low <= sig.takeProfit) {
-          exitIdx = j;
-          exitPrice = sig.takeProfit;
-          break;
-        }
-        if (params.breakevenAtOneR && !armed && bar.low <= oneR) {
-          activeSl = entry - slip * 0.5;
-          armed = true;
-        }
-      }
-      if (isIntraday && getIstMinutesFromOpen(bar.time) >= INTRADAY_SQUAREOFF_MINUTES) {
-        exitIdx = j;
-        exitPrice = bar.close;
-        break;
-      }
-    }
-
-    const pts = sig.direction === 'long' ? exitPrice - entry : entry - exitPrice;
-    const net = pts * qty - params.brokeragePerTrade;
-    equity += net;
-    netTotal += net;
-    totalR += pts / riskPts;
-    count++;
-
-    if (Math.abs(net) > params.brokeragePerTrade * 1.25) {
-      if (net > 0) {
-        wins++;
-        grossP += net;
-      } else {
-        losses++;
-        grossL += Math.abs(net);
-      }
-    }
-    lastExit = exitIdx;
-  }
-
-  const decisive = wins + losses;
+  const strategyId = signals[0]?.strategyId;
+  if (!strategyId) return { trades: 0, winRate: 0, profitFactor: 0, netPnl: 0, avgR: 0 };
+  const metrics = runBacktest(candles, signals, params, lotSize, [strategyId]).metrics;
   return {
-    trades: count,
-    winRate: decisive > 0 ? Number(((wins / decisive) * 100).toFixed(1)) : 0,
-    profitFactor: grossL > 0 ? Number((grossP / grossL).toFixed(2)) : grossP > 0 ? 9.99 : 0,
-    netPnl: Number(netTotal.toFixed(2)),
-    avgR: count > 0 ? Number((totalR / count).toFixed(2)) : 0,
+    trades: metrics.totalTrades,
+    winRate: metrics.nonBreakevenWinRate,
+    profitFactor: metrics.profitFactor,
+    netPnl: metrics.netPnl,
+    avgR: metrics.avgRMultiple,
   };
 }

@@ -1,0 +1,34 @@
+{
+  "revisedAt": "2026-12-30T02:19:51.487Z",
+  "previous": {
+    "id": "NIFTY50:2026-12-30",
+    "symbol": "NIFTY50",
+    "date": "2026-12-30",
+    "inputDate": "2026-12-29",
+    "high": 25428.95,
+    "low": 25141.8,
+    "close": 25223.85,
+    "fundFlow": 25200,
+    "ceStrike": 25300,
+    "peStrike": 25100,
+    "ce": 111.8,
+    "pe": 10.8
+  },
+  "verified": {
+    "id": "NIFTY50:2026-12-30",
+    "symbol": "NIFTY50",
+    "date": "2026-12-30",
+    "inputDate": "2026-12-29",
+    "expiry": "2027-01-05",
+    "closeSource": "UPSTOX_DAILY_OHLC",
+    "premiumSource": "UPSTOX_HISTORICAL_CANDLES",
+    "high": 25428.95,
+    "low": 25141.8,
+    "close": 25274.85,
+    "fundFlow": 25300,
+    "ceStrike": 25400,
+    "peStrike": 25200,
+    "ce": 111.8,
+    "pe": 115.05
+  }
+}

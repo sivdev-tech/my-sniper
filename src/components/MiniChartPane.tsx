@@ -1,3 +1,4 @@
+import { installChartZoom } from '../utils/chartZoom';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import {
@@ -25,6 +26,7 @@ import {
 } from '../engine/indicators';
 import { buildOptionCandlesFromSpot } from '../engine/options';
 import { detectMarketTraps } from '../engine/traps';
+import type { SniperPairSignal } from '../engine/sniperPair';
 
 export interface AssignedOptionContract {
   symbol: SymbolId;
@@ -52,6 +54,8 @@ interface MiniChartPaneProps {
   plainMode?: boolean;
   showLevels?: boolean;
   showTraps?: boolean;
+  sniperPairLevel?: number;
+  sniperPairSignals?: SniperPairSignal[];
   syncedCrosshairTime?: number | null;
   onCrosshairTimeChange?: (time: number | null, source: string) => void;
   onActivate?: () => void;
@@ -73,6 +77,8 @@ export function MiniChartPane({
   plainMode = false,
   showLevels = true,
   showTraps = true,
+  sniperPairLevel,
+  sniperPairSignals = [],
   syncedCrosshairTime = null,
   onCrosshairTimeChange,
   onActivate,
@@ -110,6 +116,8 @@ export function MiniChartPane({
   const activeSym = assignedOption ? assignedOption.symbol : sym;
 
   useEffect(() => {
+    setSpotCandles([]);
+    setSource('');
     let active = true;
     const load = async () => {
       try {
@@ -139,6 +147,7 @@ export function MiniChartPane({
       setOptionCandles(null);
       return;
     }
+    setOptionCandles(null);
     let active = true;
     const loadOpt = async () => {
       try {
@@ -210,6 +219,7 @@ export function MiniChartPane({
       handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true } },
       kineticScroll: { mouse: true, touch: true },
     });
+    const removeChartZoom = installChartZoom(host, chart);
     const series = chart.addSeries(CandlestickSeries, {
       upColor: '#00B386',
       downColor: '#EB5B3C',
@@ -318,6 +328,7 @@ export function MiniChartPane({
       window.removeEventListener('pointerup', onPointerUp);
       host.removeEventListener('mouseleave', onMouseLeave);
       ro.disconnect();
+      removeChartZoom();
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
@@ -534,30 +545,63 @@ export function MiniChartPane({
               lineWidth: 2,
               lineStyle: LineStyle.Solid,
               axisLabelVisible: true,
-              title: `SL ${pl.stop.toFixed(2)}`,
+              title: `STOP LOSS ${pl.stop.toFixed(2)}`,
             })
           );
         }
       }
 
+      if (assignedOption && sniperPairLevel && sniperPairLevel > 0 && !assignedOption.pairLevels?.sniper) {
+        hlLinesRef.current.push(series.createPriceLine({
+          price: sniperPairLevel,
+          color: '#4F46E5',
+          lineWidth: 2,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          title: `SNIPER ${sniperPairLevel.toFixed(2)}`,
+        }));
+      }
+      if (assignedOption) {
+        const latestSetup = sniperPairSignals
+          .filter((signal) => signal.symbol === assignedOption.symbol && signal.strike === assignedOption.strike && signal.optionType === assignedOption.type && signal.bias === 'bullish' && signal.lifecycle === 'ENTRY_CONFIRMED')
+          .at(-1);
+        if (latestSetup) {
+          hlLinesRef.current.push(series.createPriceLine({ price: latestSetup.invalidationLevel, color: '#B91C1C', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `SNIPER SL ${latestSetup.invalidationLevel.toFixed(2)}` }));
+          hlLinesRef.current.push(series.createPriceLine({ price: latestSetup.targetPrice, color: '#047857', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `SNIPER TARGET ${latestSetup.targetPrice.toFixed(2)}` }));
+        }
+      }
+
+      const markerByTime = new Map<number, SeriesMarker<Time>>();
       if (showTraps && !assignedOption?.pairLevels) {
         const traps = detectMarketTraps(candles, levels, 5);
-        const markers: SeriesMarker<Time>[] = traps
-          .map(
-            (t): SeriesMarker<Time> => ({
+        traps.forEach((t) => markerByTime.set(t.time, {
               time: shift(t.time),
               position: t.kind === 'bull_trap' ? 'aboveBar' : 'belowBar',
               color: t.kind === 'bull_trap' ? '#C94126' : '#047857',
               shape: t.kind === 'bull_trap' ? 'arrowDown' : 'arrowUp',
               text: t.shortTag,
               size: 1,
-            })
-          )
-          .sort((a, b) => Number(a.time) - Number(b.time));
-        markersRef.current?.setMarkers(markers);
-      } else {
-        markersRef.current?.setMarkers([]);
+            }));
       }
+      if (assignedOption) {
+        const labels: Record<SniperPairSignal['type'], string> = {
+          SNIPER_BREAKOUT: 'BRK', SNIPER_RECLAIM: 'REC', SNIPER_SUPPORT_BOUNCE: 'BNC',
+          SNIPER_RESISTANCE_REJECTION: 'REJ', SNIPER_BEAR_TRAP: 'BTR',
+          SNIPER_BULL_TRAP: 'UTR', MOMENTUM_TRANSFER: 'XFER', SNIPER_INVALIDATED: 'INV',
+        };
+        sniperPairSignals
+          .filter((signal) => signal.symbol === assignedOption.symbol && signal.strike === assignedOption.strike && signal.optionType === assignedOption.type && (!assignedOption.instrumentKey || signal.instrumentKey === assignedOption.instrumentKey))
+          .slice(-8)
+          .forEach((signal) => markerByTime.set(signal.candleTime, {
+            time: shift(signal.candleTime),
+            position: signal.bias === 'bullish' ? 'belowBar' : 'aboveBar',
+            color: signal.provisional ? '#D97706' : signal.type.includes('TRAP') ? '#D97706' : signal.type === 'SNIPER_INVALIDATED' ? '#B91C1C' : signal.bias === 'bullish' ? '#008B68' : '#C94126',
+            shape: signal.provisional ? 'circle' : signal.bias === 'bullish' ? 'arrowUp' : 'arrowDown',
+            text: signal.provisional ? 'EARLY' : labels[signal.type],
+            size: 1,
+          }));
+      }
+      markersRef.current?.setMarkers([...markerByTime.values()].sort((a, b) => Number(a.time) - Number(b.time)));
     }
 
     const key = assignedOption
@@ -570,7 +614,7 @@ export function MiniChartPane({
         to: candles.length + 5,
       });
     }
-  }, [candles, sym, tf, assignedOption, plainMode, showLevels, showTraps]);
+  }, [candles, sym, tf, assignedOption, plainMode, showLevels, showTraps, sniperPairLevel, sniperPairSignals]);
 
   const activeBar = syncReadout?.candle ?? candles[candles.length - 1];
   const prev = candles[candles.length - 2];
@@ -658,9 +702,10 @@ export function MiniChartPane({
           </div>
         </div>
         <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums shrink-0">
-          {source === 'upstox_live' && (
+          {!assignedOption && source === 'upstox_live' && (
             <span className="h-1.5 w-1.5 rounded-full bg-[#00B386]" title="Upstox live candles" />
           )}
+          <span className="text-[9px] text-amber-700">{assignedOption ? (optionCandles?.length ? 'UPSTOX' : 'SIMULATED') : source === 'calibrated_archive' ? 'SIMULATED' : source === 'yahoo_live' ? 'YAHOO · delayed' : ''}</span>
           {activeBar && (
             <span className={`font-semibold ${up ? 'text-[#008B68]' : 'text-[#C94126]'}`}>
               {assignedOption ? `₹${activeBar.close.toFixed(1)}` : formatPrice(activeBar.close)}

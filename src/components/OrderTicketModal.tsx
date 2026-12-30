@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { X, Minus, Plus, RefreshCw, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Minus, Plus, X } from 'lucide-react';
 import type { OrderTicketDraft } from '../types/trading';
 import { formatInr } from '../engine/indicators';
+import { addManualPaperOrder } from '../engine/manualPaperOrders';
 
 interface OrderTicketModalProps {
   draft: OrderTicketDraft;
@@ -10,383 +11,106 @@ interface OrderTicketModalProps {
 }
 
 export function OrderTicketModal({ draft, onClose, onOrderPlaced }: OrderTicketModalProps) {
-  const [product, setProduct] = useState<'D' | 'I'>('I');
-  const [side, setSide] = useState<'BUY' | 'SELL'>(draft.side);
   const [lots, setLots] = useState(1);
-  const [orderType, setOrderType] = useState<'LIMIT' | 'MARKET'>('LIMIT');
-  const [limitPrice, setLimitPrice] = useState<string>(draft.ltp.toFixed(2));
-  const [showSlTp, setShowSlTp] = useState(
-    Boolean(draft.suggestedSl || draft.suggestedTarget)
-  );
-  const [slPrice, setSlPrice] = useState<string>(
-    draft.suggestedSl ? draft.suggestedSl.toFixed(2) : ''
-  );
-  const [targetPrice, setTargetPrice] = useState<string>(
-    draft.suggestedTarget ? draft.suggestedTarget.toFixed(2) : ''
-  );
-
-  const [availableMargin, setAvailableMargin] = useState<number | null>(null);
-  const [marginLoading, setMarginLoading] = useState(false);
-
+  const [orderType, setOrderType] = useState<'LIMIT' | 'MARKET'>('MARKET');
+  const initialMarketPrice = draft.ask && draft.ask > 0 ? draft.ask : draft.ltp;
+  const [limitPrice, setLimitPrice] = useState(initialMarketPrice.toFixed(2));
   const [confirming, setConfirming] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [resultMsg, setResultMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    setSide(draft.side);
-    setLimitPrice(draft.ltp.toFixed(2));
     setLots(1);
+    setOrderType('MARKET');
+    setLimitPrice((draft.ask && draft.ask > 0 ? draft.ask : draft.ltp).toFixed(2));
     setConfirming(false);
     setResultMsg(null);
-    setShowSlTp(Boolean(draft.suggestedSl || draft.suggestedTarget));
-    setSlPrice(draft.suggestedSl ? draft.suggestedSl.toFixed(2) : '');
-    setTargetPrice(draft.suggestedTarget ? draft.suggestedTarget.toFixed(2) : '');
   }, [draft]);
 
-  const fetchFunds = async () => {
-    setMarginLoading(true);
-    try {
-      const resp = await fetch('/api/upstox/funds');
-      const json = (await resp.json()) as { connected?: boolean; availableMargin?: number };
-      if (json.connected && typeof json.availableMargin === 'number') {
-        setAvailableMargin(json.availableMargin);
-      } else {
-        setAvailableMargin(null);
-      }
-    } catch {
-      setAvailableMargin(null);
-    } finally {
-      setMarginLoading(false);
-    }
-  };
+  const quantity = lots * draft.lotSize;
+  const fillPrice = orderType === 'MARKET'
+    ? (draft.ask && draft.ask > 0 ? draft.ask : draft.ltp)
+    : Math.max(0.05, Number(limitPrice) || draft.ltp);
+  const paperDebit = quantity * fillPrice;
 
-  useEffect(() => {
-    fetchFunds();
-  }, []);
-
-  const qty = lots * draft.lotSize;
-  const effectivePrice = orderType === 'MARKET' ? draft.ltp : Math.max(0.05, Number(limitPrice) || draft.ltp);
-  const approxRequired = side === 'BUY' ? qty * effectivePrice : qty * effectivePrice * 3.2;
-  const insufficient = availableMargin !== null && approxRequired > availableMargin;
-  const changePct = draft.changePct ?? 0;
-
-  const handlePlaceOrder = async () => {
-    if (!draft.instrumentKey) {
-      setResultMsg({ ok: false, text: 'No live Upstox contract key available for this strike.' });
-      return;
-    }
+  const handleBuyPaper = () => {
     if (!confirming) {
       setConfirming(true);
       setResultMsg(null);
       return;
     }
-
-    setSubmitting(true);
-    setResultMsg(null);
-    try {
-      const resp = await fetch('/api/upstox/order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          confirmed: true,
-          instrumentToken: draft.instrumentKey,
-          quantity: qty,
-          transactionType: side,
-          orderType,
-          product,
-          price: orderType === 'LIMIT' ? Number(limitPrice) : 0,
-        }),
-      });
-      const json = (await resp.json()) as { ok?: boolean; orderId?: string; message?: string; error?: string };
-      if (!resp.ok || !json.ok) {
-        setResultMsg({ ok: false, text: json.error ?? 'Order rejected by Upstox.' });
-        setConfirming(false);
-      } else {
-        setResultMsg({
-          ok: true,
-          text: `Order submitted (#${json.orderId || 'Upstox'}). Check Orders tab.`,
-        });
-        setConfirming(false);
-        fetchFunds();
-        onOrderPlaced?.();
-      }
-    } catch {
-      setResultMsg({ ok: false, text: 'Network error while reaching Upstox.' });
+    if (draft.side !== 'BUY') {
+      setResultMsg({ ok: false, text: 'This paper ticket only opens option buys. Close open buys from the Paper Orders ledger.' });
       setConfirming(false);
-    } finally {
-      setSubmitting(false);
+      return;
+    }
+    try {
+      addManualPaperOrder({
+        symbol: draft.symbol,
+        contractLabel: draft.contractLabel,
+        instrumentKey: draft.instrumentKey,
+        strike: draft.strike,
+        optionType: draft.optionType,
+        expiryDate: draft.expiryDate,
+        lotSize: draft.lotSize,
+        lots,
+        quantity,
+        entrySpot: draft.spotPrice ?? 0,
+        delta: draft.delta ?? (draft.optionType === 'CE' ? 0.5 : -0.5),
+        entryPrice: fillPrice,
+        priceSource: draft.source === 'upstox_live' ? 'upstox_live' : 'spot_delta_estimate',
+      });
+      setResultMsg({ ok: true, text: `Paper buy recorded: ${quantity} ${draft.strike} ${draft.optionType} at ₹${fillPrice.toFixed(2)}. Open Signals → Paper Orders to track it.` });
+      setConfirming(false);
+      onOrderPlaced?.();
+    } catch (error) {
+      setResultMsg({ ok: false, text: error instanceof Error ? error.message : 'Could not save this paper order.' });
+      setConfirming(false);
     }
   };
 
-  return (
-    <div className="fixed bottom-12 right-[390px] max-w-[94vw] w-[328px] bg-white border border-[#ECEDF0] rounded-xl shadow-[0_14px_40px_rgba(30,34,51,0.16)] z-50 overflow-hidden">
-      {/* Header */}
-      <div className="px-4 pt-3.5 pb-2.5 border-b border-[#F0F1F4] flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="text-sm font-semibold text-[#1E2233] truncate">{draft.contractLabel}</div>
-          <div className="mt-0.5 flex items-center gap-2 text-[11px] font-mono tabular-nums">
-            <span className="text-[#1E2233] font-medium">₹{draft.ltp.toFixed(2)}</span>
-            <span className={changePct >= 0 ? 'text-[#00B386]' : 'text-[#EB5B3C]'}>
-              ({changePct >= 0 ? '+' : ''}
-              {changePct.toFixed(2)}%)
-            </span>
-          </div>
-          {draft.signalReason && (
-            <div className="mt-1 text-[10px] font-medium text-[#008B68]">
-              Signal: {draft.signalReason}
-            </div>
-          )}
+  return <div className="fixed bottom-12 right-[390px] z-50 w-[340px] max-w-[94vw] overflow-hidden rounded-xl border border-[#ECEDF0] bg-white shadow-[0_14px_40px_rgba(30,34,51,0.16)]">
+    <header className="flex items-start justify-between gap-2 border-b border-[#F0F1F4] px-4 pb-3 pt-3.5">
+      <div className="min-w-0">
+        <div className="truncate text-sm font-semibold text-[#1E2233]">{draft.contractLabel}</div>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums">
+          <span className="font-medium text-[#1E2233]">₹{draft.ltp.toFixed(2)}</span>
+          {draft.changePct !== undefined && <span className={draft.changePct >= 0 ? 'text-[#008B68]' : 'text-[#C94126]'}>{draft.changePct >= 0 ? '+' : ''}{draft.changePct.toFixed(2)}%</span>}
+          <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${draft.source === 'upstox_live' ? 'bg-[#EBFCF7] text-[#008B68]' : 'bg-[#FFF6E5] text-[#946200]'}`}>{draft.source === 'upstox_live' ? 'LIVE QUOTE' : 'MODELLED QUOTE'}</span>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close order ticket"
-          className="p-1 text-[#7C7E8C] hover:text-[#1E2233] rounded hover:bg-[#F3F4F6] cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        {draft.signalReason && <div className="mt-1 text-[10px] font-medium text-[#008B68]">Signal: {draft.signalReason}</div>}
+      </div>
+      <button type="button" onClick={onClose} aria-label="Close paper order ticket" className="rounded p-1 text-[#7C7E8C] hover:bg-[#F3F4F6] hover:text-[#1E2233]"><X className="h-4 w-4" /></button>
+    </header>
+
+    <div className="space-y-3.5 p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div><div className="text-xs font-medium text-[#1E2233]">Lots</div><div className="text-[10px] text-[#7C7E8C]">{draft.lotSize} units per lot</div></div>
+        <div className="flex items-center overflow-hidden rounded-lg border border-[#D8DCE3]">
+          <button type="button" onClick={() => { setLots((value) => Math.max(1, value - 1)); setConfirming(false); }} aria-label="Decrease lots" className="px-2.5 py-1.5 text-[#44475B] hover:bg-[#F3F4F6]"><Minus className="h-3.5 w-3.5" /></button>
+          <span className="w-14 text-center font-mono text-xs font-semibold tabular-nums text-[#1E2233]">{lots}</span>
+          <button type="button" onClick={() => { setLots((value) => Math.min(25, value + 1)); setConfirming(false); }} aria-label="Increase lots" className="px-2.5 py-1.5 text-[#44475B] hover:bg-[#F3F4F6]"><Plus className="h-3.5 w-3.5" /></button>
+        </div>
       </div>
 
-      <div className="p-4 space-y-3.5">
-        {/* Product Type + Side Toggle */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 bg-[#F8F9FB] p-0.5 rounded-lg border border-[#ECEDF0]">
-            {[
-              { id: 'D' as const, label: 'Delivery' },
-              { id: 'I' as const, label: 'Intraday' },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setProduct(item.id);
-                  setConfirming(false);
-                }}
-                className={`px-3 py-1 text-xs font-medium rounded-md cursor-pointer transition-colors ${
-                  product === item.id
-                    ? 'bg-white text-[#1E2233] shadow-xs border border-[#ECEDF0]'
-                    : 'text-[#7C7E8C] hover:text-[#1E2233]'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor="paper-order-type" className="text-xs font-medium text-[#1E2233]">Paper fill</label>
+        <select id="paper-order-type" value={orderType} onChange={(event) => { setOrderType(event.target.value as 'LIMIT' | 'MARKET'); setConfirming(false); }} className="rounded-md border border-[#D8DCE3] bg-white px-2 py-1.5 text-xs font-semibold text-[#344054]">
+          <option value="MARKET">At current ask / LTP</option>
+          <option value="LIMIT">At my limit price</option>
+        </select>
+      </div>
+      {orderType === 'LIMIT' && <div className="flex items-center justify-between gap-3"><label htmlFor="paper-limit-price" className="text-xs text-[#667085]">Limit price (₹)</label><input id="paper-limit-price" type="number" min="0.05" step="0.05" value={limitPrice} onChange={(event) => { setLimitPrice(event.target.value); setConfirming(false); }} className="w-28 rounded-lg border border-[#D8DCE3] px-2.5 py-1.5 text-right font-mono text-xs tabular-nums focus:border-[#00B386] focus:outline-none" /></div>}
 
-          <div className="flex items-center p-0.5 bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg">
-            <button
-              type="button"
-              onClick={() => {
-                setSide('BUY');
-                setConfirming(false);
-              }}
-              className={`w-7 h-6 rounded text-xs font-bold cursor-pointer ${
-                side === 'BUY' ? 'bg-[#00B386] text-white' : 'text-[#7C7E8C]'
-              }`}
-            >
-              B
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSide('SELL');
-                setConfirming(false);
-              }}
-              className={`w-7 h-6 rounded text-xs font-bold cursor-pointer ${
-                side === 'SELL' ? 'bg-[#EB5B3C] text-white' : 'text-[#7C7E8C]'
-              }`}
-            >
-              S
-            </button>
-          </div>
-        </div>
+      <div className="flex items-center justify-between border-t border-[#F0F1F4] pt-2.5 text-[11px] text-[#667085]"><span>Total paper debit · {quantity} units</span><strong className="font-mono text-[#1E2233]">{formatInr(paperDebit)}</strong></div>
 
-        {/* Qty Stepper (Exact Exchange Lot Size) */}
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-medium text-[#1E2233]">Qty</div>
-            <div className="text-[10px] text-[#7C7E8C]">lot of {draft.lotSize}</div>
-          </div>
-          <div className="flex items-center border border-[#D8DCE3] rounded-lg overflow-hidden">
-            <button
-              type="button"
-              onClick={() => {
-                setLots((l) => Math.max(1, l - 1));
-                setConfirming(false);
-              }}
-              aria-label="Decrease lot"
-              className="px-2.5 py-1.5 text-[#44475B] hover:bg-[#F3F4F6] cursor-pointer"
-            >
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <span className="w-16 text-center text-xs font-mono font-semibold tabular-nums text-[#1E2233]">
-              {qty}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setLots((l) => Math.min(25, l + 1));
-                setConfirming(false);
-              }}
-              aria-label="Increase lot"
-              className="px-2.5 py-1.5 text-[#44475B] hover:bg-[#F3F4F6] cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
+      {draft.source !== 'upstox_live' && <div className="rounded-lg border border-[#F1DEAA] bg-[#FFFBEE] px-3 py-2 text-[10px] leading-relaxed text-[#765800]">This option premium is modelled from spot, not a live contract quote. The paper ledger will mark it with a spot-delta estimate.</div>}
+      {confirming && <div className="flex items-start gap-2 rounded-lg border border-[#F59E0B]/40 bg-[#FFFBEB] px-3 py-2 text-[11px] text-[#92400E]"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>Confirm paper buy: <strong>{quantity} {draft.strike} {draft.optionType}</strong> at ₹{fillPrice.toFixed(2)}. This is saved in this browser only.</span></div>}
+      {resultMsg && <div role="status" className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] ${resultMsg.ok ? 'border-[#00D09C]/50 bg-[#EBFCF7] text-[#008B68]' : 'border-[#EB5B3C]/40 bg-[#FEF2F0] text-[#C94126]'}`}>{resultMsg.ok ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" /> : <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />}<span>{resultMsg.text}</span></div>}
 
-        {/* Price Order Type */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-medium text-[#1E2233]">Price</span>
-            <select
-              value={orderType}
-              onChange={(e) => {
-                setOrderType(e.target.value as 'LIMIT' | 'MARKET');
-                setConfirming(false);
-              }}
-              aria-label="Order type"
-              className="text-xs font-semibold text-[#1E2233] bg-transparent focus:outline-none cursor-pointer"
-            >
-              <option value="LIMIT">Limit</option>
-              <option value="MARKET">Market</option>
-            </select>
-          </div>
-
-          <input
-            type="number"
-            step="0.05"
-            min="0.05"
-            disabled={orderType === 'MARKET'}
-            value={orderType === 'MARKET' ? draft.ltp.toFixed(2) : limitPrice}
-            onChange={(e) => {
-              setLimitPrice(e.target.value);
-              setConfirming(false);
-            }}
-            className="w-28 px-2.5 py-1.5 text-right text-xs font-mono tabular-nums border border-[#D8DCE3] rounded-lg focus:outline-none focus:border-[#00B386] disabled:bg-[#F8F9FB] disabled:text-[#7C7E8C]"
-          />
-        </div>
-
-        {/* Planned Stoploss / Target Reference */}
-        <div>
-          <button
-            type="button"
-            onClick={() => setShowSlTp((v) => !v)}
-            className="text-[11px] font-medium text-[#44475B] hover:text-[#00B386] cursor-pointer"
-          >
-            {showSlTp ? 'Hide Stoploss / Target' : '+ Add Stoploss / Target'}
-          </button>
-          {showSlTp && (
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <div>
-                <label className="text-[10px] text-[#7C7E8C]">Stop-Loss (₹)</label>
-                <input
-                  type="number"
-                  step="0.05"
-                  value={slPrice}
-                  onChange={(e) => setSlPrice(e.target.value)}
-                  placeholder="Optional"
-                  className="mt-0.5 w-full px-2 py-1 text-xs font-mono tabular-nums border border-[#ECEDF0] rounded-lg focus:outline-none focus:border-[#EB5B3C]"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] text-[#7C7E8C]">Target (₹)</label>
-                <input
-                  type="number"
-                  step="0.05"
-                  value={targetPrice}
-                  onChange={(e) => setTargetPrice(e.target.value)}
-                  placeholder="Optional"
-                  className="mt-0.5 w-full px-2 py-1 text-xs font-mono tabular-nums border border-[#ECEDF0] rounded-lg focus:outline-none focus:border-[#00B386]"
-                />
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Balance & Approx Margin */}
-        <div className="pt-2.5 border-t border-[#F0F1F4] flex items-center justify-between text-[11px] font-mono tabular-nums">
-          <div className="text-[#7C7E8C]">
-            Balance:{' '}
-            <span className="font-semibold text-[#1E2233]">
-              {availableMargin !== null ? formatInr(availableMargin) : '—'}
-            </span>
-          </div>
-          <div className="flex items-center gap-1 text-[#7C7E8C]">
-            <span>
-              Approx:{' '}
-              <span className={insufficient ? 'text-[#EB5B3C] font-semibold' : 'text-[#1E2233] font-semibold'}>
-                {formatInr(approxRequired)}
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={fetchFunds}
-              title="Refresh balance"
-              aria-label="Refresh balance"
-              className="p-0.5 hover:text-[#1E2233] cursor-pointer"
-            >
-              <RefreshCw className={`w-3 h-3 ${marginLoading ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-        </div>
-
-        {/* Status / Confirmation Banner */}
-        {confirming && (
-          <div className="px-3 py-2 rounded-lg bg-[#FFFBEB] border border-[#F59E0B]/40 text-[11px] text-[#92400E] flex items-start gap-2">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span>
-              Real Upstox order: <strong>{side} {qty}</strong> ({orderType}
-              {orderType === 'LIMIT' ? ` @ ₹${effectivePrice.toFixed(2)}` : ''}). Click Confirm to send live.
-            </span>
-          </div>
-        )}
-
-        {resultMsg && (
-          <div
-            className={`px-3 py-2 rounded-lg border text-[11px] flex items-start gap-2 ${
-              resultMsg.ok
-                ? 'bg-[#EBFCF7] border-[#00D09C]/50 text-[#008B68]'
-                : 'bg-[#FEF2F0] border-[#EB5B3C]/40 text-[#C94126]'
-            }`}
-          >
-            {resultMsg.ok ? (
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            ) : (
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            )}
-            <span>{resultMsg.text}</span>
-          </div>
-        )}
-
-        {/* Action Buttons */}
-        <div className="grid grid-cols-2 gap-2 pt-0.5">
-          <button
-            type="button"
-            onClick={() => (confirming ? setConfirming(false) : onClose())}
-            className="py-2.5 text-xs font-semibold text-[#44475B] bg-[#F3F4F6] hover:bg-[#E5E7EB] rounded-lg transition-colors cursor-pointer"
-          >
-            {confirming ? 'Cancel' : 'Close'}
-          </button>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={handlePlaceOrder}
-            className={`py-2.5 text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer disabled:opacity-60 ${
-              side === 'BUY'
-                ? 'bg-[#00B386] hover:bg-[#009E76]'
-                : 'bg-[#EB5B3C] hover:bg-[#D54B2E]'
-            }`}
-          >
-            {submitting
-              ? 'Sending...'
-              : confirming
-              ? `Confirm ${side}`
-              : `${side === 'BUY' ? 'Buy' : 'Sell'} Upstox`}
-          </button>
-        </div>
+      <div className="grid grid-cols-2 gap-2 pt-0.5">
+        <button type="button" onClick={() => confirming ? setConfirming(false) : onClose()} className="rounded-lg bg-[#F3F4F6] py-2.5 text-xs font-semibold text-[#44475B] hover:bg-[#E5E7EB]">{confirming ? 'Cancel' : 'Close'}</button>
+        <button type="button" disabled={draft.side !== 'BUY'} onClick={handleBuyPaper} className="rounded-lg bg-[#00B386] py-2.5 text-xs font-semibold text-white hover:bg-[#009E76] disabled:cursor-not-allowed disabled:opacity-50">{confirming ? 'Confirm Paper Buy' : 'Review Paper Buy'}</button>
       </div>
     </div>
-  );
+  </div>;
 }

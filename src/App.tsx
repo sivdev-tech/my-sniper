@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Link2, CheckCircle2, ShieldAlert, X } from 'lucide-react';
 import {
   ALL_SYMBOL_IDS,
@@ -21,21 +21,27 @@ import {
   type UpstoxStatus,
 } from './types/trading';
 import { runStrategyAnalysis } from './engine/strategies';
+import { computeLastNDaysLevels } from './engine/indicators';
 import { runBacktest } from './engine/backtester';
-import { LandingView } from './components/LandingView';
-import { GrowwTerminal } from './components/GrowwTerminal';
-import { StrategyLabView } from './components/StrategyLabView';
-import { BacktestView } from './components/BacktestView';
-import { SnipperValueView } from './components/SnipperValueView';
-import { AlgoDeskView } from './components/AlgoDeskView';
-import { GuideView } from './components/GuideView';
-import { NewsPulseView } from './components/NewsPulseView';
+const LandingView = lazy(() => import('./components/LandingView').then((m) => ({ default: m.LandingView })));
+const GrowwTerminal = lazy(() => import('./components/GrowwTerminal').then((m) => ({ default: m.GrowwTerminal })));
+const StrategyLabView = lazy(() => import('./components/StrategyLabView').then((m) => ({ default: m.StrategyLabView })));
+const BacktestView = lazy(() => import('./components/BacktestView').then((m) => ({ default: m.BacktestView })));
+const SnipperValueView = lazy(() => import('./components/SnipperValueView').then((m) => ({ default: m.SnipperValueView })));
+const AlgoDeskView = lazy(() => import('./components/AlgoDeskView').then((m) => ({ default: m.AlgoDeskView })));
+const AutomationView = lazy(() => import('./components/AutomationView').then((m) => ({ default: m.AutomationView })));
+const GuideView = lazy(() => import('./components/GuideView').then((m) => ({ default: m.GuideView })));
+const NewsPulseView = lazy(() => import('./components/NewsPulseView').then((m) => ({ default: m.NewsPulseView })));
+const GiftNiftyView = lazy(() => import('./components/GiftNiftyView').then((m) => ({ default: m.GiftNiftyView })));
+const SignalOutcomesView = lazy(() => import('./components/SignalOutcomesView').then((m) => ({ default: m.SignalOutcomesView })));
+const LongHistoryView = lazy(() => import('./components/LongHistoryView').then((m) => ({ default: m.LongHistoryView })));
 import { BrandLogo } from './components/BrandLogo';
+import { HostedLoginGate } from './components/HostedLoginGate';
 import { readSnipperRecords, SNIPPER_RECORD_EVENT, type SnipperRecord } from './engine/snipper';
 import type { AlgoMode } from './types/algo';
 
-type ActiveTab = 'landing' | 'terminal' | 'algo' | 'backtest' | 'strategies' | 'snipper' | 'news' | 'guide';
-const ACTIVE_TABS: ActiveTab[] = ['landing', 'terminal', 'algo', 'backtest', 'strategies', 'snipper', 'news', 'guide'];
+type ActiveTab = 'landing' | 'terminal' | 'algo' | 'automation' | 'outcomes' | 'backtest' | 'strategies' | 'history' | 'snipper' | 'gift' | 'news' | 'guide';
+const ACTIVE_TABS: ActiveTab[] = ['landing', 'terminal', 'algo', 'automation', 'outcomes', 'backtest', 'strategies', 'history', 'snipper', 'gift', 'news', 'guide'];
 const SYMBOL_IDS: SymbolId[] = ALL_SYMBOL_IDS;
 const TIMEFRAME_IDS: TimeframeId[] = ['5m', '15m', '1h', '1d'];
 const RANGE_IDS: RangeId[] = ['5d', '1mo', '3mo', '6mo', '1y'];
@@ -77,6 +83,21 @@ export default function App() {
   const [liveSwitchOpen, setLiveSwitchOpen] = useState(false);
   const [liveSwitchChecked, setLiveSwitchChecked] = useState(false);
   const [modeBusy, setModeBusy] = useState(false);
+  const [authState, setAuthState] = useState<'checking' | 'authenticated' | 'login-required'>('checking');
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/session')
+      .then((response) => response.json())
+      .then((data: { configured?: boolean; authenticated?: boolean }) => {
+        if (!active) return;
+        setAuthState(data.configured && !data.authenticated ? 'login-required' : 'authenticated');
+      })
+      .catch(() => {
+        if (active) setAuthState('authenticated');
+      });
+    return () => { active = false; };
+  }, []);
 
   const [params, setParams] = useState<StrategyParameters>(DEFAULT_STRATEGY_PARAMS);
   const [enabledStrategies, setEnabledStrategies] = useState<StrategyId[]>([
@@ -139,16 +160,25 @@ export default function App() {
         setFocusedTrade(null);
       }
       try {
+        const requestRange = rng === '5d' ? '1mo' : rng;
         const resp = await fetch(
           `/api/nifty/history?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(
             tf
-          )}&range=${encodeURIComponent(rng)}`
+          )}&range=${encodeURIComponent(requestRange)}`
         );
         if (!resp.ok) {
           throw new Error(`Server responded with ${resp.status}`);
         }
         const data = (await resp.json()) as HistoryResponse;
-        setHistory(data);
+        const sessions = rng === '5d' ? computeLastNDaysLevels(data.candles, 5) : [];
+        const firstVisibleIndex = sessions.length === 5
+          ? Math.min(...sessions.map((session) => session.startIndex))
+          : 0;
+        setHistory({
+          ...data,
+          range: rng,
+          candles: rng === '5d' ? data.candles.slice(firstVisibleIndex) : data.candles,
+        });
         if (silent) setError(null);
       } catch (err) {
         if (!silent) {
@@ -202,17 +232,18 @@ export default function App() {
         window.location.href = json.authUrl;
         return;
       }
-      navigateToTab('snipper');
+      navigateToTab('automation');
     } catch {
-      navigateToTab('snipper');
+      navigateToTab('automation');
     } finally {
       setUpstoxConnecting(false);
     }
   }, [navigateToTab]);
 
   useEffect(() => {
+    if (activeTab !== 'landing' && activeTab !== 'terminal' && activeTab !== 'backtest' && activeTab !== 'strategies') return;
     fetchHistory(symbol, timeframe, range);
-  }, [symbol, timeframe, range, fetchHistory]);
+  }, [activeTab, symbol, timeframe, range, fetchHistory]);
 
   useEffect(() => {
     fetchQuotes();
@@ -228,12 +259,14 @@ export default function App() {
   }, [fetchUpstoxStatus]);
 
   useEffect(() => {
+    if (activeTab !== 'snipper' && activeTab !== 'terminal') return;
+    let active = true;
     const syncAlgoMode = async () => {
       try {
         const resp = await fetch('/api/algo/status', { cache: 'no-store' });
         if (!resp.ok) return;
         const data = (await resp.json()) as { config?: { armed?: boolean; mode?: AlgoMode } };
-        if (data.config?.mode) {
+        if (active && data.config?.mode) {
           setAlgoState({ armed: Boolean(data.config.armed), mode: data.config.mode });
         }
       } catch {
@@ -241,7 +274,9 @@ export default function App() {
       }
     };
     void syncAlgoMode();
-  }, []);
+    const timer = window.setInterval(() => void syncAlgoMode(), 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [activeTab]);
 
   const applyGlobalMode = useCallback(async (nextMode: AlgoMode) => {
     setModeBusy(true);
@@ -279,28 +314,32 @@ export default function App() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('upstox') === 'connected') {
+    const upstoxResult = params.get('upstox');
+    if (upstoxResult === 'connected') {
       fetchUpstoxStatus();
       fetchHistory(symbol, timeframe, range, true);
-      navigateToTab('snipper', true);
-      const url = new URL(window.location.href);
-      url.searchParams.delete('upstox');
-      window.history.replaceState({ tab: 'snipper' }, '', `${url.pathname}${url.search}${url.hash}`);
+      if (window.location.hash !== '#automation') {
+        navigateToTab('snipper', true);
+        const url = new URL(window.location.href);
+        url.searchParams.delete('upstox');
+        window.history.replaceState({ tab: 'snipper' }, '', `${url.pathname}${url.search}${url.hash}`);
+      }
     }
   }, [fetchUpstoxStatus, fetchHistory, navigateToTab, symbol, timeframe, range]);
 
   useEffect(() => {
+    if (activeTab !== 'snipper' && activeTab !== 'terminal') return;
     let active = true;
-    fetch('/api/snipper/records', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json: { records?: SnipperRecord[] } | null) => {
-        if (active && json && Array.isArray(json.records) && json.records.length > 0) {
-          setSnipperRecords(json.records);
-        }
-      })
-      .catch(() => {
-        // Keep local seed/cache fallback
-      });
+    const refreshSnipperRecords = () => {
+      void fetch('/api/snipper/records', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json: { records?: SnipperRecord[] } | null) => {
+          if (active && json && Array.isArray(json.records) && json.records.length > 0) setSnipperRecords(json.records);
+        })
+        .catch(() => { /* Keep local seed/cache fallback */ });
+    };
+    refreshSnipperRecords();
+    const refreshTimer = window.setInterval(refreshSnipperRecords, 60_000);
     const updateRecord = (event: Event) => {
       const records = (event as CustomEvent<SnipperRecord[]>).detail;
       if (Array.isArray(records)) setSnipperRecords(records);
@@ -308,9 +347,10 @@ export default function App() {
     window.addEventListener(SNIPPER_RECORD_EVENT, updateRecord);
     return () => {
       active = false;
+      window.clearInterval(refreshTimer);
       window.removeEventListener(SNIPPER_RECORD_EVENT, updateRecord);
     };
-  }, []);
+  }, [activeTab]);
 
   // Fast silent candle refresh while viewing the live Groww terminal
   useEffect(() => {
@@ -323,13 +363,16 @@ export default function App() {
 
   const handleTimeframeChange = (tf: TimeframeId) => {
     setTimeframe(tf);
-    if (tf === '5m' && (range === '3mo' || range === '6mo' || range === '1y')) {
+    if ((tf === '5m' || tf === '15m') && (range === '3mo' || range === '6mo' || range === '1y')) {
       setRange('1mo');
-    } else if (tf === '15m' && (range === '6mo' || range === '1y')) {
-      setRange('1mo');
-    } else if (tf === '1h' && range === '1y') {
-      setRange('6mo');
     }
+  };
+
+  const handleRangeChange = (nextRange: RangeId) => {
+    if ((nextRange === '3mo' || nextRange === '6mo' || nextRange === '1y') && (timeframe === '5m' || timeframe === '15m')) {
+      setTimeframe('1h');
+    }
+    setRange(nextRange);
   };
 
   const candles = history?.candles ?? [];
@@ -371,12 +414,10 @@ export default function App() {
     navigateToTab('terminal');
   };
 
-  const handleDeployToAlgo = useCallback(async (overrideStrategies?: StrategyId[]) => {
+  const handleDeployToAlgo = useCallback(async () => {
     const algoTf: '5m' | '15m' = timeframe === '15m' ? '15m' : '5m';
     const nextStrategies =
-      overrideStrategies && overrideStrategies.length > 0
-        ? overrideStrategies
-        : enabledStrategies.length > 0
+      enabledStrategies.length > 0
         ? enabledStrategies
         : [...TREND_STRATEGY_IDS];
     const algoSymbol = (OPTION_SYMBOL_IDS as readonly string[]).includes(symbol) ? symbol : 'NIFTY50';
@@ -385,7 +426,8 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          mode: algoState.mode,
+          mode: 'paper',
+          armed: false,
           symbols: [algoSymbol],
           strategies: nextStrategies,
           timeframe: algoTf,
@@ -412,19 +454,32 @@ export default function App() {
   const navItems: Array<{ id: ActiveTab; label: string }> = [
     { id: 'terminal', label: 'Terminal' },
     { id: 'algo', label: 'Algo Desk' },
+    { id: 'automation', label: 'Automation' },
+    { id: 'outcomes', label: 'Signals' },
     { id: 'backtest', label: 'Backtest' },
+    { id: 'history', label: '15Y Context' },
     { id: 'snipper', label: 'SNIPPER' },
+    { id: 'gift', label: 'GIFT Nifty' },
     { id: 'news', label: 'News' },
     { id: 'guide', label: 'Guide' },
   ];
 
   const hideChrome = activeTab === 'terminal' && terminalFullscreen;
 
+  if (authState === 'login-required') {
+    return <HostedLoginGate onAuthenticated={() => window.location.reload()} />;
+  }
+
+  if (authState === 'checking') {
+    return <div className="min-h-screen bg-[#0D1321]" />;
+  }
+
   return (
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-[#F8F9FB] text-sm text-[#667085]">Loading view…</div>}>
     <div className="min-h-screen flex flex-col bg-[#F8F9FB] text-[#1E2233]">
       {/* Clean White Groww-style Top Bar */}
       {!hideChrome && (
-      <header className="sticky top-0 z-40 h-[60px] px-4 lg:px-6 bg-white/95 backdrop-blur-md border-b border-[#E6E9EF] flex items-center justify-between gap-6">
+      <header className="sticky top-0 z-40 h-auto min-h-[60px] px-4 py-2 lg:py-0 lg:h-[60px] lg:px-6 bg-white/95 backdrop-blur-md border-b border-[#E6E9EF] flex flex-wrap items-center justify-between gap-x-3 gap-y-1 lg:flex-nowrap lg:gap-6">
         <button
           type="button"
           onClick={() => navigateToTab('landing')}
@@ -435,7 +490,7 @@ export default function App() {
           <span>NiftyDesk</span>
         </button>
 
-        <nav className="flex items-center gap-7 overflow-x-auto no-scrollbar">
+        <nav className="order-3 w-full flex items-center gap-5 overflow-x-auto no-scrollbar lg:order-none lg:w-auto lg:gap-7">
           {navItems.map((item) => {
             const isActive =
               activeTab === item.id || (item.id === 'backtest' && activeTab === 'strategies');
@@ -509,7 +564,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => navigateToTab('snipper')}
+            onClick={() => navigateToTab('automation')}
             className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
               upstoxVerified === 'connected'
                 ? 'bg-[#EBFCF7] border-[#CFEFE5] text-[#008B68]'
@@ -536,21 +591,21 @@ export default function App() {
                 : 'Upstox Off'}
             </span>
           </button>
-          {upstoxVerified !== 'connected' && upstoxStatus?.hasApiKey && (
+          {upstoxVerified !== 'connected' && (
             <button
               type="button"
-              onClick={handleConnectUpstox}
+              onClick={() => upstoxStatus?.hasApiKey && upstoxStatus.hasApiSecret ? void handleConnectUpstox() : navigateToTab('automation')}
               disabled={upstoxConnecting}
               className="hidden sm:flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#5367F5] bg-[#F3F5FF] border border-[#DCE2FF] hover:bg-[#EAEFFF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
             >
               <Link2 className="w-3.5 h-3.5" />
-              {upstoxConnecting ? 'Connecting…' : upstoxVerified === 'expired' ? 'Reconnect' : 'Connect Upstox'}
+              {upstoxConnecting ? 'Connecting…' : upstoxStatus?.hasApiKey && upstoxStatus.hasApiSecret ? upstoxVerified === 'expired' ? 'Reconnect' : 'Connect Upstox' : 'Configure Upstox'}
             </button>
           )}
           <button
             type="button"
             onClick={() => navigateToTab(activeTab === 'landing' ? 'terminal' : 'backtest')}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#00B386] hover:bg-[#009E76] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex px-4 py-2 text-xs font-semibold text-white bg-[#00B386] hover:bg-[#009E76] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {activeTab === 'landing' ? 'Open Terminal' : 'View Backtest'}
           </button>
@@ -592,9 +647,10 @@ export default function App() {
             timeframe={timeframe}
             onTimeframeChange={handleTimeframeChange}
             range={range}
-            onRangeChange={setRange}
+            onRangeChange={handleRangeChange}
             spotCandles={candles}
             historySource={history?.source ?? null}
+            volumeEstimated={history?.volumeEstimated ?? false}
             loading={loading}
             onRefresh={() => {
               fetchHistory(symbol, timeframe, range);
@@ -625,6 +681,7 @@ export default function App() {
             fullscreen={terminalFullscreen}
             onFullscreenChange={setTerminalFullscreen}
             tradingMode={algoState.mode}
+            algoArmed={algoState.armed}
             onRequestModeChange={requestModeChange}
           />
         </div>
@@ -644,7 +701,9 @@ export default function App() {
         />
       )}
 
-      {activeTab !== 'landing' && activeTab !== 'terminal' && activeTab !== 'snipper' && (
+      {activeTab === 'gift' && <GiftNiftyView />}
+
+      {activeTab !== 'landing' && activeTab !== 'terminal' && activeTab !== 'snipper' && activeTab !== 'gift' && (
         <main className="flex-1 w-full px-4 lg:px-6 py-4">
           {error && (
             <div className="mb-4 px-4 py-3 rounded-lg border border-[#EB5B3C]/40 bg-[#FEF2F0] flex flex-wrap items-center justify-between gap-3 text-sm text-[#C94126]">
@@ -687,6 +746,10 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'automation' && <AutomationView />}
+
+          {activeTab === 'outcomes' && <SignalOutcomesView />}
+
           {activeTab === 'guide' && (
             <GuideView onNavigateTab={(tab) => navigateToTab(tab)} />
           )}
@@ -702,12 +765,10 @@ export default function App() {
               onParamsChange={setParams}
               onInspectTrade={handleInspectTrade}
               onDeployToAlgo={() => void handleDeployToAlgo()}
-              onDeployWinning={(ids) => {
-                setEnabledStrategies(ids);
-                void handleDeployToAlgo(ids);
-              }}
             />
           )}
+
+          {activeTab === 'history' && <LongHistoryView />}
         </main>
       )}
 
@@ -776,5 +837,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </Suspense>
   );
 }

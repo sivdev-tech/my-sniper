@@ -180,7 +180,7 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 min-w-0">
           {data?.updatedAt && (
             <span className="text-xs font-mono text-[#667085] tabular-nums">
               Updated {formatIstTime(data.updatedAt)}
@@ -562,7 +562,7 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
           {/* Filterable All-Headlines Feed */}
           <section className="rounded-2xl border border-[#E6E9EF] bg-white overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#ECEDF0] flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-1 p-1 bg-[#F3F4F6] rounded-lg">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F3F4F6] rounded-lg max-w-full">
                 {([
                   { id: 'all', label: `All (${data.totalArticles})` },
                   { id: 'bullish', label: `Bullish (${data.bullishCount})` },

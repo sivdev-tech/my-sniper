@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
   Link2,
-  Plus,
   RefreshCw,
   RotateCcw,
   Trash2,
@@ -12,7 +11,6 @@ import {
   LineChart,
   Search,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   deriveSnipperRecord,
@@ -21,7 +19,6 @@ import {
   readSnipperRecords,
   saveSnipperFormula,
   SNIPPER_FACTOR,
-  snipperForecastDate,
   SNIPPER_RECORD_EVENT,
   SNIPPER_STORAGE_KEY,
   type SnipperFormulaId,
@@ -29,8 +26,10 @@ import {
 } from '../engine/snipper';
 import { PremiumPairPanel, type UpstoxVerifyState } from './PremiumPairPanel';
 import { SnipperLevelsLadder, type SnipperLevelStatsPayload } from './SnipperLevelsLadder';
-import { SYMBOL_CATALOG, type Candle, type OptionChainSnapshot, type PairLaunchPayload, type SymbolId } from '../types/trading';
+import { CommodityPivotView, type CommoditySymbolId } from './CommodityPivotView';
+import { SYMBOL_CATALOG, type PairLaunchPayload, type SymbolId } from '../types/trading';
 import { formatInr } from '../engine/indicators';
+import { snipperForecastTargetDate } from '../engine/marketSession';
 
 interface UpstoxVerifyResponse {
   state: UpstoxVerifyState;
@@ -47,12 +46,66 @@ interface UpstoxVerifyResponse {
   message: string;
 }
 
+interface SnipperAutomationStatus {
+  enabled: boolean;
+  storage: 'local-file' | 'unavailable';
+  schedule: string | null;
+  formula: string;
+  tokenConfigured: boolean;
+  telegramConfigured: boolean;
+  running: boolean;
+  lastAttemptAt: string | null;
+  lastCompletedAt: string | null;
+  lastGenerated: string[];
+  lastError: string | null;
+  lastStatus: 'READY' | 'PARTIAL' | 'BLOCKED' | null;
+  targetDate: string | null;
+}
+
 const INDEXES: SymbolId[] = ['NIFTY50', 'BANKNIFTY', 'SENSEX'];
+const COMMODITIES: CommoditySymbolId[] = ['CRUDEOIL', 'GOLD'];
+
+function SnipperInstrumentSelector({
+  activeSymbol,
+  onSelect,
+}: {
+  activeSymbol: SymbolId;
+  onSelect: (symbol: SymbolId) => void;
+}) {
+  const groups: Array<{ label: string; symbols: SymbolId[] }> = [
+    { label: 'Indices', symbols: INDEXES },
+    { label: 'Commodities', symbols: COMMODITIES },
+  ];
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {groups.map((group) => (
+        <div key={group.label} className="inline-flex items-center gap-1 rounded-lg border border-[#ECEDF0] bg-white p-1" role="tablist" aria-label={`Select ${group.label}`}>
+          <span className="px-2 text-[10px] font-semibold text-[#7C7E8C]">{group.label}</span>
+          {group.symbols.map((symbol) => {
+            const selected = symbol === activeSymbol;
+            return (
+              <button
+                key={symbol}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => onSelect(symbol)}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  selected ? 'bg-[#1E2233] text-white' : 'text-[#667085] hover:text-[#1E2233]'
+                }`}
+              >
+                {SYMBOL_CATALOG[symbol].shortName}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
 const fmt = (n: number, digits = 2) =>
   n.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const whole = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 0 });
-const todayIst = () =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const dateLabel = (value: string) =>
   new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', {
     day: '2-digit',
@@ -70,7 +123,6 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
   const [activeSymbol, setActiveSymbol] = useState<SymbolId>('NIFTY50');
   const [formula, setFormula] = useState<SnipperFormulaId>(readSnipperFormula);
   const [section, setSection] = useState<'ladder' | 'auto' | 'levels'>('ladder');
-  const [formOpen, setFormOpen] = useState(false);
 
   const handleFormulaChange = (next: SnipperFormulaId) => {
     setFormula(next);
@@ -85,10 +137,26 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
   const [statsLoading, setStatsLoading] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<SnipperRecord | null>(null);
   const [restoring, setRestoring] = useState(false);
-  const [generatingLive, setGeneratingLive] = useState(false);
   const [levelsQuery, setLevelsQuery] = useState('');
   const [showAllIndexes, setShowAllIndexes] = useState(false);
   const [restoreNotice, setRestoreNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [automation, setAutomation] = useState<SnipperAutomationStatus | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const response = await fetch('/api/snipper/automation', { cache: 'no-store' });
+        const payload = await response.json() as SnipperAutomationStatus;
+        if (alive) setAutomation(payload);
+      } catch {
+        if (alive) setAutomation(null);
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 60_000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -139,6 +207,11 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
   }, [checkUpstox]);
 
   useEffect(() => {
+    if (COMMODITIES.includes(activeSymbol as CommoditySymbolId)) {
+      setStatsLoading(false);
+      setLevelStats(null);
+      return;
+    }
     let active = true;
     setStatsLoading(true);
     void fetch(
@@ -164,24 +237,29 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
   // Load saved server records (preserving all 57 historical rows).
   useEffect(() => {
     let active = true;
-    void fetch('/api/snipper/records', { cache: 'no-store' })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const data = (await response.json()) as { records?: SnipperRecord[] };
-        if (!active || !Array.isArray(data.records)) return;
-        const cleaned = data.records.filter((r) => isSnipperTradingDate(r.date));
-        setRecords(cleaned);
-        try {
-          localStorage.setItem(SNIPPER_STORAGE_KEY, JSON.stringify(cleaned));
-        } catch {
-          // ignore storage quota errors
-        }
-      })
-      .catch(() => {
-        // Keep local cache silently if server is restarting.
-      });
+    const refreshRecords = () => {
+      void fetch('/api/snipper/records', { cache: 'no-store' })
+        .then(async (response) => {
+          if (!response.ok) return;
+          const data = (await response.json()) as { records?: SnipperRecord[]; durableStorage?: boolean };
+          if (!active || !Array.isArray(data.records)) return;
+          const serverRecords = data.records.filter((r) => isSnipperTradingDate(r.date));
+          const cleaned = data.durableStorage === false
+            ? Array.from(new Map([
+                ...serverRecords.map((record) => [record.id, record] as const),
+                ...readSnipperRecords().map((record) => [record.id, record] as const),
+              ]).values()).sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol))
+            : serverRecords;
+          setRecords(cleaned);
+          try { localStorage.setItem(SNIPPER_STORAGE_KEY, JSON.stringify(cleaned)); } catch { /* ignore storage quota errors */ }
+        })
+        .catch(() => { /* Keep local cache silently if server is restarting. */ });
+    };
+    refreshRecords();
+    const timer = window.setInterval(refreshRecords, 60_000);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
   }, []);
 
@@ -197,43 +275,18 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ records: next }),
+    }).then(async (response) => {
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({})) as { error?: string };
+        setRestoreNotice({
+          kind: 'error',
+          text: `${data.error || 'The server could not save this change.'} The change is currently kept in this browser only.`,
+        });
+        return;
+      }
+    }).catch(() => {
+      setRestoreNotice({ kind: 'error', text: 'The server could not be reached. The change is currently kept in this browser only.' });
     });
-  };
-
-  const addRecord = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const date = snipperForecastDate(String(form.get('date')));
-    const symbol = String(form.get('symbol')) as SymbolId;
-    const fundFlow = Number(form.get('fundFlow'));
-    let ceStrike = Number(form.get('ceStrike'));
-    let peStrike = Number(form.get('peStrike'));
-    if (symbol === 'NIFTY50' && (ceStrike % 100 !== 0 || peStrike % 100 !== 0)) {
-      const base = Math.round(fundFlow / 100) * 100;
-      ceStrike = ceStrike % 100 !== 0 ? base + 100 : ceStrike;
-      peStrike = peStrike % 100 !== 0 ? base - 100 : peStrike;
-    }
-    const row: SnipperRecord = {
-      id: `${symbol}:${date}`,
-      symbol,
-      date,
-      inputDate: String(form.get('inputDate') ?? '') || undefined,
-      high: Number(form.get('high')),
-      low: Number(form.get('low')),
-      close: Number(form.get('close')),
-      fundFlow,
-      ceStrike,
-      peStrike,
-      ce: Number(form.get('ce')),
-      pe: Number(form.get('pe')),
-    };
-    const next = [...records.filter((r) => r.id !== row.id), row].sort((a, b) =>
-      a.date.localeCompare(b.date)
-    );
-    saveRecords(next);
-    setActiveSymbol(symbol);
-    setFormOpen(false);
-    event.currentTarget.reset();
   };
 
   const confirmDeleteRecord = () => {
@@ -296,90 +349,6 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
     }
   };
 
-  const handleGenerateLiveToday = async () => {
-    setGeneratingLive(true);
-    setRestoreNotice(null);
-    try {
-      const histRes = await fetch(
-        `/api/nifty/history?symbol=${encodeURIComponent(activeSymbol)}&interval=5m&range=5d`,
-        { cache: 'no-store' }
-      );
-      if (!histRes.ok) throw new Error('Could not load live market candles.');
-      const histJson = (await histRes.json()) as { candles?: Candle[] };
-      const candles = histJson.candles ?? [];
-      if (candles.length === 0) throw new Error('No candle data available for today.');
-
-      const istDateFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
-      const grouped = new Map<string, Candle[]>();
-      for (const c of candles) {
-        const key = istDateFmt.format(new Date(c.time * 1000));
-        const list = grouped.get(key) ?? [];
-        list.push(c);
-        grouped.set(key, list);
-      }
-      const dates = Array.from(grouped.keys()).sort();
-      const latestDate = dates[dates.length - 1];
-      const dayBars = grouped.get(latestDate) ?? candles;
-
-      const dayHigh = Math.max(...dayBars.map((c) => c.high));
-      const dayLow = Math.min(...dayBars.map((c) => c.low));
-      const dayClose = dayBars[dayBars.length - 1].close;
-      const step = 100;
-      const fundFlow = Math.round(dayClose / step) * step;
-      const ceStrike = fundFlow + step;
-      const peStrike = fundFlow - step;
-
-      let cePrice = Math.max(20, Number(((dayHigh - dayLow) * 0.42).toFixed(2)));
-      let pePrice = Math.max(20, Number(((dayHigh - dayLow) * 0.38).toFixed(2)));
-
-      try {
-        const optRes = await fetch(`/api/upstox/options?symbol=${encodeURIComponent(activeSymbol)}&expiry=auto`, {
-          cache: 'no-store',
-        });
-        if (optRes.ok) {
-          const optJson = (await optRes.json()) as { chain?: OptionChainSnapshot };
-          const ceRow = optJson.chain?.rows.find((r) => r.strike === ceStrike);
-          const peRow = optJson.chain?.rows.find((r) => r.strike === peStrike);
-          if (ceRow?.ce.ltp && ceRow.ce.ltp > 0) cePrice = Number(ceRow.ce.ltp.toFixed(2));
-          if (peRow?.pe.ltp && peRow.pe.ltp > 0) pePrice = Number(peRow.pe.ltp.toFixed(2));
-        }
-      } catch {
-        // Keep range-derived estimate if Upstox option chain is offline
-      }
-
-      const targetDate = snipperForecastDate(todayIst());
-      const newRow: SnipperRecord = {
-        id: `${activeSymbol}:${targetDate}`,
-        symbol: activeSymbol,
-        date: targetDate,
-        inputDate: latestDate,
-        high: Number(dayHigh.toFixed(2)),
-        low: Number(dayLow.toFixed(2)),
-        close: Number(dayClose.toFixed(2)),
-        fundFlow,
-        ceStrike,
-        peStrike,
-        ce: cePrice,
-        pe: pePrice,
-      };
-      const next = [...records.filter((r) => r.id !== newRow.id), newRow].sort((a, b) =>
-        a.date.localeCompare(b.date)
-      );
-      saveRecords(next);
-      setRestoreNotice({
-        kind: 'success',
-        text: `Generated live ${SYMBOL_CATALOG[activeSymbol].shortName} record for ${dateLabel(targetDate)} from ${dateLabel(latestDate)} market data (FF ${whole(fundFlow)}, CE ${cePrice} / PE ${pePrice}).`,
-      });
-    } catch (err) {
-      setRestoreNotice({
-        kind: 'error',
-        text: err instanceof Error ? err.message : 'Could not generate live SNIPPER record.',
-      });
-    } finally {
-      setGeneratingLive(false);
-    }
-  };
-
   const activeRecords = useMemo(
     () =>
       records
@@ -390,50 +359,102 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
 
   const latest = activeRecords[0];
   const latestLevels = latest ? deriveSnipperRecord(latest, SNIPPER_FACTOR, formula) : null;
+  const nextSessionDate = snipperForecastTargetDate(new Date());
+  const nextSessionRecord = activeRecords.find((record) => record.date === nextSessionDate);
   const upstoxState: UpstoxVerifyState = verify?.state ?? 'loading';
+
+  if (COMMODITIES.includes(activeSymbol as CommoditySymbolId)) {
+    return (
+      <main className="flex w-full flex-1 flex-col gap-5 px-4 py-5 sm:px-6 lg:px-6 nd-reveal">
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-[#1E2233]">SNIPPER & Pivot Levels</h1>
+            <p className="mt-1 text-sm text-[#7C7E8C]">Backtest-led index levels and daily commodity pivots from available market history.</p>
+          </div>
+          <SnipperInstrumentSelector activeSymbol={activeSymbol} onSelect={setActiveSymbol} />
+        </header>
+        <CommodityPivotView symbol={activeSymbol as CommoditySymbolId} />
+      </main>
+    );
+  }
 
   return (
     <main className="flex w-full flex-1 flex-col gap-5 px-4 py-5 sm:px-6 lg:px-6 nd-reveal">
-      {/* 1. Simple Header */}
+      {/* Header */}
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[#1E2233]">
-            SNIPPER Algo Watch
+            SNIPPER Levels
           </h1>
           <p className="mt-1 text-sm text-[#7C7E8C]">
-            Use round-100 strikes for NIFTY (e.g. 25400 CE / 25200 PE). Levels sync directly to the Terminal chart.
+            Prior-session inputs, next-session levels, and the 15-minute setup watch.
           </p>
         </div>
 
-        {/* Clean Index Segmented Control */}
-        <div
-          className="inline-flex items-center gap-1 rounded-lg border border-[#ECEDF0] bg-white p-1"
-          role="tablist"
-          aria-label="Select index"
-        >
-          {INDEXES.map((symbol) => {
-            const selected = symbol === activeSymbol;
-            return (
-              <button
-                key={symbol}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setActiveSymbol(symbol)}
-                className={`rounded-md px-4 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                  selected
-                    ? 'bg-[#1E2233] text-white'
-                    : 'text-[#667085] hover:text-[#1E2233]'
-                }`}
-              >
-                {SYMBOL_CATALOG[symbol].shortName}
-              </button>
-            );
-          })}
-        </div>
+        <SnipperInstrumentSelector activeSymbol={activeSymbol} onSelect={setActiveSymbol} />
       </header>
 
-      {/* 2. Single Clean Upstox Connection Card */}
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#DDE4E8] bg-[#F5F8F8] px-4 py-3.5 sm:px-5">
+        <div className="flex items-start gap-3">
+          <div className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg ${nextSessionRecord ? 'bg-[#DFF5EC] text-[#008B68]' : 'bg-[#FFF0D5] text-[#9A6500]'}`}>
+            {nextSessionRecord ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-[#1E2233]">
+              {nextSessionRecord ? 'Next session levels ready' : 'Next session record missing'}
+            </div>
+            <div className="mt-0.5 text-xs text-[#667085]">
+              {nextSessionRecord
+                ? `Inputs from ${nextSessionRecord.inputDate ? dateLabel(nextSessionRecord.inputDate) : 'the saved session'} · ${dateLabel(nextSessionRecord.date)}`
+                : `No saved verified inputs for ${dateLabel(nextSessionDate)}. Showing the latest saved session below.`}
+            </div>
+          </div>
+        </div>
+        {latest && (
+          <div className="text-left sm:text-right">
+            <div className="text-[10px] font-medium text-[#7C7E8C]">Latest saved</div>
+            <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#1E2233]">
+              {dateLabel(latest.date)} · FF {whole(latest.fundFlow)}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-[#DDE4E8] bg-white px-4 py-3.5 sm:px-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#1E2233]">
+              <RefreshCw className={`h-3.5 w-3.5 ${automation?.running ? 'animate-spin text-[#5367F5]' : 'text-[#667085]'}`} />
+              Automatic record generation
+              <span className={`rounded-full px-2 py-0.5 text-[10px] ${automation?.enabled ? 'bg-[#DFF5EC] text-[#008B68]' : 'bg-[#FFF0D5] text-[#9A6500]'}`}>
+                {automation?.enabled ? 'Local scheduler enabled' : 'Hosted scheduler unavailable'}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-[#667085]">
+              {automation?.schedule ?? 'Checking scheduler status…'}
+            </p>
+            <p className="mt-1 text-[11px] text-[#667085]">
+              Forecast status: <b>{automation?.lastStatus ?? 'waiting for 20:05 IST job'}</b>{automation?.targetDate ? ` · target ${dateLabel(automation.targetDate)}` : ''} · Telegram {automation?.telegramConfigured ? 'configured' : 'not configured'}
+            </p>
+            <p className="mt-1 text-[11px] text-[#7C7E8C]">
+              Fundflow = nearest 100 to prior close · CE +100 · PE −100 · SNIPER = average of verified CE/PE closing premiums.
+            </p>
+          </div>
+          <div className="max-w-xl text-right text-[11px] text-[#667085]">
+            {automation?.lastError ? (
+              <span className="text-[#B45309]">Waiting for valid source data: {automation.lastError}</span>
+            ) : automation?.lastGenerated.length ? (
+              <span className="text-[#008B68]">Generated {automation.lastGenerated.join(', ')}</span>
+            ) : automation?.lastCompletedAt ? (
+              <span>Checked {new Date(automation.lastCompletedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · no missing records</span>
+            ) : automation && !automation.tokenConfigured ? (
+              <span className="text-[#B45309]">Connect Upstox locally to read verified option closing premiums.</span>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      {/* Upstox connection */}
       <section className="rounded-xl border border-[#ECEDF0] bg-white px-5 py-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-start gap-3 min-w-0">
           {upstoxState === 'connected' ? (
@@ -525,7 +546,7 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
         </div>
       </section>
 
-      {/* 3. Compact Next-Session Algo Levels Strip */}
+      {/* Selected-session levels */}
       {latest && latestLevels && (
         <section className="grid grid-cols-2 md:grid-cols-6 gap-px overflow-hidden rounded-xl border border-[#ECEDF0] bg-[#ECEDF0]">
           <div className="bg-white px-4 py-3.5">
@@ -560,21 +581,21 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
 
           <div className="bg-white px-4 py-3.5">
             <div className="text-[11px] text-[#7C7E8C]">Upside Levels</div>
-            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[#008B68]">
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[#D97706]">
               {fmt(latestLevels.high2)}
             </div>
-            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#7C7E8C]">
-              Outer H1 {fmt(latestLevels.high1)}
+            <div className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#0F766E]">
+              H1 {fmt(latestLevels.high1)}
             </div>
           </div>
 
           <div className="bg-white px-4 py-3.5">
             <div className="text-[11px] text-[#7C7E8C]">Downside Levels</div>
-            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[#C94126]">
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[#D97706]">
               {fmt(latestLevels.low2)}
             </div>
-            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#7C7E8C]">
-              Outer L1 {fmt(latestLevels.low1)}
+            <div className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#0F766E]">
+              L1 {fmt(latestLevels.low1)}
             </div>
           </div>
 
@@ -598,7 +619,7 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
         </section>
       )}
 
-      {/* 4. Focused View Toggle */}
+      {/* View navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEDF0]">
         <div className="flex items-center gap-6 overflow-x-auto no-scrollbar">
           <button
@@ -649,14 +670,6 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
             >
               <RotateCcw className={`w-3.5 h-3.5 ${restoring ? 'animate-spin' : ''}`} />
               {restoring ? 'Restoring…' : 'Restore All'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setFormOpen((o) => !o)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#00B386] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#009E76] transition-colors cursor-pointer shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {formOpen ? 'Close' : 'Add Day'}
             </button>
           </div>
         )}
@@ -715,64 +728,6 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
       {/* Secondary View: Clean 6-Column Saved Levels Table */}
       {section === 'levels' && (
         <div className="space-y-4">
-          {formOpen && (
-            <form
-              onSubmit={addRecord}
-              className="rounded-xl border border-[#BFECE0] bg-white p-5 space-y-4"
-            >
-              <div className="text-sm font-semibold text-[#1E2233]">Add Daily Levels</div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3">
-                <label className="text-[11px] font-medium text-[#667085]">
-                  Index
-                  <select
-                    name="symbol"
-                    defaultValue={activeSymbol}
-                    className="mt-1 block w-full rounded-lg border border-[#DDE0E6] bg-[#F8F9FB] px-2.5 py-2 text-xs text-[#1E2233]"
-                  >
-                    {INDEXES.map((s) => (
-                      <option key={s} value={s}>
-                        {SYMBOL_CATALOG[s].shortName}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {(
-                  [
-                    ['date', 'Target Date', 'date', snipperForecastDate(todayIst())],
-                    ['inputDate', 'Input Date', 'date', ''],
-                    ['high', 'Prior High', 'number', ''],
-                    ['low', 'Prior Low', 'number', ''],
-                    ['close', 'Prior Close', 'number', ''],
-                    ['fundFlow', 'Fundflow', 'number', ''],
-                    ['ceStrike', 'CE Strike', 'number', ''],
-                    ['peStrike', 'PE Strike', 'number', ''],
-                    ['ce', 'CE Close', 'number', ''],
-                    ['pe', 'PE Close', 'number', ''],
-                  ] as const
-                ).map(([name, label, type, value]) => (
-                  <label key={name} className="text-[11px] font-medium text-[#667085]">
-                    {label}
-                    <input
-                      required={name !== 'inputDate'}
-                      name={name}
-                      type={type}
-                      defaultValue={value}
-                      min={type === 'number' ? '0' : undefined}
-                      step={type === 'number' ? 'any' : undefined}
-                      className="mt-1 block w-full rounded-lg border border-[#DDE0E6] bg-[#F8F9FB] px-2.5 py-2 text-xs font-mono text-[#1E2233]"
-                    />
-                  </label>
-                ))}
-              </div>
-              <button
-                type="submit"
-                className="rounded-lg bg-[#1E2233] px-4 py-2 text-xs font-semibold text-white hover:bg-[#313850] cursor-pointer"
-              >
-                Save Day
-              </button>
-            </form>
-          )}
-
           {/* Redesigned Saved Levels Toolbar & Summary Strip */}
           {(() => {
             const q = levelsQuery.trim().toLowerCase();
@@ -795,7 +750,7 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
 
             return (
               <div className="space-y-3">
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="rounded-xl border border-[#ECEDF0] bg-white px-4 py-3">
                     <div className="text-[11px] text-[#7C7E8C]">Saved Sessions</div>
                     <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#1E2233]">
@@ -813,21 +768,6 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
                     <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#C94126]">
                       {l2Hits} <span className="text-xs font-normal text-[#7C7E8C]">sessions</span>
                     </div>
-                  </div>
-                  <div className="rounded-xl border border-[#ECEDF0] bg-white px-4 py-3 flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-[11px] text-[#7C7E8C]">Live Market Sync</div>
-                      <div className="mt-0.5 text-xs font-medium text-[#1E2233]">Create today’s point</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleGenerateLiveToday()}
-                      disabled={generatingLive}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E2233] px-3 py-2 text-xs font-semibold text-white hover:bg-[#313850] cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                    >
-                      <Zap className={`w-3.5 h-3.5 text-[#00D09C] ${generatingLive ? 'animate-pulse' : ''}`} />
-                      {generatingLive ? 'Generating…' : 'Generate Live'}
-                    </button>
                   </div>
                 </div>
 
@@ -923,21 +863,21 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
                               <td className="px-3 py-3 text-right font-semibold text-[#008B68]">
                                 {fmt(lv.sniper, 3)}
                               </td>
-                              <td className="px-3 py-3 text-right text-[#008B68] whitespace-nowrap">
-                                <span className={hit?.hitH2 ? 'rounded bg-[#EBFCF7] px-1 font-bold' : ''}>
+                              <td className="px-3 py-3 text-right whitespace-nowrap">
+                                <span className={`text-[#B45309] ${hit?.hitH2 ? 'rounded bg-[#FFF4DF] px-1 font-bold' : ''}`}>
                                   {fmt(lv.high2)}{hit?.hitH2 ? ' ✓' : ''}
                                 </span>
                                 <span className="mx-1 text-[#CBD0D8]">·</span>
-                                <span className={hit?.hitH1 ? 'rounded bg-[#D1FAE5] px-1 font-bold' : 'opacity-80'}>
+                                <span className={`text-[#0F766E] ${hit?.hitH1 ? 'rounded bg-[#DDF5F2] px-1 font-bold' : 'opacity-80'}`}>
                                   {fmt(lv.high1)}{hit?.hitH1 ? ' ✓' : ''}
                                 </span>
                               </td>
-                              <td className="px-3 py-3 text-right text-[#C94126] whitespace-nowrap">
-                                <span className={hit?.hitL2 ? 'rounded bg-[#FEF2F0] px-1 font-bold' : ''}>
+                              <td className="px-3 py-3 text-right whitespace-nowrap">
+                                <span className={`text-[#B45309] ${hit?.hitL2 ? 'rounded bg-[#FFF4DF] px-1 font-bold' : ''}`}>
                                   {fmt(lv.low2)}{hit?.hitL2 ? ' ✓' : ''}
                                 </span>
                                 <span className="mx-1 text-[#CBD0D8]">·</span>
-                                <span className={hit?.hitL1 ? 'rounded bg-[#FEE2E2] px-1 font-bold' : 'opacity-80'}>
+                                <span className={`text-[#0F766E] ${hit?.hitL1 ? 'rounded bg-[#DDF5F2] px-1 font-bold' : 'opacity-80'}`}>
                                   {fmt(lv.low1)}{hit?.hitL1 ? ' ✓' : ''}
                                 </span>
                               </td>

@@ -15,12 +15,12 @@ For a put setup the call must cross from at or above its line to below it. In th
 3. The server reserves the index for the session before its single submission attempt. It sends one intraday [Upstox multi-leg GTT](https://upstox.com/developer/api-documentation/place-gtt-order/) with an immediate limit buy at the ask, a stop trigger one tick below the bought leg's signal candle low and a target twice the limit-to-stop distance above the limit. It sends no separate unprotected buy if this fails. A pending entry can remain open for the day. A trigger can fail to fill, and the entire premium can be lost.
 4. **Stop new entries** disarms future submissions. Manage existing orders and positions directly in Upstox. The server disarms at submission, by 15:00 IST, or on restart. Verify order status after an interruption. The [GTT status API](https://upstox.com/developer/api-documentation/get-gtt-order-details/) can omit completed orders. Live acceptance and fills have not been exercised.
 
-The previous month replay panel was removed. Saved daily records and the manual 15-minute workflow are in collapsible sections below the chart.
+The previous month replay panel was removed. Saved daily records are read-only in the SNIPPER page; the 15-minute setup watch remains available in its own section.
 
 
 ## What is implemented
 
-- The **SNIPPER Value** page keeps a daily record for NIFTY, SENSEX, and BANKNIFTY. The server persists records in `data/snipper-records.json`; browser storage is a cache and is migrated once when the database loads.
+- The **SNIPPER Value** page shows saved daily records for NIFTY, SENSEX, and BANKNIFTY. The server persists records in `data/snipper-records.json`; browser storage is a cache and is migrated once when the database loads. The page no longer exposes manual row creation.
 - The server database contains **57 saved rows**: 19 rows for each of NIFTY, BANKNIFTY, and SENSEX. Each has 18 actual December sessions from Dec 1–24 and one next-session forecast dated Dec 28. The Dec 28 forecast uses Dec 24 inputs; holidays and weekends are not displayed as records. The date selector skips weekend dates and the exchange's published 2026–27 holidays ([2026 calendar](https://nsearchives.nseindia.com/content/circulars/CMTR71775.pdf), [2027 calendar](https://nsearchives.nseindia.in/content/circulars/CMTR78111.pdf)).
 - NIFTY and BANKNIFTY OHLC and option closes came from NSE Indices daily snapshots and NSE F&O UDiFF bhavcopies. SENSEX option closes came from BSE F&O bhavcopies; SENSEX OHLC came from public historical index tables. Each record uses the previous session's OHLC and nearest eligible expiry option closes. Fundflow is the previous close rounded to the nearest 50 for NIFTY and 100 for BANKNIFTY/SENSEX; CE and PE use the adjacent strikes one step above and below.
 - **Load saved Dec 1–25** reads the preloaded database and does not call Upstox or fetch market data. Browser storage remains a cache of the server database.
@@ -29,30 +29,30 @@ The previous month replay panel was removed. Saved daily records and the manual 
 - Square levels use the next two perfect squares above the candidate premium for targets and the two prior squares below it for stops. For example, entry 100 gives targets 121 and 144, with stops 81 and 64.
 - The trail preview starts at stop 1. After target 1 is reached, it moves the stop to entry; target 2 closes the position. The tracker lets you enter a current price and peak to preview the state.
 
-## Sheet calculations
+## SNIPPER level calculations
 
-Let `F` be the fund-flow reference, `D = prior high − prior low`, `S = (CE premium + PE premium) / 2`, `A = D × 26.11 / 100`, and `B = S × 26.11 / 100`.
+Let `F` be fundflow, `S = (CE premium + PE premium) / 2`, and `B = S × 26.11 / 100`.
 
 | Level | Formula |
 | --- | --- |
-| H1 | `F + S + A / 2` |
-| L1 | `F − S − A / 2` |
+| H1 | `F + S` |
+| L1 | `F − S` |
 | H2 | `F + B` |
 | L2 | `F − B` |
 
-H1/L1 are the symmetric outer levels; H2/L2 are the symmetric near levels. I corrected the prior formula's one-sided range adjustment on L1 by applying half the range adjustment to both outer levels. This preserves the SNIPPER and 26.11% scale while keeping the bands centered on fundflow.
+H1/L1 are the outer targets; H2/L2 are the inner breakout and breakdown triggers. The terminal colors H1/L1 together and H2/L2 together.
 
 ## Next-session forecast inputs
 
 The Dec 28 SENSEX forecast retains the user's exact inputs from Dec 24: high 82,998.66, low 82,102.55, close 82,179.20, fundflow 82,200, CE 82,300 at 465, and PE 82,100 at 483.05. The Dec 28 NIFTY and BANKNIFTY forecasts use Dec 24 exchange history.
 
-For the supplied SENSEX forecast, `SNIPPER = 474.025`, `A = 233.974321`, `H1 = 82,791.0121605`, `H2 = 82,323.7679275`, `L1 = 81,608.9878395`, and `L2 = 82,076.2320725` under the symmetric outer-band rule. The forecast is dated Dec 28, the next exchange session after the Christmas holiday and weekend.
+The SNIPPER page compares the selected formula with classic pivots and the other saved formula variants. It ranks formulas using chronological holdout R after estimated slippage only when the holdout has at least three trades. The small December sample is descriptive and does not establish future performance.
 
 The sourced exchange files are retained as records rather than downloaded again each page load. NSE source examples: [Dec 24 NIFTY Indices snapshot](https://niftyindices.com/Daily_Snapshot/ind_close_all_24122026.csv) and [Dec 24 NSE F&O bhavcopy](https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20261224_F_0000.csv.zip). BSE source example: [Dec 24 BSE F&O bhavcopy](https://www.bseindia.com/download/Bhavcopy/Derivative/BhavCopy_BSE_FO_0_0_0_20261224_F_0000.CSV). SENSEX OHLC history is cross-checked against [Anand Rathi's daily SENSEX history](https://anandrathi.com/indices/bse-sensex) and [PaisaAlgo's daily table](https://paisaalgo.com/sensex/?interval=daily&page=2). The user-provided SENSEX option premiums are preserved in the Dec 28 forecast.
 
 Each row now stores `inputDate`, the session its prior OHLC represents. The backtest matches the forecast date to that exact input session, enters only if price crosses fundflow in the premium-tilt direction, sets T1 at the near band, T2 at the outer band, and the stop at the opposite near band. If a daily candle touches both stop and target, it is marked ambiguous because daily OHLC cannot show which came first.
 
-The SNIPPER backtest now lists each triggered session's bias, trigger/assumed entry, targets, stop, outcome, and underlying index points. Confirmed target/stop points are separated from open mark-to-close points. A 20-case comparison varies the band factor (20%–32%) and minimum premium imbalance (0%–30%), ranks configurations on the first two-thirds of matched sessions, and displays the last third as a chronological holdout. It does not change live bias or saved records. Daily OHLC still cannot verify the within-session sequence or exact fill, so the point figures are theoretical underlying movement before costs, not options returns.
+The index pivot option uses classic `P = (H+L+C)/3`, `R1 = 2P−L`, `R2 = P+(H−L)`, `S1 = 2P−H`, and `S2 = P−(H−L)`. Commodity panels use the same classic pivot calculation from actual daily candles and show last-20-session range-touch counts. Generated archive candles are excluded. Daily OHLC cannot verify which level traded first or an exact fill, so commodity touch counts are descriptive rather than a trade win rate.
 
 The archived 30-day HLC replay calculation uses real 15-minute index candles from the existing history endpoint and skips generated archive candles. It compares (1) premium-tilt fundflow breaks confirmed by a 15-minute close and (2) prior-day high/low sweeps reclaimed inside the level, followed by a close through the rejection candle's opposite edge. The replay scales out half at T1, moves the remaining stop to entry, and targets T2. Same-bar stop/target touches are ambiguous. The original rows use adjacent strikes. The new Upstox watch derives premiums from the previous session at a single strike. The original sample cannot establish how those new signals would perform. Replay coverage is limited to dates with both saved SNIPPER inputs and real intraday candles; current saved inputs cover only 18 December sessions per index.
 
@@ -80,3 +80,16 @@ Both setups use the shared 15-minute detector. The watch needs consecutive bars 
 4. The server reserves one submission per index and session in `data/.hlc-orders/` before contacting Upstox. This reservation persists across restarts, including rejected, cancelled and uncertain submissions. Check the broker order book if status is unclear. The separate manual terminal ticket operates independently.
 
 No order was sent while implementing this workflow. Live order acceptance and fills remain unverified.
+
+## Automatic SNIPPER record generation
+
+The local worker prepares the next-session record after 20:05 IST. Before 15:50 IST, a manual forecast refresh can repair the current session's record from the prior completed session. It requires a complete Upstox cash session, the final daily index close after CAS, and completed option candles from that same input date. The option chain's `close_price` is a previous-session reference and is not used as the forecast premium.
+
+- Fundflow is the prior cash close rounded to the nearest 100.
+- CE strike is Fundflow + 100; PE strike is Fundflow − 100.
+- SNIPPER value is (selected CE close premium + selected PE close premium) ÷ 2.
+- Rows are keyed by index and forecast date. If verified broker inputs differ, the existing row is revised and the prior version is saved in `data/audit/snipper-forecast-revisions/`.
+
+This scheduler writes to the local JSON record file. Vercel-hosted scheduled generation remains disabled because hosted durable storage was not selected.
+
+The Dec 29, 2026 rows were recovered from Dec 28 closing data after the local process had missed its scheduled run. Index OHLC and option settle values are from the published end-of-day exchange data: [NIFTY](https://tbtflow.com/options/nifty), [BANKNIFTY](https://tbtflow.com/options/banknifty), [SENSEX](https://tbtflow.com/options/sensex), with index OHLC cross-checks from [NIFTY history](https://www.5paisa.com/nifty-historical-data), [BANKNIFTY spot history](https://www.mysar-academy.com/spot-indices), and [SENSEX history](https://www.5paisa.com/sensex-historical-data).
