@@ -1,0 +1,47 @@
+name: Generate SNIPPER forecast
+
+on:
+  schedule:
+    # 20:10 IST = 14:40 UTC, Mon-Fri (covers normal NSE weekdays; holiday-safe because generator validates session)
+    - cron: '40 14 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: snipper-forecast
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Generate next-session SNIPPER record
+        env:
+          UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
+        run: npx tsx scripts/generate-snipper-forecast.ts
+
+      - name: Commit and push if changed
+        run: |
+          if git diff --quiet -- data/snipper-records.json; then
+            echo "No SNIPPER record changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/snipper-records.json
+          git commit -m "chore(snipper): update forecast records [skip ci]"
+          git push

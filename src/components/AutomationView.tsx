@@ -64,13 +64,44 @@ export function AutomationView() {
     try {
       const next = await requestJson('/api/automation/status') as AutomationStatus;
       setStatus(next); setScheduleDraft(next.schedule ?? {});
-      const [connection, verification] = await Promise.all([
-        requestJson('/api/upstox/status'),
-        requestJson('/api/upstox/verify?force=1'),
-      ]);
-      setUpstox({ ...connection, ...verification } as UpstoxConnection);
+      try {
+        const [connection, verification] = await Promise.all([
+          requestJson('/api/upstox/status'),
+          requestJson('/api/upstox/verify?force=1'),
+        ]);
+        setUpstox({ ...connection, ...verification } as UpstoxConnection);
+      } catch { /* Upstox status may require login on hosted deployments. */ }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Automation status request failed.');
+      const message = reason instanceof Error ? reason.message : 'Automation status request failed.';
+      if (message.includes('authenticated local worker')) {
+        const [upx, snip] = await Promise.all([
+          requestJson('/api/upstox/status').catch(() => null),
+          requestJson('/api/snipper/automation').catch(() => null),
+        ]);
+        const telegramConfigured = snip?.telegramConfigured === true;
+        const brokerConfigured = upx?.hasApiKey === true && upx?.hasAccessToken === true;
+        setStatus({
+          vercelUnavailable: true, enabled: false, scheduler: 'unavailable', storage: 'unavailable',
+          brokerConfigured,
+          brokerStatus: brokerConfigured ? 'configured on Vercel (token set)' : 'not configured',
+          telegramConfigured,
+          telegramCredentialsConfigured: telegramConfigured,
+          telegramTransportEnabled: telegramConfigured,
+          telegramEnabled: telegramConfigured,
+          telegramConnectionStatus: telegramConfigured ? 'CONFIGURED_NOT_VERIFIED' : 'NOT_CONFIGURED_OR_DISABLED',
+        } as AutomationStatus);
+        if (upx) setUpstox({
+          ...(upx as UpstoxConnection),
+          state: brokerConfigured ? 'disconnected' : 'error',
+          connected: false,
+          canConnect: false,
+          message: brokerConfigured
+            ? 'Upstox credentials and access token are configured on Vercel. Live session verification/refresh runs on the authenticated local worker.'
+            : 'Upstox is not fully configured on this deployment.',
+        } as UpstoxConnection);
+      } else {
+        setError(message);
+      }
     } finally { setLoading(false); setBusy(''); }
   }, []);
 
@@ -179,7 +210,8 @@ export function AutomationView() {
           <ConnectionRequirement label="Redirect URI override" ready={upstox?.hasRedirectUri === true} fallback={!upstox?.hasRedirectUri && Boolean(upstox?.redirectUriHint)}/>
           <ConnectionRequirement label="Access token" ready={upstox?.hasAccessToken === true}/>
         </div>
-        {!upstox?.canConnect && <p className="mt-3 rounded-lg border border-[#F6D98A] bg-[#FFF8E8] p-3 text-xs leading-relaxed text-[#785900]">To connect, add <code>UPSTOX_API_KEY</code> and <code>UPSTOX_API_SECRET</code> to the local server’s <code>.env</code>, then restart NiftyDesk. Never paste either value here or into the browser. Upstox creates the access token after authorization.</p>}
+        {!upstox?.canConnect && !(upstox?.hasApiKey && upstox?.hasApiSecret) && <p className="mt-3 rounded-lg border border-[#F6D98A] bg-[#FFF8E8] p-3 text-xs leading-relaxed text-[#785900]">To connect, add <code>UPSTOX_API_KEY</code> and <code>UPSTOX_API_SECRET</code> to the local server’s <code>.env</code>, then restart NiftyDesk. Never paste either value here or into the browser. Upstox creates the access token after authorization.</p>}
+        {isVercelUnavailable && upstox?.hasApiKey && upstox?.hasApiSecret && <p className="mt-3 rounded-lg border border-[#D8EAE5] bg-[#F7FCFA] p-3 text-xs leading-relaxed text-[#344054]">Upstox credentials/token are configured on Vercel. Live session verification, refresh, and continuous monitoring require the authenticated local Node worker.</p>}
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-[#EAECF0] bg-[#F8F9FB] p-3">
           <div className="min-w-0 flex-1"><p className="text-[10px] font-semibold uppercase tracking-wide text-[#667085]">Register this exact redirect URI in the Upstox Developer Portal</p><p className="mt-1 break-all font-mono text-xs text-[#344054]">{upstoxRedirect}</p></div>
           <button type="button" onClick={() => void copyUpstoxRedirect()} className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#D0D5DD] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#344054]"><Copy size={12}/>{redirectCopied ? 'Copied' : 'Copy URI'}</button>
