@@ -3525,7 +3525,7 @@ export function GrowwTerminal({
       className={
         fullscreen
           ? 'fixed inset-0 z-50 flex flex-col h-screen w-screen bg-white overflow-hidden'
-          : 'flex flex-col h-[calc(100vh-60px)] min-h-[580px] bg-white overflow-hidden relative'
+          : 'flex flex-col h-[calc(100vh-60px)] min-h-[420px] sm:min-h-[580px] bg-white overflow-hidden relative'
       }
     >
       {/* Groww Top Live Market Ticker Strip — hidden in Fullscreen Hide-All mode */}
@@ -3575,7 +3575,7 @@ export function GrowwTerminal({
       {/* Main Groww Split Terminal Body */}
       <div className="flex-1 flex min-h-0 overflow-hidden max-md:flex-col">
         {/* LEFT: Primary White TradingView Chart + Vertical Drawing Toolbar */}
-        <div className="flex-1 min-w-0 flex flex-col border-r border-[#ECEDF0]">
+        <div className="flex-1 min-w-0 flex flex-col border-r border-[#ECEDF0] max-md:border-r-0">
           {/* Chart Toolbar */}
           <div className="min-h-11 h-auto px-3 py-1 border-b border-[#ECEDF0] bg-white flex flex-wrap items-center justify-between gap-x-2 gap-y-1 relative z-30">
             <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">

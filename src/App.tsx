@@ -596,18 +596,20 @@ export default function App() {
               type="button"
               onClick={() => upstoxStatus?.hasApiKey && upstoxStatus.hasApiSecret ? void handleConnectUpstox() : navigateToTab('automation')}
               disabled={upstoxConnecting}
-              className="hidden sm:flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#5367F5] bg-[#F3F5FF] border border-[#DCE2FF] hover:bg-[#EAEFFF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold text-[#5367F5] bg-[#F3F5FF] border border-[#DCE2FF] hover:bg-[#EAEFFF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
             >
               <Link2 className="w-3.5 h-3.5" />
-              {upstoxConnecting ? 'Connecting…' : upstoxStatus?.hasApiKey && upstoxStatus.hasApiSecret ? upstoxVerified === 'expired' ? 'Reconnect' : 'Connect Upstox' : 'Configure Upstox'}
+              <span className="hidden sm:inline">{upstoxConnecting ? 'Connecting…' : upstoxStatus?.hasApiKey && upstoxStatus.hasApiSecret ? upstoxVerified === 'expired' ? 'Reconnect' : 'Connect Upstox' : 'Configure Upstox'}</span>
+              <span className="sm:hidden">{upstoxVerified === 'expired' ? 'Reconnect' : 'Upstox'}</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => navigateToTab(activeTab === 'landing' ? 'terminal' : 'backtest')}
-            className="hidden sm:inline-flex px-4 py-2 text-xs font-semibold text-white bg-[#00B386] hover:bg-[#009E76] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex px-3 sm:px-4 py-2 text-[11px] sm:text-xs font-semibold text-white bg-[#00B386] hover:bg-[#009E76] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {activeTab === 'landing' ? 'Open Terminal' : 'View Backtest'}
+            <span className="hidden sm:inline">{activeTab === 'landing' ? 'Open Terminal' : 'View Backtest'}</span>
+            <span className="sm:hidden">{activeTab === 'landing' ? 'Terminal' : 'Backtest'}</span>
           </button>
         </div>
       </header>

@@ -471,7 +471,13 @@ export function buildActionableOptionSignals(
   selectedStrike?: number
 ): ActionableOptionSignal[] {
   if (spotCandles.length < 5 || chain.rows.length === 0) return [];
-  const patterns = detectCandlePatterns(spotCandles).filter((p) => p.bias !== 'neutral');
+  const lastTime = spotCandles[spotCandles.length - 1]?.time ?? 0;
+  const lastIstDate = new Date((lastTime + 5.5 * 3600) * 1000).toISOString().slice(0, 10);
+  const patterns = detectCandlePatterns(spotCandles).filter((p) => {
+    if (p.bias === 'neutral') return false;
+    const d = new Date((p.time + 5.5 * 3600) * 1000).toISOString().slice(0, 10);
+    return d === lastIstDate;
+  });
   if (patterns.length === 0) return [];
 
   const atmRow = (selectedStrike === undefined ? undefined : chain.rows.find((r) => r.strike === selectedStrike))

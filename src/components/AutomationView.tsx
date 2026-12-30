@@ -166,8 +166,10 @@ export function AutomationView() {
     catch { setError('Clipboard access was blocked. Copy the displayed redirect URI manually.'); }
   };
 
+  const upstoxConfigured = upstox?.hasApiKey === true && (upstox?.hasAccessToken === true || upstoxConnected);
+  const upstoxLabel = upstoxConnected ? 'CONNECTED (verified)' : upstoxConfigured ? String(status?.brokerStatus ?? 'configured; not verified') : String(status?.brokerStatus ?? 'not configured');
   const connectionCards = [
-    { label: 'Upstox', value: String(status?.brokerStatus ?? (status?.brokerConfigured ? 'configured; not verified' : 'not configured')), ok: status?.brokerStatus === 'AUTHENTICATED', hint: 'Read-only authentication for broker market observations' },
+    { label: 'Upstox', value: upstoxLabel, ok: upstoxConnected || status?.brokerStatus === 'AUTHENTICATED', hint: upstoxConnected ? `Read-only session verified${upstox?.accountMask ? ` · ${upstox.accountMask}` : ''}` : 'Read-only authentication for broker market observations' },
     { label: 'Telegram', value: telegramConfigured ? String(status?.telegramConnectionStatus ?? 'configured; not verified') : status?.telegramCredentialsConfigured ? 'Credentials set; transport disabled' : 'Not configured', ok: status?.telegramConnectionStatus === 'VERIFIED_BY_DELIVERY', hint: `Alerts ${status?.telegramEnabled ? 'enabled' : 'disabled'} · last ${String((status?.lastTelegramDelivery as Record<string, unknown> | null)?.status ?? 'no delivery')}` },
     { label: 'Local worker', value: String(status?.scheduler ?? 'unavailable'), ok: status?.schedulerRunning === true, hint: `Heartbeat ${String(status?.workerHeartbeatAt ?? 'not available')}` },
     { label: 'SQLite', value: String(status?.storage ?? 'unavailable'), ok: status?.storage === 'sqlite', hint: 'Local persistent automation state' },
