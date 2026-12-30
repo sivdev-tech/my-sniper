@@ -110,16 +110,32 @@ function latestCompleteSession(candles: Candle[]) {
 }
 
 async function getFinalIndexOhlc(instrumentKey: string, token: string, inputDate: string) {
-  const json = await upstoxJson(`https://api.upstox.com/v3/market-quote/ohlc?instrument_key=${encodeURIComponent(instrumentKey)}&interval=1d`, token);
-  const quote = Object.values((json?.data ?? {}) as Record<string, any>).find((row: any) => row.instrument_token === instrumentKey);
-  const ohlc = quote?.live_ohlc;
-  const ts = Number(ohlc?.ts);
-  if (json?.status !== 'success' || !ohlc || !Number.isFinite(ts) || getIstDateKey(Math.floor(ts/1000)) !== inputDate) {
+  // Prefer live daily OHLC when it matches the input session (same-day post-close run).
+  try {
+    const json = await upstoxJson(`https://api.upstox.com/v3/market-quote/ohlc?instrument_key=${encodeURIComponent(instrumentKey)}&interval=1d`, token);
+    const quote = Object.values((json?.data ?? {}) as Record<string, any>).find((row: any) => row.instrument_token === instrumentKey);
+    const ohlc = quote?.live_ohlc;
+    const ts = Number(ohlc?.ts);
+    if (json?.status === 'success' && ohlc && Number.isFinite(ts) && getIstDateKey(Math.floor(ts/1000)) === inputDate) {
+      const { open, high, low, close } = ohlc;
+      if ([open,high,low,close].every((v: any)=>typeof v==='number' && v>0) && high >= Math.max(open,close) && low <= Math.min(open,close)) {
+        return { high: +high, low: +low, close: +close };
+      }
+    }
+  } catch { /* fall back to historical daily candle */ }
+
+  // Fallback: historical daily candle for the exact input date (next-day/manual rerun).
+  const from = inputDate;
+  const to = new Date(new Date(`${inputDate}T00:00:00+05:30`).getTime() + 3*86400000).toISOString().slice(0,10);
+  const url = `https://api.upstox.com/v2/historical-candle/${encodeURIComponent(instrumentKey)}/day/${to}/${from}`;
+  const json = await upstoxJson(url, token);
+  const rows = (json?.data?.candles ?? []) as any[];
+  const match = rows.map((r: any) => ({ ts: r[0], open:+r[1], high:+r[2], low:+r[3], close:+r[4] }))
+    .find((r: any) => typeof r.ts === 'string' && r.ts.slice(0,10) === inputDate);
+  if (!match || ![match.open,match.high,match.low,match.close].every((v: number)=>Number.isFinite(v) && v>0) || match.high < Math.max(match.open,match.close) || match.low > Math.min(match.open,match.close)) {
     throw new Error(`Final daily OHLC unavailable for ${inputDate}`);
   }
-  const { open, high, low, close } = ohlc;
-  if (![open,high,low,close].every((v: any)=>typeof v==='number' && v>0) || high < Math.max(open,close) || low > Math.min(open,close)) throw new Error('Invalid daily OHLC');
-  return { high: +high, low: +low, close: +close };
+  return { high: match.high, low: match.low, close: match.close };
 }
 
 async function getOptionCloses(cfg: typeof SYMBOLS[SymbolId], token: string, expiry: string, ceStrike: number, peStrike: number, inputDate: string) {
