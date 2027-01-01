@@ -1,0 +1,222 @@
+{
+  "active_db_path": "data/niftydesk.sqlite",
+  "active_db_sessions": [
+    "2026-12-24",
+    "2026-12-28",
+    "2026-12-29"
+  ],
+  "active_db_table_counts": {
+    "app_state": 2,
+    "automation_job_runs": 0,
+    "automation_jobs": 0,
+    "candles": 617,
+    "daily_monitoring_reports": 0,
+    "daily_performance": 1,
+    "execution_intents": 0,
+    "fills": 4,
+    "instruments": 3,
+    "market_event_checkpoints": 0,
+    "monitored_contract_pairs": 0,
+    "monitoring_candles": 0,
+    "monitoring_events": 0,
+    "monitoring_outcomes": 0,
+    "monitoring_sessions": 0,
+    "monitoring_settings": 0,
+    "notification_delivery_attempts": 0,
+    "notification_outbox": 0,
+    "paper_orders": 4,
+    "positions": 2,
+    "risk_state": 1,
+    "schema_migrations": 7,
+    "signal_revisions": 0,
+    "signals": 0,
+    "sniper_manager_state": 0,
+    "strategy_configs": 13,
+    "trade_events": 250,
+    "worker_health": 2,
+    "worker_lease_epochs": 1,
+    "worker_leases": 1
+  },
+  "backup_db_path": "data/backups/niftydesk-pre-lotsize-20270101-182835.sqlite",
+  "backup_db_sessions": [
+    "2026-12-24",
+    "2026-12-28",
+    "2026-12-29",
+    "2026-12-30",
+    "2026-12-31",
+    "2027-01-01"
+  ],
+  "backup_db_table_counts": {
+    "app_state": 12,
+    "automation_job_runs": 50,
+    "automation_jobs": 50,
+    "candles": 617,
+    "daily_monitoring_reports": 3,
+    "daily_performance": 1,
+    "execution_intents": 0,
+    "fills": 7,
+    "instruments": 3,
+    "market_event_checkpoints": 0,
+    "monitored_contract_pairs": 22,
+    "monitoring_candles": 9884,
+    "monitoring_events": 1010,
+    "monitoring_outcomes": 2,
+    "monitoring_sessions": 4,
+    "monitoring_settings": 1,
+    "notification_delivery_attempts": 503,
+    "notification_outbox": 970,
+    "paper_orders": 7,
+    "positions": 5,
+    "risk_state": 1,
+    "schema_migrations": 7,
+    "signal_revisions": 225,
+    "signals": 106,
+    "sniper_manager_state": 0,
+    "strategy_configs": 13,
+    "trade_events": 1497,
+    "worker_health": 2,
+    "worker_lease_epochs": 1,
+    "worker_leases": 1
+  },
+  "combined_unique_sessions": [
+    "2026-12-24",
+    "2026-12-28",
+    "2026-12-29",
+    "2026-12-30",
+    "2026-12-31",
+    "2027-01-01"
+  ],
+  "dataset_schema_version": "1.0.0",
+  "discrepancies": [
+    "Active DB monitoring_candles=0 vs backup_pre_lotsize monitoring_candles=9884.",
+    "Active DB positions=2 vs backup_pre_lotsize positions=5.",
+    "Active DB signals=0 vs backup_pre_lotsize signals=106.",
+    "138 option contract manifests lack canonical lot_size/lotSize metadata (no 1-unit fallback applied).",
+    "15 manifests have fewer than 75 5m bars (marked INCOMPLETE).",
+    "Index spot rows carry non-zero volume in LIVE_BROKER/imported candles; marked spot_volume_authoritative=False and excluded from ML features."
+  ],
+  "generated_at": "2027-01-01T14:05:47.123233+00:00",
+  "manifest_count": 152,
+  "manifests_sha256": "76e40dd04e6ddf3345eaf6f418b3084d3b46eaed5c7353116e9891a1d783aa0d",
+  "readiness": {
+    "blocking_reasons": [
+      "Only 6 unique IST trading dates exist across active+backup archives (['2026-12-24', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01']); minimum 20 required for prototype research.",
+      "Need 60 sessions for baseline validation.",
+      "Need 120 sessions for walk-forward validation.",
+      "Zero sessions currently carry runtime-activated VERIFIED provenance bundles (validator code exists but broker auth TOKEN_EXPIRED and restart not approved).",
+      "Core ML packages not installed in Python 3.11 environment: ['fastapi', 'lightgbm', 'numpy', 'pandas', 'pyarrow', 'pytest', 'sklearn', 'uvicorn', 'xgboost']."
+    ],
+    "checks": [
+      {
+        "actual": 6,
+        "gate_name": "min_sessions_prototype",
+        "passed": false,
+        "reason": "Only 6 unique IST trading dates exist across active+backup archives (['2026-12-24', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01']); minimum 20 required for prototype research.",
+        "required": 20,
+        "severity": "BLOCKING"
+      },
+      {
+        "actual": 6,
+        "gate_name": "min_sessions_baseline_validation",
+        "passed": false,
+        "reason": "Need 60 sessions for baseline validation.",
+        "required": 60,
+        "severity": "BLOCKING"
+      },
+      {
+        "actual": 6,
+        "gate_name": "min_sessions_walk_forward",
+        "passed": false,
+        "reason": "Need 120 sessions for walk-forward validation.",
+        "required": 120,
+        "severity": "BLOCKING"
+      },
+      {
+        "actual": 0,
+        "gate_name": "verified_forecast_provenance",
+        "passed": false,
+        "reason": "Zero sessions currently carry runtime-activated VERIFIED provenance bundles (validator code exists but broker auth TOKEN_EXPIRED and restart not approved).",
+        "required": 20,
+        "severity": "BLOCKING"
+      },
+      {
+        "actual": [],
+        "gate_name": "optional_ml_python_dependencies",
+        "passed": false,
+        "reason": "Core ML packages not installed in Python 3.11 environment: ['fastapi', 'lightgbm', 'numpy', 'pandas', 'pyarrow', 'pytest', 'sklearn', 'uvicorn', 'xgboost'].",
+        "required": [
+          "pandas",
+          "numpy",
+          "sklearn",
+          "pyarrow"
+        ],
+        "severity": "BLOCKING"
+      },
+      {
+        "actual": {
+          "active_only": [],
+          "backup_only": [
+            "2026-12-30",
+            "2026-12-31",
+            "2027-01-01"
+          ]
+        },
+        "gate_name": "active_vs_backup_ledger_consistency",
+        "passed": false,
+        "reason": "Active data/niftydesk.sqlite has 0 monitoring_candles while backup niftydesk-pre-lotsize-20270101-182835.sqlite holds 9,884 rows across ['2026-12-30', '2026-12-31', '2027-01-01'].",
+        "required": "active_db_contains_all_sessions",
+        "severity": "WARNING"
+      }
+    ],
+    "evaluated_at": "2027-01-01T14:05:47.122979+00:00",
+    "installed_optional_packages": {
+      "fastapi": false,
+      "lightgbm": false,
+      "numpy": false,
+      "pandas": false,
+      "pyarrow": false,
+      "pytest": false,
+      "sklearn": false,
+      "uvicorn": false,
+      "xgboost": false
+    },
+    "missing_optional_packages": [
+      "fastapi",
+      "lightgbm",
+      "numpy",
+      "pandas",
+      "pyarrow",
+      "pytest",
+      "sklearn",
+      "uvicorn",
+      "xgboost"
+    ],
+    "operating_mode_allowed": "RULE_ONLY",
+    "status": "MODEL_NOT_READY",
+    "unique_sessions_active_db": 3,
+    "unique_sessions_backup_db": 6,
+    "unique_sessions_combined": 6
+  },
+  "snipper_records_by_symbol": {
+    "BANKNIFTY": {
+      "count": 24,
+      "first_date": "2026-12-01",
+      "last_date": "2027-01-04",
+      "unique_target_dates": 24
+    },
+    "NIFTY50": {
+      "count": 24,
+      "first_date": "2026-12-01",
+      "last_date": "2027-01-04",
+      "unique_target_dates": 24
+    },
+    "SENSEX": {
+      "count": 24,
+      "first_date": "2026-12-01",
+      "last_date": "2027-01-04",
+      "unique_target_dates": 24
+    }
+  },
+  "strategy_id": "fundflow_opposite_premium_sniper",
+  "strategy_version": "1.0.0"
+}

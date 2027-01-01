@@ -1,0 +1,27 @@
+# Lightweight CPU-only optional dependencies for QuantAxis ML (Phases 2–5).
+# STATUS: Reviewed & approved for LOCAL installation via Codex inside an isolated virtualenv.
+# DO NOT install CUDA, PyTorch GPU builds, paid SDKs, or large foundation models.
+#
+# Suggested local install (run by Codex on local machine, NOT in cloud preview):
+#   python3 -m venv .venv-ml
+#   source .venv-ml/bin/activate
+#   pip install --upgrade pip
+#   pip install -r quantaxis_ml/requirements-optional.txt
+
+# Core CPU numerical & tabular stack (required for Phase 3/4 training)
+numpy==2.1.3
+pandas==2.2.3
+scikit-learn==1.5.2
+pyarrow==18.1.0
+
+# Lightweight CPU gradient-boosting adapters (optional, Phase 4)
+# Uses CPU histogram mode only (tree_method="hist", device="cpu").
+xgboost==2.1.3
+lightgbm==4.5.0
+
+# Local inference sidecar (optional, Phase 5)
+fastapi==0.115.6
+uvicorn==0.34.0
+
+# Testing
+pytest==8.3.4

@@ -1,0 +1,172 @@
+{
+  "active_db": {
+    "broker_session": {
+      "canonicalStatus": "TOKEN_EXPIRED",
+      "checkedAt": "2027-01-01T14:15:12.718Z",
+      "reason": "HTTP_401",
+      "status": "TOKEN_EXPIRED",
+      "verified": false
+    },
+    "integrity": "ok",
+    "migration_count": 7,
+    "path": "data/niftydesk.sqlite",
+    "total_tables": 30
+  },
+  "app_state_keys_diff": {
+    "only_in_active": [],
+    "only_in_backup": [
+      "fundflow_mapping:2026-12-30",
+      "fundflow_mapping:2026-12-31",
+      "fundflow_opposite_premium_sniper:2026-12-30",
+      "fundflow_opposite_premium_sniper:2026-12-31",
+      "fundflow_opposite_premium_sniper:2027-01-01",
+      "fundflow_opposite_premium_sniper:BANKNIFTY:2027-01-01",
+      "fundflow_opposite_premium_sniper:NIFTY50:2027-01-01",
+      "fundflow_phase3_opportunities:2027-01-01",
+      "fundflow_research_run:research-1798805545723-c2ff462b",
+      "fundflow_research_run:research-1798805572064-19bba70a"
+    ]
+  },
+  "backup_db": {
+    "broker_session": {
+      "canonicalStatus": "AUTHENTICATED",
+      "checkedAt": "2027-01-01T12:30:20.732Z",
+      "reason": null,
+      "status": "AUTHENTICATED",
+      "verified": true
+    },
+    "integrity": "ok",
+    "migration_count": 7,
+    "path": "data/backups/niftydesk-pre-lotsize-20270101-182835.sqlite",
+    "total_tables": 30
+  },
+  "generated_at": "2027-01-01T14:15:33.535511+00:00",
+  "migration_required": false,
+  "mode": "READ_ONLY_NO_OVERWRITE",
+  "operator_guidance": [
+    "NEVER overwrite data/niftydesk.sqlite with a backup snapshot automatically.",
+    "On local production host, compare live local data/niftydesk.sqlite (not cloud preview copy) before deciding whether to import read-only historical monitoring_candles.",
+    "Open MANUAL_PAPER positions in backup snapshot must be reconciled against local broker/paper ledger manually by operator.",
+    "Schema migration required for Phase 2/3 ML foundation: NONE (zero DDL changes)."
+  ],
+  "paper_orders_diff": {
+    "only_in_active": [],
+    "only_in_backup": [
+      "paper-1205e182-1842-4fe8-8533-f012fb90c47d",
+      "paper-7836c32b-f0db-46a4-b832-a74ac92919e5",
+      "paper-8345a37d-a66f-4035-8df1-5a5e0732c264"
+    ],
+    "shared_count": 4
+  },
+  "positions_diff": {
+    "only_in_active": [],
+    "only_in_backup": [
+      "paper-1205e182-1842-4fe8-8533-f012fb90c47d:position:open",
+      "paper-7836c32b-f0db-46a4-b832-a74ac92919e5:position:open",
+      "paper-8345a37d-a66f-4035-8df1-5a5e0732c264:position:open"
+    ],
+    "shared": [
+      "algo-2b6d739f:closed",
+      "algo-5732d10d:closed"
+    ]
+  },
+  "report_version": "1.0.0",
+  "row_count_diffs": {
+    "app_state": {
+      "active": 2,
+      "backup": 12,
+      "delta_backup_minus_active": 10
+    },
+    "automation_job_runs": {
+      "active": 0,
+      "backup": 50,
+      "delta_backup_minus_active": 50
+    },
+    "automation_jobs": {
+      "active": 0,
+      "backup": 50,
+      "delta_backup_minus_active": 50
+    },
+    "daily_monitoring_reports": {
+      "active": 0,
+      "backup": 3,
+      "delta_backup_minus_active": 3
+    },
+    "fills": {
+      "active": 4,
+      "backup": 7,
+      "delta_backup_minus_active": 3
+    },
+    "monitored_contract_pairs": {
+      "active": 0,
+      "backup": 22,
+      "delta_backup_minus_active": 22
+    },
+    "monitoring_candles": {
+      "active": 0,
+      "backup": 9884,
+      "delta_backup_minus_active": 9884
+    },
+    "monitoring_events": {
+      "active": 0,
+      "backup": 1010,
+      "delta_backup_minus_active": 1010
+    },
+    "monitoring_outcomes": {
+      "active": 0,
+      "backup": 2,
+      "delta_backup_minus_active": 2
+    },
+    "monitoring_sessions": {
+      "active": 0,
+      "backup": 4,
+      "delta_backup_minus_active": 4
+    },
+    "monitoring_settings": {
+      "active": 0,
+      "backup": 1,
+      "delta_backup_minus_active": 1
+    },
+    "notification_delivery_attempts": {
+      "active": 0,
+      "backup": 503,
+      "delta_backup_minus_active": 503
+    },
+    "notification_outbox": {
+      "active": 0,
+      "backup": 970,
+      "delta_backup_minus_active": 970
+    },
+    "paper_orders": {
+      "active": 4,
+      "backup": 7,
+      "delta_backup_minus_active": 3
+    },
+    "positions": {
+      "active": 2,
+      "backup": 5,
+      "delta_backup_minus_active": 3
+    },
+    "signal_revisions": {
+      "active": 0,
+      "backup": 225,
+      "delta_backup_minus_active": 225
+    },
+    "signals": {
+      "active": 0,
+      "backup": 106,
+      "delta_backup_minus_active": 106
+    },
+    "trade_events": {
+      "active": 250,
+      "backup": 1497,
+      "delta_backup_minus_active": 1247
+    }
+  },
+  "schema_diffs": {
+    "column_mismatches": {},
+    "only_in_active": [],
+    "only_in_backup": []
+  },
+  "schema_identical": true
+}

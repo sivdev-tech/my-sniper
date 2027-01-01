@@ -1,0 +1,75 @@
+{
+  "auxiliary_files": [
+    {
+      "note": "Requires verified provenance & canonical lot_size before Phase 3/4 training.",
+      "path": "data/historical/sniper-nifty-2026-12-29.json",
+      "role": "raw_historical_json",
+      "size_bytes": 61360,
+      "training_eligible_as_is": false
+    },
+    {
+      "note": "Single-session 25500 snapshot; requires provenance & lot_size verification.",
+      "path": "data/nifty-25500-20261224.json",
+      "role": "option_pair_snapshot_2026-12-24",
+      "size_bytes": 18599,
+      "training_eligible_as_is": false
+    }
+  ],
+  "disqualification_reason_counts": {
+    "FORECAST_PROVENANCE_NOT_YET_VERIFIED": 152,
+    "INCOMPLETE_SESSION_BARS": 15,
+    "MISSING_CANONICAL_LOT_SIZE": 138
+  },
+  "environment_classification": "CLOUD_PREVIEW_NOT_AUTHORITATIVE_BROKER_ARCHIVE",
+  "generated_at": "2027-01-01T14:15:33.876386+00:00",
+  "manifests_eligible_for_training": 0,
+  "manifests_total": 152,
+  "model_readiness_status": "MODEL_NOT_READY",
+  "monitoring_report_dates": [
+    "2026-12-30",
+    "2026-12-31",
+    "2027-01-01"
+  ],
+  "next_required_local_actions": [
+    "Reconnect Upstox OAuth on local host (never commit tokens or credentials).",
+    "Activate POST /api/snipper/validate via controlled local restart.",
+    "Run local historical recovery for 20 -> 60 -> 120 -> 250 synchronized sessions with exact contract keys and canonical lot_size.",
+    "Re-run python3 -m quantaxis_ml.historical_availability on local host after recovery."
+  ],
+  "report_version": "1.0.0",
+  "required_sessions": {
+    "baseline_validation": 60,
+    "prototype": 20,
+    "shadow_eligible": 250,
+    "walk_forward": 120
+  },
+  "session_dates": [
+    "2026-12-24",
+    "2026-12-28",
+    "2026-12-29",
+    "2026-12-30",
+    "2026-12-31",
+    "2027-01-01"
+  ],
+  "snipper_records_metadata_only": {
+    "BANKNIFTY": {
+      "count": 24,
+      "first_date": "2026-12-01",
+      "last_date": "2027-01-04",
+      "unique_target_dates": 24
+    },
+    "NIFTY50": {
+      "count": 24,
+      "first_date": "2026-12-01",
+      "last_date": "2027-01-04",
+      "unique_target_dates": 24
+    },
+    "SENSEX": {
+      "count": 24,
+      "first_date": "2026-12-01",
+      "last_date": "2027-01-04",
+      "unique_target_dates": 24
+    }
+  },
+  "unique_sessions_available": 6
+}

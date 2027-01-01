@@ -38,6 +38,7 @@ export type PaletteTab =
   | 'snipper'
   | 'gift'
   | 'news'
+  | 'ai-intelligence'
   | 'guide';
 
 interface PaletteItem {
@@ -92,6 +93,7 @@ export function CommandPalette({
       { id: 'tab-backtest', group: 'Pages', label: 'Backtest', hint: 'Estimated spot/delta simulation', keywords: 'replay simulator', icon: TrendingUp, run: () => onSelectTab('backtest') },
       { id: 'tab-strategies', group: 'Pages', label: 'Strategy Lab', hint: 'Tune ORB, Sniper & OB parameters', keywords: 'parameters lab config', icon: FlaskConical, run: () => onSelectTab('strategies') },
       { id: 'tab-research', group: 'Pages', label: 'Actual Option Research', hint: 'Persisted CE/PE candle replay', keywords: 'fund flow phase3', icon: BarChart3, run: () => onSelectTab('research') },
+      { id: 'tab-ai-intelligence', group: 'Pages', label: 'AI Intelligence', hint: 'ML readiness, adapters & safety gates', keywords: 'ml ai model readiness shadow', icon: FlaskConical, run: () => onSelectTab('ai-intelligence') },
       { id: 'tab-history', group: 'Pages', label: '15-Year Context', hint: 'Long-term daily regime archive', keywords: 'historical macro', icon: LineChart, run: () => onSelectTab('history') },
       { id: 'tab-snipper', group: 'Pages', label: 'SNIPPER Levels', hint: 'Formulas, ladders & session inputs', keywords: 'fundflow h1 h2 l1 l2 ff', icon: Zap, run: () => onSelectTab('snipper') },
       { id: 'tab-gift', group: 'Pages', label: 'GIFT Nifty', hint: 'Premarket futures & 9:14 indication', keywords: 'premarket gap', icon: Globe, run: () => onSelectTab('gift') },

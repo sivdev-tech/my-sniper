@@ -73,6 +73,7 @@ const SignalOutcomesView = lazy(() => import('./components/SignalOutcomesView').
 const PerformanceView = lazy(() => import('./components/PerformanceView').then((m) => ({ default: m.PerformanceView })));
 const LongHistoryView = lazy(() => import('./components/LongHistoryView').then((m) => ({ default: m.LongHistoryView })));
 const FundFlowResearchPanel = lazy(() => import('./components/FundFlowResearchPanel').then((m) => ({ default: m.FundFlowResearchPanel })));
+const AiIntelligenceView = lazy(() => import('./components/AiIntelligenceView').then((m) => ({ default: m.AiIntelligenceView })));
 import { BrandLogo } from './components/BrandLogo';
 import { CommandPalette, type PaletteTab } from './components/CommandPalette';
 import { HostedLoginGate } from './components/HostedLoginGate';
@@ -98,6 +99,7 @@ type ActiveTab =
   | 'snipper'
   | 'gift'
   | 'news'
+  | 'ai-intelligence'
   | 'guide';
 
 const ACTIVE_TABS: ActiveTab[] = [
@@ -116,6 +118,7 @@ const ACTIVE_TABS: ActiveTab[] = [
   'snipper',
   'gift',
   'news',
+  'ai-intelligence',
   'guide',
 ];
 const SYMBOL_IDS: SymbolId[] = ALL_SYMBOL_IDS;
@@ -667,6 +670,7 @@ export default function App() {
     { id: 'backtest', label: 'Backtest', desc: 'Estimated spot/delta simulation' },
     { id: 'strategies', label: 'Strategy Lab', desc: 'Tune ORB, Sniper & OB parameters' },
     { id: 'research', label: 'Actual Option Research', desc: 'Persisted CE/PE candle replay' },
+    { id: 'ai-intelligence', label: 'AI Intelligence', desc: 'ML readiness, adapters & safety gates' },
     { id: 'history', label: '15-Year Context', desc: 'Long-term daily regime archive' },
   ];
   const insightTabs: Array<{ id: ActiveTab; label: string; desc: string }> = [
@@ -1213,6 +1217,8 @@ export default function App() {
               <FundFlowResearchPanel />
             </div>
           )}
+
+          {activeTab === 'ai-intelligence' && <AiIntelligenceView />}
 
           {activeTab === 'automation' && <AutomationView />}
 
