@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Activity,
+  Bell,
   Link2,
   Palette,
   Settings2,
@@ -13,6 +14,7 @@ import { AlgoDeskView } from './AlgoDeskView';
 import { ThemeToggle } from './ThemeToggle';
 import type { AlgoMode } from '../types/algo';
 import type { ThemePreference } from '../lib/theme';
+import type { DensityMode } from '../lib/density';
 
 interface SettingsViewProps {
   onStatusChange?: (armed: boolean, mode: AlgoMode) => void;
@@ -21,6 +23,8 @@ interface SettingsViewProps {
   globalMode?: AlgoMode;
   themePreference?: ThemePreference;
   onThemeChange?: (next: ThemePreference) => void;
+  density?: DensityMode;
+  onDensityChange?: (next: DensityMode) => void;
 }
 
 type SettingsSection =
@@ -31,6 +35,7 @@ type SettingsSection =
   | 'risk'
   | 'paper'
   | 'observation'
+  | 'notifications'
   | 'security'
   | 'diagnostics';
 
@@ -42,6 +47,7 @@ const SECTIONS: Array<{ id: SettingsSection; label: string; Icon: typeof Setting
   { id: 'risk', label: 'Risk Management', Icon: Shield },
   { id: 'paper', label: 'Paper Execution', Icon: Wallet },
   { id: 'observation', label: 'Observation & Automation', Icon: Activity },
+  { id: 'notifications', label: 'Notifications', Icon: Bell },
   { id: 'security', label: 'Security', Icon: Shield },
   { id: 'diagnostics', label: 'Diagnostics', Icon: Terminal },
 ];
@@ -53,6 +59,8 @@ export function SettingsView({
   globalMode,
   themePreference = 'light',
   onThemeChange,
+  density = 'compact',
+  onDensityChange,
 }: SettingsViewProps) {
   const [section, setSection] = useState<SettingsSection>('all');
 
@@ -72,12 +80,9 @@ export function SettingsView({
             <h1 className="text-xl font-semibold tracking-tight text-[var(--nd-ink)]">Settings</h1>
           </div>
           <p className="mt-0.5 text-xs text-[var(--nd-muted)]">
-            Configure appearance, review broker status, and manage strategy and safety controls. Dangerous execution controls remain isolated and disarmed by default.
+            Configure QuantAxis appearance, density, broker status, strategy selection, notifications, and safety controls.
           </p>
         </div>
-        {onThemeChange && (
-          <ThemeToggle value={themePreference} onChange={onThemeChange} />
-        )}
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)] gap-4">
@@ -108,21 +113,67 @@ export function SettingsView({
 
         <div className="min-w-0 space-y-4">
           {(section === 'all' || section === 'appearance') && (
-            <section className="nd-panel p-4 space-y-3" aria-label="Appearance settings">
+            <section className="nd-panel p-4 space-y-4" aria-label="Appearance settings">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-semibold text-[var(--nd-ink)]">Appearance</h2>
+                  <h2 className="text-sm font-semibold text-[var(--nd-ink)]">Appearance &amp; Theme</h2>
                   <p className="mt-0.5 text-xs text-[var(--nd-muted)]">
-                    Switch between light trading theme, deep navy/charcoal dark theme, or follow your OS preference.
+                    Switch between crisp daylight trading mode, deep obsidian dark mode, or follow your OS preference.
                   </p>
                 </div>
                 {onThemeChange && (
                   <ThemeToggle value={themePreference} onChange={onThemeChange} />
                 )}
               </div>
+
+              {onDensityChange && (
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--qa-border)]">
+                  <div>
+                    <h3 className="text-xs font-semibold text-[var(--nd-ink)]">Data Table Density</h3>
+                    <p className="mt-0.5 text-[11px] text-[var(--nd-muted)]">
+                      Choose tighter institutional rows or relaxed spacing across tables.
+                    </p>
+                  </div>
+                  <div className="inline-flex items-center rounded-lg border border-[var(--qa-border)] bg-[var(--qa-bg-secondary)] p-0.5">
+                    {(['compact', 'comfortable'] as const).map((mode) => {
+                      const active = density === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => onDensityChange(mode)}
+                          className={`px-3 py-1 rounded-md text-xs font-medium capitalize cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[var(--qa-surface)] text-[var(--qa-text-primary)] shadow-xs'
+                              : 'text-[var(--qa-text-secondary)] hover:text-[var(--qa-text-primary)]'
+                          }`}
+                        >
+                          {mode}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <p className="text-[11px] text-[var(--nd-muted)]">
-                Preference is saved locally in this browser (`niftydesk.theme`) and applied to charts, option chain, and every workspace view.
+                Theme (`niftydesk.theme`) and density (`quantaxis.density`) persist locally and apply across charts, option chain, and every workspace view.
               </p>
+            </section>
+          )}
+
+          {section === 'notifications' && (
+            <section className="nd-panel p-4 space-y-3" aria-label="Notification preferences">
+              <h2 className="text-sm font-semibold text-[var(--nd-ink)]">Notifications &amp; Alert Channels</h2>
+              <p className="text-xs text-[var(--nd-body)] leading-relaxed">
+                Observation alerts, confirmed CE/PE notifications, broker auth failures, and daily summary reports are governed server-side in the <b>Automation</b> center. Telegram transport remains disabled until explicitly configured on the local worker.
+              </p>
+              <a
+                href="#automation"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--nd-accent)] hover:underline"
+              >
+                Configure alerts in Automation Center →
+              </a>
             </section>
           )}
 
@@ -178,10 +229,31 @@ export function SettingsView({
                   <dd className="mt-0.5 font-mono text-[var(--nd-ink)]">{(globalMode ?? 'paper').toUpperCase()} · Observation-only safe mode</dd>
                 </div>
                 <div className="rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] p-3">
-                  <dt className="text-[11px] text-[var(--nd-muted)]">Browser Theme Key</dt>
-                  <dd className="mt-0.5 font-mono text-[var(--nd-ink)]">niftydesk.theme ({themePreference})</dd>
+                  <dt className="text-[11px] text-[var(--nd-muted)]">Browser Theme &amp; Density Keys</dt>
+                  <dd className="mt-0.5 font-mono text-[var(--nd-ink)]">niftydesk.theme ({themePreference}) · quantaxis.density ({density})</dd>
                 </div>
               </dl>
+              <div className="pt-2 border-t border-[var(--qa-border)]">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--qa-text-secondary)] mb-2">
+                  Multi-Asset Feed Coverage
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+                  {[
+                    { name: 'Indian Indices', status: 'Live / Ready', ok: true },
+                    { name: 'Options Chain', status: 'Live / Ready', ok: true },
+                    { name: 'Commodities', status: 'Levels Only', ok: true },
+                    { name: 'Forex & Crypto', status: 'Coming Soon', ok: false },
+                    { name: 'Global Markets', status: 'Coming Soon', ok: false },
+                  ].map((m) => (
+                    <div key={m.name} className="rounded-md border border-[var(--qa-border)] bg-[var(--qa-bg-secondary)] px-2.5 py-2">
+                      <div className="font-semibold text-[var(--qa-text-primary)]">{m.name}</div>
+                      <div className={`mt-0.5 text-[10px] font-medium ${m.ok ? 'text-[var(--qa-bull)]' : 'text-[var(--qa-text-secondary)]'}`}>
+                        {m.status}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </section>
           )}
 

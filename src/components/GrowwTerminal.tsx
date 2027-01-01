@@ -105,6 +105,7 @@ import {
   formatPrice,
 } from '../engine/indicators';
 import { detectFairValueGaps } from '../engine/strategies';
+import { isIstMarketOpenNow } from '../engine/strategyDisplay';
 import { OrderTicketModal } from './OrderTicketModal';
 import {
   ChainSettingsModal,
@@ -3123,18 +3124,18 @@ export function GrowwTerminal({
     if (!chart) return;
     chart.applyOptions({
       layout: {
-        background: { type: ColorType.Solid, color: isDark ? '#0E1624' : '#FFFFFF' },
-        textColor: isDark ? '#C9D6E8' : '#334155',
+        background: { type: ColorType.Solid, color: isDark ? '#111C2C' : '#FFFFFF' },
+        textColor: isDark ? '#94A3B8' : '#334155',
       },
       grid: {
-        vertLines: { color: isDark ? '#1A263A' : '#EEF2F7' },
-        horzLines: { color: isDark ? '#1A263A' : '#EEF2F7' },
+        vertLines: { color: isDark ? '#1A293D' : '#EEF2F7' },
+        horzLines: { color: isDark ? '#1A293D' : '#EEF2F7' },
       },
-      rightPriceScale: { borderColor: isDark ? '#22324A' : '#E2E8F0' },
-      timeScale: { borderColor: isDark ? '#22324A' : '#E2E8F0' },
+      rightPriceScale: { borderColor: isDark ? '#243449' : '#E2E8F0' },
+      timeScale: { borderColor: isDark ? '#243449' : '#E2E8F0' },
       crosshair: {
-        vertLine: { color: isDark ? '#4B6385' : '#94A3B8', labelBackgroundColor: isDark ? '#1E2D45' : '#0F172A' },
-        horzLine: { color: isDark ? '#4B6385' : '#94A3B8', labelBackgroundColor: isDark ? '#1E2D45' : '#0F172A' },
+        vertLine: { color: isDark ? '#475569' : '#94A3B8', labelBackgroundColor: isDark ? '#172437' : '#0F172A' },
+        horzLine: { color: isDark ? '#475569' : '#94A3B8', labelBackgroundColor: isDark ? '#172437' : '#0F172A' },
       },
     });
     requestAnimationFrame(drawOverlays);
@@ -6237,7 +6238,39 @@ export function GrowwTerminal({
                     <span className={isLiveOptionChain ? 'text-[var(--nd-accent)] font-semibold' : 'text-[var(--nd-muted)]'}>
                       {isLiveOptionChain ? 'Live' : 'Model'}
                     </span>
-                    {isLiveOptionChain && <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${marketFeedStatus === 'live' ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'}`} title={marketFeedStatus === 'live' ? 'Upstox WebSocket ticks are updating the option chain.' : marketFeedStatus === 'polling' ? 'Verified Upstox REST quote refresh is updating this chain while websocket authorization is throttled.' : 'Showing the last verified quote while the Upstox WebSocket reconnects.'}>{marketFeedStatus === 'live' ? 'TICK LIVE' : marketFeedStatus === 'polling' ? 'REST LIVE' : 'POLLING'}</span>}
+                    {isLiveOptionChain && (() => {
+                      const openNow = isIstMarketOpenNow();
+                      const label = !openNow
+                        ? 'CLOSED'
+                        : marketFeedStatus === 'live'
+                        ? 'TICK LIVE'
+                        : marketFeedStatus === 'polling'
+                        ? 'REST LIVE'
+                        : 'POLLING';
+                      const liveTone = openNow && marketFeedStatus === 'live';
+                      return (
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${
+                            !openNow
+                              ? 'bg-[var(--qa-bg-secondary)] border border-[var(--qa-border)] text-[var(--qa-text-secondary)]'
+                              : liveTone
+                              ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
+                              : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'
+                          }`}
+                          title={
+                            !openNow
+                              ? 'Market closed — showing last verified broker quotes.'
+                              : marketFeedStatus === 'live'
+                              ? 'Upstox WebSocket ticks are updating the option chain.'
+                              : marketFeedStatus === 'polling'
+                              ? 'Verified Upstox REST quote refresh is updating this chain while websocket authorization is throttled.'
+                              : 'Showing the last verified quote while the Upstox WebSocket reconnects.'
+                          }
+                        >
+                          {label}
+                        </span>
+                      );
+                    })()}
                     <span>·</span>
                     <span>PCR {chain.pcr.toFixed(2)}</span>
                     <span>·</span>

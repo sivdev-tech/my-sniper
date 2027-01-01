@@ -3,12 +3,14 @@ import {
   Activity,
   AlertCircle,
   BarChart3,
+  Bell,
   BriefcaseBusiness,
   ChevronDown,
   FileText,
   FlaskConical,
   Globe,
   HelpCircle,
+  Keyboard,
   LineChart,
   Link2,
   Menu,
@@ -49,6 +51,12 @@ import {
   saveThemePreference,
   type ThemePreference,
 } from './lib/theme';
+import {
+  applyDensityPreference,
+  readDensityPreference,
+  saveDensityPreference,
+  type DensityMode,
+} from './lib/density';
 const LandingView = lazy(() => import('./components/LandingView').then((m) => ({ default: m.LandingView })));
 const GrowwTerminal = lazy(() => import('./components/GrowwTerminal').then((m) => ({ default: m.GrowwTerminal })));
 const StrategyLabView = lazy(() => import('./components/StrategyLabView').then((m) => ({ default: m.StrategyLabView })));
@@ -68,6 +76,7 @@ const FundFlowResearchPanel = lazy(() => import('./components/FundFlowResearchPa
 import { BrandLogo } from './components/BrandLogo';
 import { CommandPalette, type PaletteTab } from './components/CommandPalette';
 import { HostedLoginGate } from './components/HostedLoginGate';
+import { ShortcutGuideModal } from './components/ShortcutGuideModal';
 import { ThemeToggle } from './components/ThemeToggle';
 import { readSnipperRecords, SNIPPER_RECORD_EVENT, type SnipperRecord } from './engine/snipper';
 import type { AlgoMode } from './types/algo';
@@ -160,15 +169,29 @@ export default function App() {
   const [effectiveTheme, setEffectiveTheme] = useState<'light' | 'dark'>(() =>
     applyThemePreference(readThemePreference())
   );
+  const [density, setDensity] = useState<DensityMode>(() => {
+    const initial = readDensityPreference();
+    applyDensityPreference(initial);
+    return initial;
+  });
   const [openMenu, setOpenMenu] = useState<'analytics' | 'insights' | null>(null);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifEvents, setNotifEvents] = useState<Array<{ id: string; title: string; detail: string; tone: 'ok' | 'warn' | 'err' }>>([]);
   const navMenuRef = useRef<HTMLDivElement>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
   const [authState, setAuthState] = useState<'checking' | 'authenticated' | 'login-required'>('checking');
 
   const handleThemeChange = useCallback((next: ThemePreference) => {
     setThemePref(next);
     setEffectiveTheme(saveThemePreference(next));
+  }, []);
+
+  const handleDensityChange = useCallback((next: DensityMode) => {
+    setDensity(next);
+    saveDensityPreference(next);
   }, []);
 
   useEffect(() => {
@@ -184,19 +207,32 @@ export default function App() {
       if (navMenuRef.current && !navMenuRef.current.contains(e.target as Node)) {
         setOpenMenu(null);
       }
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setOpenMenu(null);
         setMobileMoreOpen(false);
+        setNotifOpen(false);
         setCmdPaletteOpen((prev) => !prev);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+      if (!typing && e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
         return;
       }
       if (e.key === 'Escape') {
         setOpenMenu(null);
         setMobileMoreOpen(false);
+        setNotifOpen(false);
         setCmdPaletteOpen(false);
+        setShortcutsOpen(false);
       }
     };
     document.addEventListener('mousedown', onOutside);
@@ -206,6 +242,38 @@ export default function App() {
       document.removeEventListener('keydown', onKey);
     };
   }, []);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    let active = true;
+    fetch('/api/automation/status', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { latestSignals?: Array<Record<string, unknown>>; recentErrors?: Array<Record<string, unknown>> } | null) => {
+        if (!active || !data) return;
+        const next: Array<{ id: string; title: string; detail: string; tone: 'ok' | 'warn' | 'err' }> = [];
+        for (const err of (data.recentErrors ?? []).slice(0, 3)) {
+          const payload = err.payload as Record<string, unknown> | undefined;
+          next.push({
+            id: String(err.eventId ?? Math.random()),
+            title: String(err.category ?? 'WORKER_EVENT'),
+            detail: String(payload?.reason ?? payload?.message ?? 'Check Automation Center for details.'),
+            tone: 'err',
+          });
+        }
+        for (const sig of (data.latestSignals ?? []).slice(0, 3)) {
+          const payload = sig.payload as Record<string, unknown> | undefined;
+          next.push({
+            id: String(sig.eventId ?? Math.random()),
+            title: `${String(sig.category ?? 'SIGNAL')} · ${String(payload?.optionType ?? 'obs')}`,
+            detail: `Observed ${sig.eventTime ? new Date(Number(sig.eventTime) * 1000).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false }) + ' IST' : 'recently'}`,
+            tone: 'ok',
+          });
+        }
+        setNotifEvents(next);
+      })
+      .catch(() => { /* keep real runtime status items only */ });
+    return () => { active = false; };
+  }, [notifOpen]);
 
   useEffect(() => {
     let active = true;
@@ -631,24 +699,40 @@ export default function App() {
   }
 
   if (authState === 'checking') {
-    return <div className="min-h-screen bg-[var(--nd-canvas)]" />;
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--qa-bg)] text-[var(--qa-text-secondary)]">
+        <BrandLogo size={38} />
+        <div className="text-sm font-bold tracking-tight text-[var(--qa-text-primary)]" style={{ fontFamily: 'var(--font-display)' }}>
+          QuantAxis
+        </div>
+        <div className="text-[11px]">One Platform. Every Market.</div>
+      </div>
+    );
   }
 
   return (
-    <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-[var(--nd-canvas)] text-sm text-[var(--nd-muted)]">Loading view…</div>}>
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen flex-col items-center justify-center gap-2.5 bg-[var(--qa-bg)] text-[var(--qa-text-secondary)]">
+          <BrandLogo size={30} />
+          <div className="text-xs">Loading QuantAxis workspace…</div>
+        </div>
+      }
+    >
     <div className="min-h-screen min-w-0 flex flex-col overflow-x-hidden bg-[var(--nd-canvas)] text-[var(--nd-ink)] pb-14 md:pb-0">
-      {/* NiftyDesk PRO Compact Broker Shell Header */}
+      {/* QuantAxis Global Trading Shell Header */}
       {!hideChrome && (
       <header className="sticky top-0 z-40 h-12 px-2.5 sm:px-3 lg:px-4 bg-[var(--nd-surface)] border-b border-[var(--nd-border)] flex items-center justify-between gap-2 lg:gap-3">
         <div className="flex items-center gap-2 lg:gap-4 min-w-0 shrink" ref={navMenuRef}>
           <button
             type="button"
             onClick={() => selectTab('terminal')}
+            title="QuantAxis — One Platform. Every Market."
             className="inline-flex items-center gap-1.5 lg:gap-2 text-[14.5px] font-bold tracking-tight text-[var(--nd-ink)] whitespace-nowrap shrink-0 cursor-pointer"
             style={{ fontFamily: 'var(--font-display)' }}
           >
-            <BrandLogo size={22} />
-            <span className="hidden sm:inline">NiftyDesk</span>
+            <BrandLogo size={24} />
+            <span className="hidden sm:inline">QuantAxis</span>
           </button>
 
           <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 min-w-0" aria-label="Primary navigation">
@@ -720,8 +804,8 @@ export default function App() {
                   isInsightsActive ? 'text-[var(--nd-accent)] font-semibold' : 'text-[var(--nd-body)] hover:text-[var(--nd-ink)]'
                 }`}
               >
-                <span className="2xl:hidden">Insights</span>
-                <span className="hidden 2xl:inline">Market Insights</span>
+                <span className="2xl:hidden">Intel</span>
+                <span className="hidden 2xl:inline">Market Intelligence</span>
                 <ChevronDown className="h-3 w-3 opacity-70" />
                 {isInsightsActive && <span className="absolute bottom-0 left-1.5 right-1.5 h-[2px] bg-[var(--nd-accent)]" aria-hidden="true" />}
               </button>
@@ -843,6 +927,77 @@ export default function App() {
             </button>
           )}
 
+          <div className="relative" ref={notifRef}>
+            <button
+              type="button"
+              onClick={() => setNotifOpen((v) => !v)}
+              title="Notifications & session status"
+              aria-label="Open notifications"
+              className={`inline-flex items-center justify-center relative w-8 h-8 rounded-md border transition-colors cursor-pointer shrink-0 ${
+                notifOpen
+                  ? 'border-[var(--nd-accent)]/40 bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
+                  : 'border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[var(--nd-muted)] hover:text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)]'
+              }`}
+            >
+              <Bell className="h-3.5 w-3.5" />
+              {upstoxVerified !== 'connected' && (
+                <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--qa-warn)]" aria-hidden="true" />
+              )}
+            </button>
+            {notifOpen && (
+              <div
+                role="dialog"
+                aria-label="Notification Center"
+                className="absolute right-0 top-full mt-1.5 w-80 max-w-[92vw] rounded-xl border border-[var(--qa-border-strong)] bg-[var(--qa-surface)] shadow-2xl overflow-hidden z-50 nd-pop-in"
+              >
+                <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--qa-border)] bg-[var(--qa-bg-secondary)]">
+                  <span className="text-xs font-semibold text-[var(--qa-text-primary)]">Notifications</span>
+                  <button
+                    type="button"
+                    onClick={() => { setNotifOpen(false); selectTab('automation'); }}
+                    className="text-[11px] font-medium text-[var(--qa-brand)] hover:underline cursor-pointer"
+                  >
+                    Automation →
+                  </button>
+                </div>
+                <div className="max-h-72 overflow-y-auto divide-y divide-[var(--qa-border)]">
+                  <div className="px-3.5 py-2.5 text-xs">
+                    <div className="font-semibold text-[var(--qa-text-primary)]">
+                      Broker: {upstoxVerified === 'connected' ? 'Upstox Connected' : upstoxVerified === 'expired' ? 'Upstox Session Expired' : 'Upstox Disconnected'}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--qa-text-secondary)]">
+                      {marketOpenNow ? 'Regular NSE session open' : 'Market closed — observation safe mode'} · {algoState.mode.toUpperCase()} {algoState.armed ? 'Armed' : 'Disarmed'}
+                    </div>
+                  </div>
+                  {notifEvents.length === 0 ? (
+                    <div className="px-3.5 py-4 text-center text-[11px] text-[var(--qa-text-secondary)]">
+                      No additional observation alerts.
+                    </div>
+                  ) : (
+                    notifEvents.map((ev) => (
+                      <div key={ev.id} className="px-3.5 py-2.5 text-xs">
+                        <div className={`font-semibold ${ev.tone === 'err' ? 'text-[var(--qa-bear)]' : 'text-[var(--qa-bull)]'}`}>
+                          {ev.title}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--qa-text-secondary)]">{ev.detail}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShortcutsOpen(true)}
+            title="Keyboard shortcuts (?)"
+            aria-label="Open keyboard shortcuts"
+            className="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[var(--nd-muted)] hover:text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)] transition-colors cursor-pointer shrink-0"
+          >
+            <Keyboard className="h-3.5 w-3.5" />
+          </button>
+
           <button
             type="button"
             onClick={() => selectTab('guide')}
@@ -862,10 +1017,13 @@ export default function App() {
       </header>
       )}
 
-      {/* Compact Global Market & Data Status Strip (non-terminal views get concise market context) */}
+      {/* Multi-Asset Global Ticker & Status Strip (non-terminal views) */}
       {!hideChrome && activeTab !== 'terminal' && (
         <div className="h-8 px-3 lg:px-4 border-b border-[var(--nd-border)] bg-[var(--nd-surface-muted)] flex items-center justify-between gap-4 overflow-x-auto no-scrollbar text-[11px] font-mono tabular-nums">
-          <div className="flex items-center gap-4 shrink-0">
+          <div className="flex items-center gap-3.5 shrink-0">
+            <span className="font-sans text-[10px] font-semibold uppercase tracking-wider text-[var(--qa-brand)] whitespace-nowrap">
+              Indices &amp; Options
+            </span>
             {(quotes.length > 0 ? quotes.slice(0, 4) : OPTION_SYMBOL_IDS.map((id) => ({
               id,
               label: SYMBOL_CATALOG[id].shortName,
@@ -894,6 +1052,18 @@ export default function App() {
                 </button>
               );
             })}
+            <span className="h-3.5 w-px bg-[var(--qa-border-strong)]" aria-hidden="true" />
+            <span className="hidden lg:inline-flex items-center gap-2 font-sans text-[10px] text-[var(--qa-text-secondary)] whitespace-nowrap">
+              <button type="button" onClick={() => selectTab('snipper')} className="hover:text-[var(--qa-text-primary)] cursor-pointer">
+                Commodities
+              </button>
+              <span aria-hidden="true">·</span>
+              <span className="opacity-70" title="Forex integration coming soon">Forex · Soon</span>
+              <span aria-hidden="true">·</span>
+              <span className="opacity-70" title="Crypto integration coming soon">Crypto · Soon</span>
+              <span aria-hidden="true">·</span>
+              <span className="opacity-70" title="International markets coming soon">Global · Soon</span>
+            </span>
           </div>
           <div className="hidden sm:flex items-center gap-2 font-sans text-[10px] text-[var(--nd-muted)] whitespace-nowrap shrink-0">
             <span>{hasAnyLiveQuote ? (marketOpenNow ? 'Fresh quotes' : 'Previous-session quotes') : 'Quotes unavailable'}</span>
@@ -1054,6 +1224,8 @@ export default function App() {
               globalMode={algoState.mode}
               themePreference={themePref}
               onThemeChange={handleThemeChange}
+              density={density}
+              onDensityChange={handleDensityChange}
             />
           )}
 
@@ -1211,7 +1383,7 @@ export default function App() {
             </div>
             <div className="p-4 space-y-3 text-xs text-[var(--nd-body)]">
               <p className="leading-relaxed">
-                You are switching NiftyDesk from <b className="text-[var(--nd-ink)]">Paper Mode (dry-run)</b> to <b className="text-[var(--nd-ink)]">LIVE Real-Money Mode</b>. Any orders placed from Terminal or an armed Algo will send real trades to your connected Upstox account.
+                You are switching QuantAxis from <b className="text-[var(--nd-ink)]">Paper Mode (dry-run)</b> to <b className="text-[var(--nd-ink)]">LIVE Real-Money Mode</b>. Any orders placed from Terminal or an armed Algo will send real trades to your connected Upstox account.
               </p>
               <div className="rounded-lg bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] p-3 space-y-1 text-[11px] text-[var(--nd-muted)]">
                 <div>• Auto-execution stays <b className="text-[var(--nd-ink)]">DISARMED</b> until you click Arm Live Algo.</div>
@@ -1260,9 +1432,15 @@ export default function App() {
             ? void handleConnectUpstox()
             : selectTab('automation')
         }
+        onOpenShortcuts={() => setShortcutsOpen(true)}
         currentTab={activeTab}
         currentSymbol={symbol}
         themePreference={themePref}
+      />
+
+      <ShortcutGuideModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
       />
     </div>
     </Suspense>

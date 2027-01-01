@@ -529,7 +529,20 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
       {latest && latestLevels && (
         <section className="grid grid-cols-2 md:grid-cols-6 gap-px overflow-hidden rounded-xl border border-[var(--nd-border)] bg-[var(--nd-border)]">
           <div className="bg-[var(--nd-surface)] px-4 py-3.5">
-            <div className="text-[11px] text-[var(--nd-muted)]">Target Session</div>
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="text-[11px] text-[var(--nd-muted)]">Target Session</div>
+              <span
+                className={`rounded border px-1.5 py-0 text-[9.5px] font-semibold whitespace-nowrap ${
+                  latest.date === nextSessionDate
+                    ? 'border-[var(--qa-flow)]/35 bg-[var(--qa-flow-soft)] text-[var(--qa-flow)]'
+                    : latest.date > nextSessionDate
+                    ? 'border-[var(--qa-info)]/35 bg-[var(--qa-info-soft)] text-[var(--qa-info)]'
+                    : 'border-[var(--qa-border-strong)] bg-[var(--qa-bg-secondary)] text-[var(--qa-text-secondary)]'
+                }`}
+              >
+                {latest.date === nextSessionDate ? 'Upcoming' : latest.date > nextSessionDate ? 'Future' : 'Prior'}
+              </span>
+            </div>
             <div className="mt-1 text-base font-semibold text-[var(--nd-ink)]">
               {dateLabel(latest.date)}
             </div>
@@ -540,7 +553,7 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
 
           <div className="bg-[var(--nd-surface)] px-4 py-3.5">
             <div className="text-[11px] text-[var(--nd-muted)]">Fundflow Strike</div>
-            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[var(--nd-ink)]">
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[var(--qa-flow)]">
               {whole(latest.fundFlow)}
             </div>
             <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[var(--nd-muted)]">

@@ -8,6 +8,7 @@ import {
   FlaskConical,
   Globe,
   HelpCircle,
+  Keyboard,
   LineChart,
   Link2,
   Monitor,
@@ -46,6 +47,8 @@ interface PaletteItem {
   hint: string;
   keywords?: string;
   icon: typeof LineChart;
+  badge?: string;
+  disabled?: boolean;
   run: () => void;
 }
 
@@ -56,6 +59,7 @@ interface CommandPaletteProps {
   onSelectSymbol: (sym: SymbolId) => void;
   onThemeChange: (pref: ThemePreference) => void;
   onReconnectUpstox: () => void;
+  onOpenShortcuts?: () => void;
   currentTab: string;
   currentSymbol: SymbolId;
   themePreference: ThemePreference;
@@ -68,6 +72,7 @@ export function CommandPalette({
   onSelectSymbol,
   onThemeChange,
   onReconnectUpstox,
+  onOpenShortcuts,
   currentTab,
   currentSymbol,
   themePreference,
@@ -112,15 +117,24 @@ export function CommandPalette({
       };
     });
 
+    const futureMarkets: PaletteItem[] = [
+      { id: 'soon-forex', group: 'Markets', label: 'Forex (FX Majors)', hint: 'EUR/USD, USD/INR, GBP/USD — integration planned', keywords: 'forex fx currency coming soon', icon: Globe, badge: 'Soon', disabled: true, run: () => {} },
+      { id: 'soon-crypto', group: 'Markets', label: 'Crypto Markets', hint: 'BTC, ETH spot & perpetuals — integration planned', keywords: 'crypto bitcoin ethereum coming soon', icon: Globe, badge: 'Soon', disabled: true, run: () => {} },
+      { id: 'soon-global', group: 'Markets', label: 'Global Indices', hint: 'S&P 500, NASDAQ, Nikkei — integration planned', keywords: 'global international sp500 nasdaq coming soon', icon: Globe, badge: 'Soon', disabled: true, run: () => {} },
+    ];
+
     const actions: PaletteItem[] = [
+      ...(onOpenShortcuts
+        ? [{ id: 'act-shortcuts', group: 'Actions' as const, label: 'Keyboard Shortcuts', hint: 'View terminal & global hotkeys (?)', keywords: 'keys help hotkeys', icon: Keyboard, run: onOpenShortcuts }]
+        : []),
       { id: 'act-theme-light', group: 'Actions', label: 'Theme: Light', hint: themePreference === 'light' ? 'Active' : 'Crisp bright terminal', keywords: 'appearance mode', icon: Sun, run: () => onThemeChange('light') },
-      { id: 'act-theme-dark', group: 'Actions', label: 'Theme: Dark', hint: themePreference === 'dark' ? 'Active' : 'Deep navy trading desk', keywords: 'appearance night mode', icon: Moon, run: () => onThemeChange('dark') },
+      { id: 'act-theme-dark', group: 'Actions', label: 'Theme: Dark', hint: themePreference === 'dark' ? 'Active' : 'Deep obsidian trading desk', keywords: 'appearance night mode', icon: Moon, run: () => onThemeChange('dark') },
       { id: 'act-theme-system', group: 'Actions', label: 'Theme: System', hint: themePreference === 'system' ? 'Active' : 'Match device preference', keywords: 'appearance auto', icon: Monitor, run: () => onThemeChange('system') },
       { id: 'act-upstox', group: 'Actions', label: 'Reconnect Upstox', hint: 'Refresh broker session', keywords: 'broker login token auth', icon: Link2, run: onReconnectUpstox },
     ];
 
-    return [...pages, ...markets, ...actions];
-  }, [currentSymbol, onReconnectUpstox, onSelectSymbol, onSelectTab, onThemeChange, themePreference]);
+    return [...pages, ...markets, ...futureMarkets, ...actions];
+  }, [currentSymbol, onOpenShortcuts, onReconnectUpstox, onSelectSymbol, onSelectTab, onThemeChange, themePreference]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -169,6 +183,7 @@ export function CommandPalette({
       setActiveIndex((i) => (filtered.length === 0 ? 0 : (i - 1 + filtered.length) % filtered.length));
     } else if (e.key === 'Enter' && filtered[activeIndex]) {
       e.preventDefault();
+      if (filtered[activeIndex].disabled) return;
       filtered[activeIndex].run();
       onClose();
     } else if (e.key === 'Escape') {
@@ -200,7 +215,7 @@ export function CommandPalette({
               setActiveIndex(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Jump to page, market, or action..."
+            placeholder="QuantAxis — Jump to page, market, or action..."
             className="flex-1 bg-transparent text-sm text-[var(--nd-ink)] placeholder:text-[var(--nd-muted)] focus:outline-none"
           />
           <button
@@ -233,21 +248,29 @@ export function CommandPalette({
                         key={item.id}
                         type="button"
                         data-idx={index}
+                        disabled={item.disabled}
                         onMouseEnter={() => setActiveIndex(index)}
                         onClick={() => {
+                          if (item.disabled) return;
                           item.run();
                           onClose();
                         }}
-                        className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-lg text-left cursor-pointer transition-colors ${
-                          selected
-                            ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-ink)]'
-                            : 'text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)]'
+                        className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-lg text-left transition-colors ${
+                          item.disabled
+                            ? 'opacity-65 cursor-not-allowed text-[var(--nd-muted)]'
+                            : selected
+                            ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-ink)] cursor-pointer'
+                            : 'text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)] cursor-pointer'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <Icon
                             className={`w-4 h-4 shrink-0 ${
-                              selected ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-muted)]'
+                              item.disabled
+                                ? 'text-[var(--nd-muted)]'
+                                : selected
+                                ? 'text-[var(--nd-accent)]'
+                                : 'text-[var(--nd-muted)]'
                             }`}
                           />
                           <div className="min-w-0">
@@ -258,13 +281,18 @@ export function CommandPalette({
                                   current
                                 </span>
                               )}
+                              {item.badge && (
+                                <span className="rounded border border-[var(--qa-border-strong)] bg-[var(--qa-bg-secondary)] px-1.5 py-0 text-[9.5px] font-medium text-[var(--qa-text-secondary)]">
+                                  {item.badge}
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-[var(--nd-muted)] truncate">
                               {item.hint}
                             </div>
                           </div>
                         </div>
-                        {selected && (
+                        {selected && !item.disabled && (
                           <CornerDownLeft className="w-3.5 h-3.5 text-[var(--nd-accent)] shrink-0" />
                         )}
                       </button>

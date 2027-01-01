@@ -9,6 +9,7 @@ import {
   List,
   RefreshCw,
   Search,
+  X,
 } from 'lucide-react';
 import { formatInr, formatIstDateTime } from '../engine/indicators';
 import {
@@ -102,6 +103,7 @@ export function BrokerPositionsView() {
   const [sideFilter, setSideFilter] = useState<SideFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
   const [showClosedCanonical, setShowClosedCanonical] = useState(false);
 
   const [brokerPositions, setBrokerPositions] = useState<UpstoxPositionRecord[]>([]);
@@ -477,6 +479,11 @@ export function BrokerPositionsView() {
     const keys = new Set(allNormalized.map((p) => `${p.ledger}::${p.contract}`));
     return keys.size;
   }, [allNormalized]);
+
+  const selectedGroup = useMemo(
+    () => (selectedGroupKey ? groupedPositions.find((g) => g.groupKey === selectedGroupKey) ?? null : null),
+    [groupedPositions, selectedGroupKey],
+  );
 
   const toggleGroup = (key: string) => {
     setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -912,8 +919,22 @@ export function BrokerPositionsView() {
                               </div>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-right font-mono text-[10.5px] text-[var(--nd-muted)] whitespace-nowrap">
-                            {group.freshnessSummary}
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <span className="font-mono text-[10.5px] text-[var(--nd-muted)]">
+                                {group.freshnessSummary}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedGroupKey(group.groupKey);
+                                }}
+                                className="rounded border border-[var(--qa-border-strong)] bg-[var(--qa-bg-secondary)] hover:bg-[var(--qa-surface-hover)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--qa-text-body)] hover:text-[var(--qa-text-primary)] cursor-pointer transition-colors"
+                              >
+                                Inspect
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1128,30 +1149,37 @@ export function BrokerPositionsView() {
                       </div>
                     </div>
 
-                    {hasMulti && (
-                      <div className="pt-1">
+                    <div className="pt-1 flex items-center justify-between gap-2">
+                      {hasMulti ? (
                         <button
                           type="button"
                           onClick={() => toggleGroup(group.groupKey)}
                           className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--nd-accent)] hover:underline cursor-pointer"
                         >
                           {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                          {isExpanded ? 'Hide fills' : `Inspect ${group.fills.length} fills`}
+                          {isExpanded ? 'Hide fills' : `Show ${group.fills.length} fills`}
                         </button>
-                        {isExpanded && (
-                          <div className="mt-2 divide-y divide-[var(--nd-border)] border-t border-[var(--nd-border)]">
-                            {group.fills.map((fill) => (
-                              <div key={fill.id} className="flex items-center justify-between py-1.5 text-[11px] font-mono tabular-nums">
-                                <span className="font-sans text-[var(--nd-muted)] truncate pr-2">
-                                  {fill.quantity} @ {formatInr(fill.entryPrice)} · {fill.sub}
-                                </span>
-                                <span className={fill.pnl != null && fill.pnl >= 0 ? 'text-[var(--nd-accent)] shrink-0' : 'text-[var(--nd-danger)] shrink-0'}>
-                                  {fill.pnl != null ? formatSignedInr(fill.pnl) : '—'}
-                                </span>
-                              </div>
-                            ))}
+                      ) : <span />}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedGroupKey(group.groupKey)}
+                        className="text-[11px] font-medium text-[var(--qa-text-secondary)] hover:text-[var(--qa-text-primary)] hover:underline cursor-pointer"
+                      >
+                        Details →
+                      </button>
+                    </div>
+                    {hasMulti && isExpanded && (
+                      <div className="mt-1 divide-y divide-[var(--nd-border)] border-t border-[var(--nd-border)]">
+                        {group.fills.map((fill) => (
+                          <div key={fill.id} className="flex items-center justify-between py-1.5 text-[11px] font-mono tabular-nums">
+                            <span className="font-sans text-[var(--nd-muted)] truncate pr-2">
+                              {fill.quantity} @ {formatInr(fill.entryPrice)} · {fill.sub}
+                            </span>
+                            <span className={fill.pnl != null && fill.pnl >= 0 ? 'text-[var(--nd-accent)] shrink-0' : 'text-[var(--nd-danger)] shrink-0'}>
+                              {fill.pnl != null ? formatSignedInr(fill.pnl) : '—'}
+                            </span>
                           </div>
-                        )}
+                        ))}
                       </div>
                     )}
                   </article>
@@ -1293,6 +1321,135 @@ export function BrokerPositionsView() {
             </div>
           )}
         </section>
+      )}
+
+      {/* Slide-over Position Details Drawer */}
+      {selectedGroup && (
+        <div
+          className="fixed inset-0 z-[70] flex justify-end bg-black/50 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Position details"
+          onClick={() => setSelectedGroupKey(null)}
+        >
+          <aside
+            className="w-full max-w-md h-full bg-[var(--qa-surface)] border-l border-[var(--qa-border-strong)] shadow-2xl flex flex-col qa-drawer-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 px-4 py-3.5 border-b border-[var(--qa-border)] bg-[var(--qa-bg-secondary)]">
+              <div className="min-w-0">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--qa-brand)]">
+                  {LEDGER_META[selectedGroup.ledger].label}
+                  {selectedGroup.optType ? ` · ${selectedGroup.optType === 'CE' ? 'Call' : 'Put'}` : ''}
+                </div>
+                <h2 className="mt-0.5 text-sm font-semibold text-[var(--qa-text-primary)] truncate">
+                  {selectedGroup.contract}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedGroupKey(null)}
+                aria-label="Close position details"
+                className="p-1 rounded-md text-[var(--qa-text-secondary)] hover:text-[var(--qa-text-primary)] hover:bg-[var(--qa-surface-hover)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <div className="rounded-lg border border-[var(--qa-border)] bg-[var(--qa-bg-secondary)] p-3">
+                  <div className="text-[10.5px] text-[var(--qa-text-secondary)]">Net Quantity</div>
+                  <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[var(--qa-text-primary)]">
+                    {selectedGroup.totalQty.toLocaleString('en-IN')}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[var(--qa-border)] bg-[var(--qa-bg-secondary)] p-3">
+                  <div className="text-[10.5px] text-[var(--qa-text-secondary)]">Deployed Capital</div>
+                  <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[var(--qa-text-primary)]">
+                    {formatCompactInr(selectedGroup.capitalDeployed)}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[var(--qa-border)] bg-[var(--qa-bg-secondary)] p-3">
+                  <div className="text-[10.5px] text-[var(--qa-text-secondary)]">Weighted Avg Entry</div>
+                  <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-[var(--qa-text-primary)]">
+                    {formatInr(selectedGroup.avgEntry)}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[var(--qa-border)] bg-[var(--qa-bg-secondary)] p-3">
+                  <div className="text-[10.5px] text-[var(--qa-text-secondary)]">LTP / Last Mark</div>
+                  <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-[var(--qa-text-primary)]">
+                    {selectedGroup.latestPrice != null ? formatInr(selectedGroup.latestPrice) : 'Unavailable'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-[var(--qa-border)] bg-[var(--qa-bg-secondary)] p-3 text-xs space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--qa-text-secondary)]">MTM / Last Known</span>
+                  <span
+                    className={`font-mono font-semibold tabular-nums ${
+                      selectedGroup.totalPnl == null
+                        ? 'text-[var(--qa-warn)]'
+                        : selectedGroup.totalPnl >= 0
+                        ? 'text-[var(--qa-bull)]'
+                        : 'text-[var(--qa-bear)]'
+                    }`}
+                  >
+                    {selectedGroup.allLive && selectedGroup.totalPnl != null
+                      ? formatSignedInr(selectedGroup.totalPnl)
+                      : selectedGroup.totalPnl != null
+                      ? `Last ${formatSignedInr(selectedGroup.totalPnl)}`
+                      : 'Live MTM Unavailable'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--qa-text-secondary)]">Quote Freshness</span>
+                  <span className="font-mono text-[11px] text-[var(--qa-text-body)]">{selectedGroup.freshnessSummary}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--qa-text-secondary)]">Ledger</span>
+                  <span className="text-[11px] text-[var(--qa-text-body)]">{LEDGER_META[selectedGroup.ledger].hint}</span>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--qa-text-secondary)] mb-2">
+                  Underlying Fills ({selectedGroup.fills.length})
+                </div>
+                <div className="divide-y divide-[var(--qa-border)] rounded-lg border border-[var(--qa-border)] overflow-hidden">
+                  {selectedGroup.fills.map((fill) => (
+                    <div key={fill.id} className="p-3 bg-[var(--qa-surface)] text-xs space-y-1">
+                      <div className="flex items-center justify-between font-mono tabular-nums">
+                        <span className="font-semibold text-[var(--qa-text-primary)]">
+                          {fill.quantity.toLocaleString('en-IN')} @ {formatInr(fill.entryPrice)}
+                        </span>
+                        <span className={fill.pnl != null && fill.pnl >= 0 ? 'text-[var(--qa-bull)]' : fill.pnl != null ? 'text-[var(--qa-bear)]' : 'text-[var(--qa-text-secondary)]'}>
+                          {fill.pnl != null ? `${fill.mtmAvailable ? '' : 'Last '}${formatSignedInr(fill.pnl)}` : '—'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--qa-text-secondary)]">
+                        <span className="truncate">{fill.sub}</span>
+                        <span className="font-mono shrink-0">{fill.freshness}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-t border-[var(--qa-border)] bg-[var(--qa-bg-secondary)] flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-[var(--qa-text-secondary)]">Read-only exposure inspection</span>
+              <a
+                href="#terminal"
+                className="inline-flex items-center gap-1 font-semibold text-[var(--qa-brand)] hover:underline"
+              >
+                Open Terminal
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </aside>
+        </div>
       )}
     </main>
   );

@@ -56,10 +56,10 @@ export function LandingView({
                     className="text-lg font-bold tracking-tight text-[#1E2233] leading-none"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
-                    NiftyDesk
+                    QuantAxis
                   </div>
                   <div className="mt-1 text-xs font-semibold text-[#008B68]">
-                    NIFTY 50 · Bank Nifty · Sensex Options &amp; Algo Terminal
+                    One Platform. Every Market. · Multi-Asset Trading Intelligence
                   </div>
                 </div>
               </div>
@@ -109,7 +109,7 @@ export function LandingView({
                 {!heroImgFailed ? (
                   <img
                     src="/src/assets/images/hero_nifty_terminal_1798118159539.jpg"
-                    alt="NiftyDesk live candlestick terminal overview"
+                    alt="QuantAxis live candlestick terminal overview"
                     referrerPolicy="no-referrer"
                     onError={() => setHeroImgFailed(true)}
                     className="h-full min-h-[250px] w-full object-cover"
@@ -323,7 +323,7 @@ export function LandingView({
         <div className="w-full flex flex-wrap items-center justify-between gap-4 text-xs text-[#7C7E8C]">
           <div className="inline-flex items-center gap-2 font-semibold text-[#1E2233]">
             <BrandLogo size={18} />
-            <span style={{ fontFamily: 'var(--font-display)' }}>NiftyDesk</span>
+            <span style={{ fontFamily: 'var(--font-display)' }}>QuantAxis</span>
           </div>
           <div className="inline-flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-[#008B68]" />

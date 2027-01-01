@@ -184,8 +184,8 @@ export function SnipperLevelsLadder({
       role: `SNIPPER ${fmt(lv.sniper, 2)}`,
       hitText: 'Center',
       subHit: `±${fmt(lv.high2 - lv.center, 1)} inner`,
-      color: 'text-[var(--nd-ink)]',
-      barColor: 'bg-[#667085]',
+      color: 'text-[var(--qa-flow)]',
+      barColor: 'bg-[var(--qa-flow)]',
       emphasis: false,
     },
     {
@@ -299,7 +299,13 @@ export function SnipperLevelsLadder({
                 {rows.map((row) => (
                   <tr
                     key={row.code}
-                    className={row.emphasis ? 'bg-[var(--nd-surface-muted)] hover:bg-[#F3F5F8]' : 'hover:bg-[var(--nd-surface-hover)]'}
+                    className={
+                      row.code === 'FF'
+                        ? 'bg-[var(--qa-flow-soft)] hover:bg-[var(--qa-flow-soft)]'
+                        : row.emphasis
+                        ? 'bg-[var(--nd-surface-muted)] hover:bg-[var(--nd-surface-hover)]'
+                        : 'hover:bg-[var(--nd-surface-hover)]'
+                    }
                   >
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="flex items-center gap-2.5">
@@ -337,8 +343,8 @@ export function SnipperLevelsLadder({
           <div className="space-y-3">
             <h3 className="text-sm font-semibold text-[var(--nd-ink)]">Execution Playbook</h3>
 
-            <div className="p-3 rounded-lg border border-[var(--nd-accent)]/35 bg-[#F4FCF9] space-y-1">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--nd-accent)]">
+            <div className="p-3 rounded-lg border border-[var(--qa-bull)]/35 bg-[var(--qa-bull-soft)] space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--qa-bull)]">
                 <Target className="w-3.5 h-3.5" />
                 Bullish (CE) Setup
               </div>
@@ -349,8 +355,8 @@ export function SnipperLevelsLadder({
               </p>
             </div>
 
-            <div className="p-3 rounded-lg border border-[#F6C8BF] bg-[#FFF7F5] space-y-1">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--nd-danger)]">
+            <div className="p-3 rounded-lg border border-[var(--qa-bear)]/35 bg-[var(--qa-bear-soft)] space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--qa-bear)]">
                 <ShieldAlert className="w-3.5 h-3.5" />
                 Bearish (PE) Setup
               </div>
@@ -370,9 +376,9 @@ export function SnipperLevelsLadder({
                 {matched > 0 && stats ? `${stats.closeInsideOuterPct}% stay inside` : `${fmt(span, 0)} pt band`}
               </span>
             </div>
-            <div className="relative h-3 rounded-full bg-gradient-to-r from-[#FCDAD3] via-[#F2F4F7] to-[#CCF2E6] border border-[var(--nd-border)]">
+            <div className="relative h-3 rounded-full bg-gradient-to-r from-[var(--qa-bear-soft)] via-[var(--qa-bg-secondary)] to-[var(--qa-bull-soft)] border border-[var(--nd-border)]">
               <div
-                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[#1E2233] border-2 border-white shadow-sm"
+                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-[var(--qa-text-primary)] border-2 border-[var(--qa-surface)] shadow-sm"
                 style={{ left: `${spotPct}%` }}
                 title={`Spot ${fmt(spot)}`}
               />
@@ -401,7 +407,7 @@ export function SnipperLevelsLadder({
               </p>
             </div>
             {strongestHoldout ? (
-              <span className="text-[11px] text-[var(--nd-accent)] bg-[#F0FDFA] border border-[#99F6E4] rounded-md px-2.5 py-1">
+              <span className="text-[11px] text-[var(--nd-accent)] bg-[var(--nd-accent-soft)] border border-[var(--nd-accent)]/35 rounded-md px-2.5 py-1">
                 Best holdout: {bestHoldoutRows.map((row) => row.label).join(' / ')} · {fmtR(strongestHoldout.holdoutR)}
               </span>
             ) : (
@@ -434,7 +440,7 @@ export function SnipperLevelsLadder({
                       key={row.formula}
                       onClick={() => onFormulaChange(row.formula)}
                       className={`cursor-pointer transition-colors ${
-                        selected ? 'bg-[#F4FCF9]' : 'hover:bg-[var(--nd-surface-hover)]'
+                        selected ? 'bg-[var(--nd-accent-soft)]' : 'hover:bg-[var(--nd-surface-hover)]'
                       }`}
                     >
                       <td className="px-4 py-2.5 font-sans font-medium text-[var(--nd-ink)] whitespace-nowrap">

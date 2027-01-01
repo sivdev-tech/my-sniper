@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, AlertCircle, Bell, Check, CircleHelp, Clock3, Copy, Download, FileText, Link2, RefreshCw, ShieldCheck, Square, Play } from 'lucide-react';
+import { Activity, AlertTriangle, Check, CircleHelp, Clock3, Copy, Download, FileText, Link2, RefreshCw, ShieldCheck, Square, Play } from 'lucide-react';
 import { ALGO_STRATEGY_CATALOG } from '../types/algo';
 
 type AutomationStatus = Record<string, unknown> & {
@@ -89,6 +89,7 @@ export function AutomationView() {
   const [loading, setLoading] = useState(true);
   const [scheduleDraft, setScheduleDraft] = useState<Record<string, string>>({});
   const [upstox, setUpstox] = useState<UpstoxConnection | null>(null);
+  const [latestSnipperForecast, setLatestSnipperForecast] = useState<Record<string, unknown> | null>(null);
   const [redirectCopied, setRedirectCopied] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -96,6 +97,16 @@ export function AutomationView() {
     try {
       const next = await requestJson('/api/automation/status') as AutomationStatus;
       try { next.dataHealth = await requestJson('/api/automation/data-health') as unknown as DataHealth; } catch { next.dataHealth = null; }
+      try {
+        const snipperRes = await requestJson('/api/snipper/records');
+        const records = Array.isArray(snipperRes.records) ? (snipperRes.records as Array<Record<string, unknown>>) : [];
+        const niftyRecords = records
+          .filter((r) => String(r.symbol ?? 'NIFTY50') === 'NIFTY50')
+          .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
+        setLatestSnipperForecast(niftyRecords[0] ?? null);
+      } catch {
+        setLatestSnipperForecast(null);
+      }
       setStatus(next); setScheduleDraft(next.schedule ?? {});
       try {
         const [connection, verification] = await Promise.all([
@@ -181,7 +192,7 @@ export function AutomationView() {
       const response = await fetch(`/api/automation/report/${date}?format=${format}`, { cache: 'no-store', signal: AbortSignal.timeout(9000) });
       if (!response.ok) { const body = await response.json().catch(() => ({})) as Record<string, unknown>; throw new Error(String(body.error ?? `Report download failed (HTTP ${response.status}).`)); }
       const blob = await response.blob(); const objectUrl = URL.createObjectURL(blob); const link = document.createElement('a');
-      link.href = objectUrl; link.download = `niftydesk-observation-${date}.${format}`; link.click(); URL.revokeObjectURL(objectUrl);
+      link.href = objectUrl; link.download = `quantaxis-observation-${date}.${format}`; link.click(); URL.revokeObjectURL(objectUrl);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Report download failed.'); }
     finally { setBusy(''); }
   };
@@ -251,10 +262,114 @@ export function AutomationView() {
         </div>
         {!health ? <div className="mt-3 rounded-lg border border-[var(--nd-amber)]/35 bg-[var(--nd-amber-soft)] p-3 text-xs text-[var(--nd-amber)]">Data health is unavailable until the authenticated local worker and SQLite store are available.</div> : <>
           <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            {healthCards.map(([label, item]) => <article key={label} className="nd-panel rounded-lg p-3"><div className="flex items-center justify-between gap-2"><h3 className="text-xs font-semibold text-[var(--nd-ink)]">{label}</h3><span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${item?.status === 'complete' ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : item?.status === 'unavailable' ? 'bg-[var(--nd-surface-muted)] text-[var(--nd-muted)]' : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'}`}>{item?.status === 'complete' ? 'Complete' : item?.status === 'unavailable' ? 'Unavailable' : 'Missing gaps'}</span></div><p className="mt-2 text-xl font-bold font-mono tabular-nums text-[var(--nd-ink)]">{formatHealthPercent(item?.completenessPercentage)}</p><p className="mt-0.5 text-[11px] text-[var(--nd-muted)]">{formatHealthCount(item)} candles collected</p><p className="mt-1 text-[11px] text-[var(--nd-danger)]">{item?.missing?.length ? `${item.missing.length} missing candle${item.missing.length === 1 ? '' : 's'}` : item?.status === 'unavailable' ? 'Mapping unavailable' : 'No missing candles'}</p></article>)}
+            {healthCards.map(([label, item]) => {
+              const totalSlots = Math.max(75, Number(health.expectedCompletedCandles ?? 75));
+              const expected = Number(health.expectedCompletedCandles ?? 0);
+              const missingSet = new Set((item?.missing ?? []).map(Number));
+              const unavailable = item?.status === 'unavailable' || item?.collected == null;
+              return (
+                <article key={label} className="nd-panel rounded-lg p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-[var(--nd-ink)]">{label}</h3>
+                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${item?.status === 'complete' ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : item?.status === 'unavailable' ? 'bg-[var(--nd-surface-muted)] text-[var(--nd-muted)]' : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'}`}>
+                      {item?.status === 'complete' ? 'Complete' : item?.status === 'unavailable' ? 'Unavailable' : 'Missing gaps'}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xl font-bold font-mono tabular-nums text-[var(--nd-ink)]">{formatHealthPercent(item?.completenessPercentage)}</p>
+                  <p className="mt-0.5 text-[11px] text-[var(--nd-muted)]">{formatHealthCount(item)} candles collected</p>
+                  {/* Visual 75-Candle Completeness Matrix (persisted slots only) */}
+                  <div className="mt-2.5 grid grid-cols-[repeat(15,minmax(0,1fr))] gap-[2px]" aria-label={`${label} 75-candle completeness matrix`} title={`${label}: green = persisted, red = missing slot, gray = future/unavailable`}>
+                    {Array.from({ length: Math.min(totalSlots, 75) }, (_, idx) => {
+                      const slot = idx + 1;
+                      const isFuture = expected > 0 && slot > expected;
+                      const isMissing = !unavailable && !isFuture && missingSet.has(slot);
+                      const bg = unavailable || isFuture
+                        ? 'bg-[var(--qa-border)]'
+                        : isMissing
+                        ? 'bg-[var(--qa-bear)]'
+                        : 'bg-[var(--qa-bull)]';
+                      return <span key={slot} className={`h-2 rounded-[2px] ${bg}`} title={`5m slot #${slot}${isMissing ? ' (missing)' : isFuture ? ' (not yet elapsed)' : unavailable ? ' (unavailable)' : ' (persisted)'}`} />;
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-[10.5px] text-[var(--nd-muted)] flex items-center justify-between gap-2">
+                    <span className={item?.missing?.length ? 'text-[var(--qa-bear)] font-medium' : ''}>
+                      {item?.missing?.length ? `${item.missing.length} missing slot${item.missing.length === 1 ? '' : 's'}` : item?.status === 'unavailable' ? 'Mapping unavailable' : 'All slots present'}
+                    </span>
+                    <span className="font-mono text-[9.5px]">{Math.min(totalSlots, 75)}×5m</span>
+                  </p>
+                </article>
+              );
+            })}
           </div>
           <div className="mt-2.5 grid grid-cols-1 gap-2.5 lg:grid-cols-3"><div className="nd-panel rounded-lg p-3"><p className="text-[11px] font-semibold text-[var(--nd-muted)]">Synchronization</p><p className="mt-1 text-lg font-bold font-mono tabular-nums text-[var(--nd-ink)]">{formatHealthPercent(health.synchronizationPercentage)}</p><p className="mt-0.5 text-[11px] text-[var(--nd-muted)]">{health.synchronizedCandles == null ? 'Unavailable' : `${health.synchronizedCandles}/${health.expectedCompletedCandles ?? '—'} candles aligned across all three instruments`}</p></div><div className="nd-panel rounded-lg p-3"><p className="text-[11px] font-semibold text-[var(--nd-muted)]">Worker heartbeat</p><p className="mt-1 text-xs font-semibold text-[var(--nd-ink)]">{String(health.workerHeartbeat?.status ?? 'Unavailable')}</p><p className="mt-0.5 text-[11px] text-[var(--nd-muted)]">{health.workerHeartbeat?.ageSeconds == null ? 'Age unavailable' : `${health.workerHeartbeat.ageSeconds}s ago`} · {health.workerHeartbeat?.at ?? 'No persisted heartbeat'}</p></div><div className="nd-panel rounded-lg p-3"><p className="text-[11px] font-semibold text-[var(--nd-muted)]">Recovery</p><p className="mt-1 text-xs font-semibold text-[var(--nd-ink)]">{String(health.recovery?.status ?? 'No recovery run')}</p><p className="mt-0.5 text-[11px] text-[var(--nd-muted)]">Last success {health.lastSuccessfulRecovery ?? 'unavailable'}</p></div></div>
-          <div className="mt-2.5 grid grid-cols-1 gap-2.5 lg:grid-cols-2"><div className="nd-panel rounded-lg p-3"><p className="text-[11px] font-semibold text-[var(--nd-muted)]">Previous-session data completeness · {health.sessionDate ?? 'unknown session'}</p>{health.monitoredInstruments ? <div className="mt-1.5 space-y-0.5 text-[11px] text-[var(--nd-body)]"><p>{health.monitoredInstruments.symbol} · strike {health.monitoredInstruments.strike} · expiry {health.monitoredInstruments.expiry}</p><p className="break-all font-mono text-[10px]">Spot: {health.monitoredInstruments.spot?.key}</p><p className="break-all font-mono text-[10px]">CE: {health.monitoredInstruments.ce?.key}</p><p className="break-all font-mono text-[10px]">PE: {health.monitoredInstruments.pe?.key}</p></div> : <p className="mt-1.5 text-[11px] text-[var(--nd-muted)]">No persisted monitored contract mapping for this session.</p>}</div><div className="nd-panel rounded-lg p-3"><p className="text-[11px] font-semibold text-[var(--nd-muted)]">Upcoming-session preparation (separate from prior candles)</p><p className="mt-1.5 text-[11px] text-[var(--nd-body)]">Broker session: <b className="text-[var(--nd-ink)]">{String(health.brokerStatus ?? 'unknown')}</b></p>{health.latestSnipperPreparation ? (() => { const payload = health.latestSnipperPreparation.payload as Record<string, unknown> | undefined; const record = Array.isArray(payload?.records) ? (payload.records as Array<Record<string, unknown>>).find((item) => item.symbol === 'NIFTY50') ?? (payload.records as Array<Record<string, unknown>>)[0] : payload; return <div className="mt-1.5 space-y-0.5 text-[11px] text-[var(--nd-muted)]"><p>Target session: {String(record?.sessionDate ?? record?.date ?? payload?.targetDate ?? 'unknown')}</p><p>Spot Fund Flow: {String(record?.fundFlow ?? 'unavailable')} · Prem SNIPPER: {String(record?.premiumSnipper ?? record?.sniper ?? 'unavailable')}</p><p>Preparation source: {String(health.latestSnipperPreparation.source ?? 'persisted SQLite')}</p></div>; })() : <p className="mt-1.5 text-[11px] text-[var(--nd-muted)]">No persisted next-session Snipper preparation.</p>}</div></div>
+          {(() => {
+            const payload = health.latestSnipperPreparation?.payload as Record<string, unknown> | undefined;
+            const prepRecord = Array.isArray(payload?.records)
+              ? (payload.records as Array<Record<string, unknown>>).find((item) => item.symbol === 'NIFTY50') ?? (payload.records as Array<Record<string, unknown>>)[0]
+              : payload;
+            const prepDate = String(prepRecord?.sessionDate ?? prepRecord?.date ?? payload?.targetDate ?? '');
+            const forecastDate = String(latestSnipperForecast?.date ?? '');
+            const hasSessionMismatch = Boolean(prepDate && forecastDate && prepDate !== forecastDate);
+            return (
+              <div className="mt-2.5 grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+                <div className="nd-panel rounded-lg p-3">
+                  <p className="text-[11px] font-semibold text-[var(--nd-muted)]">Previous-session data completeness · {health.sessionDate ?? 'unknown session'}</p>
+                  {health.monitoredInstruments ? (
+                    <div className="mt-1.5 space-y-0.5 text-[11px] text-[var(--nd-body)]">
+                      <p>{health.monitoredInstruments.symbol} · strike {health.monitoredInstruments.strike} · expiry {health.monitoredInstruments.expiry}</p>
+                      <p className="break-all font-mono text-[10px]">Spot: {health.monitoredInstruments.spot?.key}</p>
+                      <p className="break-all font-mono text-[10px]">CE: {health.monitoredInstruments.ce?.key}</p>
+                      <p className="break-all font-mono text-[10px]">PE: {health.monitoredInstruments.pe?.key}</p>
+                    </div>
+                  ) : (
+                    <p className="mt-1.5 text-[11px] text-[var(--nd-muted)]">No persisted monitored contract mapping for this session.</p>
+                  )}
+                </div>
+                <div className="nd-panel rounded-lg p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold text-[var(--nd-muted)]">Session preparation vs. upcoming forecast</p>
+                    {hasSessionMismatch && (
+                      <span className="inline-flex items-center gap-1 rounded border border-[var(--qa-warn)]/40 bg-[var(--qa-warn-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--qa-warn)]">
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        Date mismatch ({prepDate} vs {forecastDate})
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                    <div className="rounded-md border border-[var(--qa-border)] bg-[var(--qa-bg-secondary)] p-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--qa-text-secondary)]">Prior-Session Prep</div>
+                      {health.latestSnipperPreparation ? (
+                        <div className="mt-1 space-y-0.5 text-[var(--nd-body)]">
+                          <p>Session: <b className="font-mono text-[var(--nd-ink)]">{prepDate || 'unknown'}</b></p>
+                          <p>FF: <b className="font-mono text-[var(--qa-flow)]">{String(prepRecord?.fundFlow ?? 'unavailable')}</b></p>
+                          <p>SNIPPER: <b className="font-mono">{String(prepRecord?.premiumSnipper ?? prepRecord?.sniper ?? 'unavailable')}</b></p>
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-[var(--nd-muted)]">No prior preparation record.</p>
+                      )}
+                    </div>
+                    <div className="rounded-md border border-[var(--qa-flow)]/35 bg-[var(--qa-flow-soft)] p-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--qa-flow)]">Upcoming Forecast</div>
+                      {latestSnipperForecast ? (
+                        <div className="mt-1 space-y-0.5 text-[var(--nd-body)]">
+                          <p>Target: <b className="font-mono text-[var(--nd-ink)]">{forecastDate || 'unknown'}</b></p>
+                          <p>FF: <b className="font-mono text-[var(--qa-flow)]">{String(latestSnipperForecast.fundFlow ?? 'unavailable')}</b></p>
+                          <p>CE/PE: <b className="font-mono">{String(latestSnipperForecast.ce ?? '—')} / {String(latestSnipperForecast.pe ?? '—')}</b></p>
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-[var(--nd-muted)]">No upcoming forecast record loaded.</p>
+                      )}
+                    </div>
+                  </div>
+                  {hasSessionMismatch && (
+                    <p className="text-[10.5px] text-[var(--qa-warn)] leading-relaxed">
+                      Backend note: <code>data-health</code> returns the previous session’s preparation record ahead of the newer forecast event (<code>localStore.ts:650</code>). Both are shown side-by-side here so neither is hidden.
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
           <div className="mt-2.5 nd-panel rounded-lg p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-xs font-semibold text-[var(--nd-ink)]">Fund Flow Opposite Sniper · observation counters</h3><p className="mt-0.5 text-[11px] text-[var(--nd-muted)]">Observation events are separate from orders and fills.</p></div><span className="rounded bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] px-2 py-0.5 text-[10px] font-semibold text-[var(--nd-muted)]">No execution</span></div><div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">{[['Candidates','candidates'],['Confirmed','confirmed'],['Rejected','rejected'],['Invalidated','invalidated'],['Completed','completedOutcomes'],['Unresolved','unresolvedOutcomes']].map(([label,key]) => <div key={key} className="rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-2.5 py-2"><p className="text-[10.5px] text-[var(--nd-muted)]">{label}</p><p className="mt-0.5 text-base font-bold font-mono tabular-nums text-[var(--nd-ink)]">{String(status?.strategyCounters?.[key as keyof NonNullable<AutomationStatus['strategyCounters']>] ?? 0)}</p></div>)}</div></div>
           {((health.recentRecoveryErrors ?? []).length > 0 || health.recovery?.status === 'FAILED') && <div className="mt-2.5 rounded-lg border border-[var(--nd-danger)]/35 bg-[var(--nd-danger-soft)] p-2.5 text-xs text-[var(--nd-danger)]"><b>Recent recovery errors</b><div className="mt-1 space-y-1">{(health.recentRecoveryErrors ?? []).slice(0, 4).map((item, index) => <p key={index}>{String(item.category ?? 'RECOVERY_ERROR')} · {String(((item.payload as Record<string, unknown> | undefined)?.reason ?? (item.payload as Record<string, unknown> | undefined)?.message ?? 'Recovery error'))}</p>)}</div></div>}
         </>}
@@ -278,7 +393,7 @@ export function AutomationView() {
           <ConnectionRequirement label="Redirect URI override" ready={upstox?.hasRedirectUri === true} fallback={!upstox?.hasRedirectUri && Boolean(upstox?.redirectUriHint)}/>
           <ConnectionRequirement label="Access token" ready={upstox?.hasAccessToken === true}/>
         </div>
-        {!upstox?.canConnect && !(upstox?.hasApiKey && upstox?.hasApiSecret) && <p className="mt-2.5 rounded-lg border border-[var(--nd-amber)]/35 bg-[var(--nd-amber-soft)] p-2.5 text-xs leading-relaxed text-[var(--nd-amber)]">To connect, add <code>UPSTOX_API_KEY</code> and <code>UPSTOX_API_SECRET</code> to the local server’s <code>.env</code>, then restart NiftyDesk. Never paste either value here or into the browser. Upstox creates the access token after authorization.</p>}
+        {!upstox?.canConnect && !(upstox?.hasApiKey && upstox?.hasApiSecret) && <p className="mt-2.5 rounded-lg border border-[var(--nd-amber)]/35 bg-[var(--nd-amber-soft)] p-2.5 text-xs leading-relaxed text-[var(--nd-amber)]">To connect, add <code>UPSTOX_API_KEY</code> and <code>UPSTOX_API_SECRET</code> to the local server’s <code>.env</code>, then restart QuantAxis. Never paste either value here or into the browser. Upstox creates the access token after authorization.</p>}
         {isVercelUnavailable && upstox?.hasApiKey && upstox?.hasApiSecret && <p className="mt-2.5 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] p-2.5 text-xs leading-relaxed text-[var(--nd-body)]">Upstox credentials/token are configured on Vercel. Live session verification, refresh, and continuous monitoring require the authenticated local Node worker.</p>}
         <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] p-2.5">
           <div className="min-w-0 flex-1"><p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--nd-muted)]">Register this exact redirect URI in the Upstox Developer Portal</p><p className="mt-0.5 break-all font-mono text-xs text-[var(--nd-ink)]">{upstoxRedirect}</p></div>

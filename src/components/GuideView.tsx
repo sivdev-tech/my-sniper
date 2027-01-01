@@ -227,7 +227,7 @@ export function GuideView({ onNavigateTab }: GuideViewProps) {
             Trading Playbook · English + తెలుగు
           </div>
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--nd-ink)]">
-            NiftyDesk Help &amp; Signal Guide
+            QuantAxis Help &amp; Signal Guide
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[var(--nd-muted)] leading-relaxed">
             Exact level ordering (H1 → H2 → FF → L2 → L1), strategy identity separation, terminal shortcuts, and observation safety rules.
@@ -277,7 +277,7 @@ export function GuideView({ onNavigateTab }: GuideViewProps) {
             Visual Concept Diagrams (చిత్రాలతో సులభంగా అర్థం చేసుకోండి)
           </h2>
           <p className="text-xs text-[var(--nd-muted)]">
-            Accurate vector diagrams matching the exact formulas implemented in NiftyDesk.
+            Accurate vector diagrams matching the exact formulas implemented in QuantAxis.
           </p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">

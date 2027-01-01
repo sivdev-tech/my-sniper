@@ -29,7 +29,7 @@ export function OperationsCenterView({ initialPanel, onPanelChange, onStatusChan
     <section className="overflow-hidden rounded-2xl border border-[#DCE7E4] bg-[#102A2A] text-white shadow-[0_18px_45px_-28px_rgba(15,118,110,0.8)]">
       <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-6">
         <div className="min-w-0">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8FE3CA]">NiftyDesk operations</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#8FE3CA]">QuantAxis operations</p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight md:text-2xl">One control center for paper trading</h1>
           <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[#C5E5DC]">Keep strategy decisions, worker health, broker readiness and safety controls in one predictable place.</p>
         </div>
