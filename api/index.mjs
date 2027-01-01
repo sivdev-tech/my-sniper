@@ -3784,6 +3784,58 @@ var FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID = "fundflow_opposite_premium_sniper";
 var FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_VERSION = "1.0.0";
 var DEFAULT_OPPOSITE_PREMIUM_TOLERANCE = 8;
 var FUNDFLOW_FACTOR = 0.2611;
+function validateForecastProvenance(preparation) {
+  const p = preparation;
+  const provenance = p?.provenance;
+  const errors = [];
+  if (!p || typeof p !== "object") errors.push("Preparation is missing.");
+  if (p?.validationStatus === "STALE") errors.push("Preparation is stale.");
+  if (p?.validationStatus === "BLOCKED") errors.push(...p.validationErrors ?? ["Preparation is blocked."]);
+  if (p?.validationStatus === "READY") errors.push("Legacy READY is not authoritative; explicit verification is required.");
+  if (!provenance) errors.push("Immutable forecast provenance is missing.");
+  const inputs = provenance?.inputs;
+  if (provenance && provenance.referenceSessionDate !== p?.inputDate) errors.push("Provenance reference session does not match inputDate.");
+  if (provenance && provenance.targetSessionDate !== p?.sessionDate) errors.push("Provenance target session does not match sessionDate.");
+  if (provenance && provenance.originalForecastPreserved !== true) errors.push("Original forecast preservation marker is missing.");
+  if (provenance && provenance.formulaVersion !== p?.formulaVersion) errors.push("Formula version does not match the preparation.");
+  for (const [name, evidence] of Object.entries(inputs ?? {})) {
+    if (!evidence || typeof evidence !== "object") {
+      errors.push(`${name} evidence is missing.`);
+      continue;
+    }
+    if (evidence.sourceSessionDate !== p?.inputDate) errors.push(`${name} evidence has the wrong source session.`);
+    if (evidence.targetSessionDate !== p?.sessionDate) errors.push(`${name} evidence has the wrong target session.`);
+    if (!evidence.instrumentKey || !evidence.brokerEndpoint || !evidence.priceField || !evidence.closingPriceMethod) errors.push(`${name} evidence is incomplete.`);
+    if (!evidence.brokerTimestamp || !evidence.retrievalTimestamp || !evidence.selectedEvidence || Object.keys(evidence.selectedEvidence).length === 0) errors.push(`${name} immutable broker evidence is incomplete.`);
+  }
+  if (inputs?.underlying && inputs.underlying.instrumentKey !== `NSE_INDEX|${p?.symbol === "NIFTY50" ? "Nifty 50" : p?.symbol === "BANKNIFTY" ? "Nifty Bank" : "SENSEX"}`) errors.push("Underlying instrument mapping is incorrect.");
+  if (inputs?.referenceCe && (!p?.reference || !p?.monitored || inputs.referenceCe.strike !== p.reference.ceStrike || inputs.referenceCe.expiry !== p.monitored.expiry || !inputs.referenceCe.instrumentKey.startsWith("NSE_FO|") && !inputs.referenceCe.instrumentKey.startsWith("BSE_FO|"))) errors.push("Reference CE mapping is incorrect.");
+  if (inputs?.referencePe && (!p?.reference || !p?.monitored || inputs.referencePe.strike !== p.reference.peStrike || inputs.referencePe.expiry !== p.monitored.expiry || !inputs.referencePe.instrumentKey.startsWith("NSE_FO|") && !inputs.referencePe.instrumentKey.startsWith("BSE_FO|"))) errors.push("Reference PE mapping is incorrect.");
+  const status = errors.length ? p?.validationStatus === "STALE" ? "STALE" : "BLOCKED" : "VERIFIED";
+  return { valid: errors.length === 0, status, errors: [...new Set(errors)] };
+}
+function isForecastExecutionEligible(preparation) {
+  const result = validateForecastProvenance(preparation);
+  return result.valid && preparation.validationStatus === "VERIFIED";
+}
+function completedSynchronizedCandlePrefix(input) {
+  const timeframe = input.timeframeSeconds ?? 300;
+  const validTimes = (bars) => new Set(bars.filter((bar) => Number.isFinite(bar.close)).map((bar) => bar.time));
+  const spotTimes = validTimes(input.spot);
+  const ceTimes = validTimes(input.monitoredCe);
+  const peTimes = validTimes(input.monitoredPe);
+  const synchronizedTimes = [...spotTimes].filter((time) => ceTimes.has(time) && peTimes.has(time) && time + timeframe <= input.asOfSeconds).sort((a, b) => a - b);
+  const completed = new Set(synchronizedTimes);
+  const keep = (bar) => completed.has(bar.time);
+  return {
+    spot: input.spot.filter(keep).sort((a, b) => a.time - b.time),
+    monitoredCe: input.monitoredCe.filter(keep).sort((a, b) => a.time - b.time),
+    monitoredPe: input.monitoredPe.filter(keep).sort((a, b) => a.time - b.time),
+    completedCandleTimes: completed,
+    cutoffTime: synchronizedTimes.at(-1) ?? null,
+    synchronizedTimes
+  };
+}
 function finitePositive(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
@@ -3796,7 +3848,7 @@ function buildFundFlowPreparation(input) {
   if (!input.expiry) throw new Error("A verified option expiry is required.");
   const { fundFlow, ceStrike, peStrike } = snipperInputLevelsFromClose(input.previousClose);
   const premiumSnipper = snipperValueFromPremiums(input.referenceCePremium, input.referencePePremium);
-  return {
+  const preparation = {
     strategyId: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID,
     strategyVersion: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_VERSION,
     formulaId: "fundflow_nearest100_opposite_premium_2611",
@@ -3814,6 +3866,12 @@ function buildFundFlowPreparation(input) {
     levels: { h1: fundFlow + premiumSnipper, h2: fundFlow + premiumSnipper * FUNDFLOW_FACTOR, l2: fundFlow - premiumSnipper * FUNDFLOW_FACTOR, l1: fundFlow - premiumSnipper },
     tolerancePoints: Math.max(0, input.tolerancePoints ?? DEFAULT_OPPOSITE_PREMIUM_TOLERANCE)
   };
+  if (input.validationStatus) preparation.validationStatus = input.validationStatus;
+  if (input.validationCheckedAt) preparation.validationCheckedAt = input.validationCheckedAt;
+  if (input.validationErrors) preparation.validationErrors = input.validationErrors;
+  if (input.provenance) preparation.provenance = input.provenance;
+  if (input.validationRevision !== void 0) preparation.validationRevision = input.validationRevision;
+  return preparation;
 }
 function buildFundFlowLevelRegistry(preparation, availableAt, extra = []) {
   const levels = [
@@ -6168,6 +6226,20 @@ function runFundFlowReplayLab(input) {
 var FUNDFLOW_RESEARCH_VERSION = "6.0.0";
 var ACTUAL_OPTION_DATA_SOURCES = /* @__PURE__ */ new Set(["HISTORICAL_BROKER", "UPSTOX_HISTORICAL_CANDLES", "LIVE_BROKER"]);
 var round23 = (value) => Math.round(value * 100) / 100;
+function normalizeContractLotSize(metadata) {
+  if (!metadata || typeof metadata !== "object") return null;
+  const record = metadata;
+  const values = [record.lotSize, record.lot_size].filter((value) => typeof value === "number" && Number.isFinite(value));
+  if (!values.length || values.some((value) => !Number.isInteger(value) || value <= 0)) return null;
+  if (values.length > 1 && values[0] !== values[1]) return null;
+  return values[0];
+}
+function contractMetadataNumber(metadata, camelKey, snakeKey, fallback = 0) {
+  if (!metadata || typeof metadata !== "object") return fallback;
+  const record = metadata;
+  const value = record[camelKey] ?? record[snakeKey];
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
 function defaultFundFlowResearchConfig(lotSize) {
   return {
     confirmationModes: ["AGGRESSIVE", "BALANCED", "CONSERVATIVE"],
@@ -6293,7 +6365,11 @@ function aggregateReports(reports, config) {
   });
 }
 function runFundFlowResearch(input) {
-  const firstLot = input.sessions.find((session2) => session2.audit.mapping?.lotSize)?.audit.mapping?.lotSize ?? 1;
+  const firstLotCandidate = input.sessions.find((session2) => session2.audit.mapping?.lotSize)?.audit.mapping?.lotSize;
+  if (typeof firstLotCandidate !== "number" || !Number.isInteger(firstLotCandidate) || firstLotCandidate <= 0) {
+    throw new Error("Authoritative contract lot size is required for actual option research.");
+  }
+  const firstLot = firstLotCandidate;
   const config = { ...defaultFundFlowResearchConfig(firstLot), ...input.config };
   const complete = input.sessions.filter((session2) => session2.audit.status === "COMPLETE");
   const reports = [];
@@ -6881,7 +6957,12 @@ function mountAlgoEngine(app2, deps) {
           referenceCeInstrumentKey: record.referenceCeInstrumentKey,
           referencePeInstrumentKey: record.referencePeInstrumentKey,
           monitoredCeInstrumentKey: record.monitoredCeInstrumentKey,
-          monitoredPeInstrumentKey: record.monitoredPeInstrumentKey
+          monitoredPeInstrumentKey: record.monitoredPeInstrumentKey,
+          validationStatus: record.validationStatus,
+          validationCheckedAt: record.validationCheckedAt,
+          validationErrors: record.validationErrors,
+          provenance: record.provenance,
+          validationRevision: record.provenance?.revision
         });
         localStore.saveFundFlowPreparation(record.date, preparation, workerLeaseToken);
         if (record.referenceCeInstrumentKey && record.referencePeInstrumentKey && record.monitoredCeInstrumentKey && record.monitoredPeInstrumentKey) {
@@ -7594,11 +7675,20 @@ function mountAlgoEngine(app2, deps) {
       localStore.saveMonitoredContractPair({ symbol, sessionDate, expiry: record.expiry, strike: record.ceStrike, ceKey: referenceCe.instrumentKey, peKey: referencePe.instrumentKey, underlyingKey: deps.symbols[symbol].upstoxInstrumentKey, role: "reference", ceMetadata: { ...toIdentity(referenceCe, "reference", "CE"), instrument_key: referenceCe.instrumentKey, strike_price: referenceCe.strike, instrument_type: "CE" }, peMetadata: { ...toIdentity(referencePe, "reference", "PE"), instrument_key: referencePe.instrumentKey, strike_price: referencePe.strike, instrument_type: "PE" }, underlyingMetadata });
       localStore.saveMonitoredContractPair({ symbol, sessionDate, expiry: record.expiry, strike: record.fundFlow, ceKey: monitoredCe.instrumentKey, peKey: monitoredPe.instrumentKey, underlyingKey: deps.symbols[symbol].upstoxInstrumentKey, role: "monitored", ceMetadata: { ...toIdentity(monitoredCe, "monitored", "CE"), instrument_key: monitoredCe.instrumentKey, strike_price: monitoredCe.strike, instrument_type: "CE" }, peMetadata: { ...toIdentity(monitoredPe, "monitored", "PE"), instrument_key: monitoredPe.instrumentKey, strike_price: monitoredPe.strike, instrument_type: "PE" }, underlyingMetadata });
     }
-    const [ceData, peData] = await Promise.all([deps.getContractCandles(monitoredCe.instrumentKey, "5m", record.inputDate), deps.getContractCandles(monitoredPe.instrumentKey, "5m", record.inputDate)]);
+    const [ceData, peData] = await Promise.all([deps.getContractCandles(monitoredCe.instrumentKey, "5m", sessionDate), deps.getContractCandles(monitoredPe.instrumentKey, "5m", sessionDate)]);
     if (ceData.source !== "upstox_live" || peData.source !== "upstox_live") return block("Exact monitored CE/PE candle history is unavailable from Upstox.");
-    const evaluated = evaluateFundFlowOppositePremium({ preparation, spot: spotCandles, monitoredCe: ceData.candles, monitoredPe: peData.candles, confirmationMode: state.config.sniperStrategyMode, nowSeconds: nowSeconds2(), levelRegistry: buildFundFlowLevelRegistry(preparation, spotCandles.at(-1)?.close ?? preparation.fundFlow) });
+    const sessionSpot = spotCandles.filter((bar) => getIstDateKey(bar.time) === sessionDate);
+    const sessionCe = ceData.candles.filter((bar) => getIstDateKey(bar.time) === sessionDate);
+    const sessionPe = peData.candles.filter((bar) => getIstDateKey(bar.time) === sessionDate);
+    if (!persistedPreparation || !isForecastExecutionEligible(persistedPreparation)) {
+      return block("Forecast provenance is not VERIFIED; raw observation continues, but Fund Flow confirmation and execution eligibility are blocked.");
+    }
+    const asOfSeconds = nowSeconds2();
+    const prefix = completedSynchronizedCandlePrefix({ spot: sessionSpot, monitoredCe: sessionCe, monitoredPe: sessionPe, asOfSeconds });
+    if (prefix.synchronizedTimes.length < 2) return block("No two completed synchronized current-session broker candles are available.");
+    const evaluated = evaluateFundFlowOppositePremium({ preparation, spot: prefix.spot, monitoredCe: prefix.monitoredCe, monitoredPe: prefix.monitoredPe, confirmationMode: state.config.sniperStrategyMode, nowSeconds: asOfSeconds, completedCandleTimes: prefix.completedCandleTimes, levelRegistry: buildFundFlowLevelRegistry(preparation, prefix.spot.at(-1)?.close ?? preparation.fundFlow) });
     if (!evaluated.readiness.ready) return block(evaluated.readiness.reason);
-    const phase3Ledger = buildFundFlowOpportunityLedger({ preparation, evaluation: evaluated, spot: spotCandles, monitoredCe: ceData.candles, monitoredPe: peData.candles });
+    const phase3Ledger = buildFundFlowOpportunityLedger({ preparation, evaluation: evaluated, spot: prefix.spot, monitoredCe: prefix.monitoredCe, monitoredPe: prefix.monitoredPe });
     if (monitoringOnly && localStore && workerLeaseToken) {
       localStore.saveFundFlowOpportunityLedger(sessionDate, {
         strategyId: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID,
@@ -8275,7 +8365,8 @@ Mode: OBSERVATION ONLY. No order has been placed.`;
       const spot = actual(pair?.underlyingKey);
       const ce = actual(pair?.ceKey);
       const pe = actual(pair?.peKey);
-      const mapping = pair ? { spot: pair.underlyingKey, ce: pair.ceKey, pe: pair.peKey, expiry: pair.expiry, strike: pair.strike, lotSize: Number(pair.metadata.ce?.lot_size ?? 0), tickSize: Number(pair.metadata.ce?.tick_size ?? 0) } : null;
+      const lotSize = pair ? normalizeContractLotSize(pair.metadata.ce) : null;
+      const mapping = pair && lotSize ? { spot: pair.underlyingKey, ce: pair.ceKey, pe: pair.peKey, expiry: pair.expiry, strike: pair.strike, lotSize, tickSize: contractMetadataNumber(pair.metadata.ce, "tickSize", "tick_size") } : null;
       const regime = preparation ? classifyResearchRegime(spot, Number(preparation.previousClose)) : null;
       return auditFundFlowResearchSession({ sessionDate, previousSessionDate: preparation?.inputDate ?? null, expectedCandles: 75, preparation, mapping, spot, ce, pe, sources: [...new Set([...spot, ...ce, ...pe].map((row) => String(row.source ?? "")))].filter(Boolean), regime });
     });
@@ -8312,7 +8403,8 @@ Mode: OBSERVATION ONLY. No order has been placed.`;
       const spot = actual(pair?.underlyingKey);
       const ce = actual(pair?.ceKey);
       const pe = actual(pair?.peKey);
-      const mapping = pair ? { spot: pair.underlyingKey, ce: pair.ceKey, pe: pair.peKey, expiry: pair.expiry, strike: pair.strike, lotSize: Number(pair.metadata.ce?.lot_size ?? 0), tickSize: Number(pair.metadata.ce?.tick_size ?? 0) } : null;
+      const lotSize = pair ? normalizeContractLotSize(pair.metadata.ce) : null;
+      const mapping = pair && lotSize ? { spot: pair.underlyingKey, ce: pair.ceKey, pe: pair.peKey, expiry: pair.expiry, strike: pair.strike, lotSize, tickSize: contractMetadataNumber(pair.metadata.ce, "tickSize", "tick_size") } : null;
       const regime = preparation ? classifyResearchRegime(spot, Number(preparation.previousClose)) : null;
       const audit = auditFundFlowResearchSession({ sessionDate, previousSessionDate: preparation?.inputDate ?? null, expectedCandles: 75, preparation, mapping, spot, ce, pe, sources: [...new Set([...spot, ...ce, ...pe].map((row) => String(row.source ?? "")))].filter(Boolean), regime });
       sessions.push({ audit, preparation, spot, ce, pe });
@@ -9633,7 +9725,7 @@ function aggregateSessionCandles(raw, targetMinutes) {
   }
   return [...buckets.values()].sort((a, b) => a.time - b.time);
 }
-function verifiedOptionSessionClose(candles, inputDate, expiry) {
+function verifiedOptionSessionCandle(candles, inputDate, expiry) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(inputDate) || expiry < inputDate) return null;
   const expiring = expiry === inputDate;
   const minimumMinute = expiring ? 15 * 60 + 25 : 15 * 60 + 40;
@@ -9647,7 +9739,11 @@ function verifiedOptionSessionClose(candles, inputDate, expiry) {
     if (minute < minimumMinute || minute >= finalMinute) continue;
     if (!latest || candle.time > latest.time) latest = candle;
   }
-  return latest ? Number(latest.close.toFixed(2)) : null;
+  return latest;
+}
+function verifiedOptionSessionClose(candles, inputDate, expiry) {
+  const candle = verifiedOptionSessionCandle(candles, inputDate, expiry);
+  return candle ? Number(candle.close.toFixed(2)) : null;
 }
 
 // src/utils/upstoxFeed.ts
@@ -9876,6 +9972,9 @@ var UpstoxMarketFeed = class {
       lastTickAt: this.lastTickAt
     };
   }
+  hasRecentTick(now2 = Date.now()) {
+    return this.lastTickAt !== null && now2 - this.lastTickAt <= FRESHNESS_MS;
+  }
   desiredSubscriptions() {
     const ltpc = new Set(this.internalKeys);
     const full = new Set(this.internalFullKeys);
@@ -10008,7 +10107,7 @@ var UpstoxMarketFeed = class {
     this.pollInFlight = false;
   }
   async pollRestQuotes() {
-    if (this.pollInFlight || !this.desiredSignature || this.status().connected) return;
+    if (this.pollInFlight || !this.desiredSignature || this.hasRecentTick()) return;
     const token = this.tokenProvider();
     if (!token) return;
     this.pollInFlight = true;
@@ -10397,6 +10496,7 @@ async function fetchUpstoxSeries(instrumentKey, interval, range, accessToken2, b
     fetchUpstoxJson2(histUrl, accessToken2),
     intraUrl ? fetchUpstoxJson2(intraUrl, accessToken2) : Promise.resolve(null)
   ]);
+  const retrievedAt = (/* @__PURE__ */ new Date()).toISOString();
   const histRows = histJson?.data?.candles ?? [];
   const intraRows = intraJson?.data?.candles ?? [];
   const combined = [...parseUpstoxRows(histRows), ...parseUpstoxRows(intraRows)];
@@ -10410,7 +10510,7 @@ async function fetchUpstoxSeries(instrumentKey, interval, range, accessToken2, b
     sorted = aggregateSessionCandles(sorted, 5);
     if (recoveryDate) {
       sorted = sorted.filter((bar) => [0, 60, 120, 180, 240].every((offset) => byTime.has(bar.time + offset)));
-      return { candles: sorted, volumeEstimated: false };
+      return { candles: sorted, volumeEstimated: false, retrievedAt, endpoints: [histUrl, ...intraUrl ? [intraUrl] : []] };
     }
   } else if (interval === "15m" && upstoxUnit === "1minute") {
     sorted = aggregateSessionCandles(sorted, 15);
@@ -10431,7 +10531,9 @@ async function fetchUpstoxSeries(instrumentKey, interval, range, accessToken2, b
   }
   return {
     candles: sorted.slice(-maxHistoryCandles(interval)),
-    volumeEstimated
+    volumeEstimated,
+    retrievedAt,
+    endpoints: [histUrl, ...intraUrl ? [intraUrl] : []]
   };
 }
 function seededRandom(seed) {
@@ -10710,7 +10812,7 @@ async function createApp() {
   let snipperRecords = readSnipperDatabase();
   let giftNiftySnapshots = readGiftNiftySnapshots();
   if (!process.env.VERCEL && !existsSync5(snipperDbPath)) writeSnipperDatabase(snipperRecords);
-  const snipperAutomationStatus = { lastAttemptAt: null, lastCompletedAt: null, lastGenerated: [], lastError: null, lastStatus: null, targetDate: null };
+  const snipperAutomationStatus = { lastAttemptAt: null, lastCompletedAt: null, lastGenerated: [], lastError: null, lastStatus: null, lastValidationStatus: null, targetDate: null };
   let snipperAutomationRunning = false;
   const latestCompleteSession = (candles) => {
     const sessions = /* @__PURE__ */ new Map();
@@ -10751,6 +10853,7 @@ async function createApp() {
     }
     if (!response.ok) throw new Error(`Upstox final daily OHLC returned HTTP ${response.status}.`);
     const payload = await response.json();
+    const retrievedAt = (/* @__PURE__ */ new Date()).toISOString();
     const quote = Object.values(payload.data ?? {}).find((row) => row.instrument_token === cfg.upstoxInstrumentKey);
     const ohlc = quote?.live_ohlc;
     const timestamp = Number(ohlc?.ts);
@@ -10761,7 +10864,7 @@ async function createApp() {
     if (![open, high, low, close].every((value) => typeof value === "number" && Number.isFinite(value) && value > 0) || high < Math.max(open, close) || low > Math.min(open, close)) {
       throw new Error("Upstox returned an invalid final daily OHLC.");
     }
-    return { high: Number(high), low: Number(low), close: Number(close) };
+    return { high: Number(high), low: Number(low), close: Number(close), brokerTimestamp: new Date(timestamp * 1e3).toISOString(), retrievalTimestamp: retrievedAt, endpoint: url, selectedEvidence: { instrument_token: cfg.upstoxInstrumentKey, interval: "1d", live_ohlc: ohlc } };
   };
   const getVerifiedOptionCloses = async (cfg, token, expiry, ceStrike, peStrike, inputDate, monitoredStrike) => {
     const url = `https://api.upstox.com/v2/option/chain?instrument_key=${encodeURIComponent(cfg.upstoxInstrumentKey)}&expiry_date=${encodeURIComponent(expiry)}`;
@@ -10778,6 +10881,7 @@ async function createApp() {
     }
     if (!response.ok) throw new Error(`Upstox option chain returned HTTP ${response.status}.`);
     const payload = await response.json();
+    const optionChainRetrievedAt = (/* @__PURE__ */ new Date()).toISOString();
     if (payload.status !== "success") throw new Error("Upstox did not return a successful option-chain response.");
     const rows = payload.data ?? [];
     const callKey = rows.find((row) => row.strike_price === ceStrike)?.call_options?.instrument_key;
@@ -10800,7 +10904,34 @@ async function createApp() {
     if (monitoredStrike != null && (!monitoredCeKey?.startsWith(segment) || !monitoredPeKey?.startsWith(segment))) {
       throw new Error(`Verified ${expiry} monitored CE/PE contract keys are unavailable at ${monitoredStrike}.`);
     }
-    return { ce, pe, ceInstrumentKey: callKey, peInstrumentKey: putKey, monitoredCeInstrumentKey: monitoredCeKey, monitoredPeInstrumentKey: monitoredPeKey };
+    const ceCandle = verifiedOptionSessionCandle(callSeries?.candles ?? [], inputDate, expiry);
+    const peCandle = verifiedOptionSessionCandle(putSeries?.candles ?? [], inputDate, expiry);
+    const makeEvidence = (role, instrumentKey, strike, candle, series) => ({
+      role,
+      instrumentKey,
+      sourceSessionDate: inputDate,
+      targetSessionDate: "",
+      strike,
+      expiry,
+      brokerEndpoint: series?.endpoints.join(" + ") ?? "https://api.upstox.com/v2/historical-candle",
+      candleInterval: "5m",
+      priceField: "candles[][4] (close)",
+      closingPriceMethod: "CLOSING_SESSION_CANDLE",
+      brokerTimestamp: new Date(candle.time * 1e3).toISOString(),
+      retrievalTimestamp: series?.retrievedAt ?? optionChainRetrievedAt,
+      sourceClassification: "UPSTOX_HISTORICAL_CANDLES",
+      selectedEvidence: { candleTime: candle.time, open: candle.open, high: candle.high, low: candle.low, close: candle.close, volume: candle.volume }
+    });
+    return {
+      ce,
+      pe,
+      ceInstrumentKey: callKey,
+      peInstrumentKey: putKey,
+      monitoredCeInstrumentKey: monitoredCeKey,
+      monitoredPeInstrumentKey: monitoredPeKey,
+      ceEvidence: ceCandle && callSeries ? makeEvidence("reference_ce", callKey, ceStrike, ceCandle, callSeries) : null,
+      peEvidence: peCandle && putSeries ? makeEvidence("reference_pe", putKey, peStrike, peCandle, putSeries) : null
+    };
   };
   const runSnipperAutomation = async () => {
     if (process.env.VERCEL || snipperAutomationRunning) return { status: "BLOCKED", targetDate: null, records: [], errors: ["Local worker unavailable or forecast already running."] };
@@ -10846,6 +10977,39 @@ async function createApp() {
             input.date,
             levels.fundFlow
           );
+          const ceEvidence = premiums.ceEvidence ? { ...premiums.ceEvidence, targetSessionDate: date } : null;
+          const peEvidence = premiums.peEvidence ? { ...premiums.peEvidence, targetSessionDate: date } : null;
+          const provenanceInputs = ceEvidence && peEvidence ? {
+            underlying: {
+              role: "underlying",
+              instrumentKey: cfg.upstoxInstrumentKey,
+              sourceSessionDate: input.date,
+              targetSessionDate: date,
+              brokerEndpoint: finalIndex.endpoint,
+              candleInterval: "1d",
+              priceField: "data[*].live_ohlc.close",
+              closingPriceMethod: "OFFICIAL_DAILY_OHLC",
+              brokerTimestamp: finalIndex.brokerTimestamp,
+              retrievalTimestamp: finalIndex.retrievalTimestamp,
+              sourceClassification: "UPSTOX_DAILY_OHLC",
+              selectedEvidence: finalIndex.selectedEvidence
+            },
+            referenceCe: ceEvidence,
+            referencePe: peEvidence
+          } : null;
+          const validationStatus = provenanceInputs ? "VERIFIED" : "BLOCKED";
+          const provenance = provenanceInputs ? {
+            schemaVersion: "1.0.0",
+            referenceSessionDate: input.date,
+            targetSessionDate: date,
+            formulaVersion: "1.0.0",
+            validationStatus,
+            validationCheckedAt: (/* @__PURE__ */ new Date()).toISOString(),
+            validationErrors: [],
+            inputs: provenanceInputs,
+            revision: 1,
+            originalForecastPreserved: true
+          } : void 0;
           const verifiedRecord = {
             id,
             symbol,
@@ -10861,14 +11025,19 @@ async function createApp() {
             ceStrike: levels.ceStrike,
             peStrike: levels.peStrike,
             ce: premiums.ce,
-            pe: premiums.pe
+            pe: premiums.pe,
+            validationStatus,
+            validationCheckedAt: provenance?.validationCheckedAt,
+            validationErrors: provenance?.validationErrors,
+            provenance,
+            validationRevision: 1
           };
           const existing = snipperRecords.find((record) => record.id === id);
           if (existing) {
-            const matchesVerified = existing.inputDate === input.date && existing.close === verifiedRecord.close && existing.expiry === verifiedRecord.expiry && existing.premiumSource === verifiedRecord.premiumSource && existing.fundFlow === verifiedRecord.fundFlow && existing.ceStrike === verifiedRecord.ceStrike && existing.peStrike === verifiedRecord.peStrike && existing.ce === verifiedRecord.ce && existing.pe === verifiedRecord.pe;
+            const matchesVerified = existing.inputDate === input.date && existing.close === verifiedRecord.close && existing.expiry === verifiedRecord.expiry && existing.premiumSource === verifiedRecord.premiumSource && existing.fundFlow === verifiedRecord.fundFlow && existing.ceStrike === verifiedRecord.ceStrike && existing.peStrike === verifiedRecord.peStrike && existing.ce === verifiedRecord.ce && existing.pe === verifiedRecord.pe && existing.validationStatus === "VERIFIED" && Boolean(existing.provenance);
             if (matchesVerified) {
               const sniper = deriveSnipperRecord(existing).sniper;
-              prepared.push({ symbol, date, inputDate: input.date, expiry: existing.expiry, close: existing.close, fundFlow: existing.fundFlow, ceStrike: existing.ceStrike, peStrike: existing.peStrike, ce: existing.ce, pe: existing.pe, sniper, referenceCeInstrumentKey: premiums.ceInstrumentKey, referencePeInstrumentKey: premiums.peInstrumentKey, monitoredCeInstrumentKey: premiums.monitoredCeInstrumentKey, monitoredPeInstrumentKey: premiums.monitoredPeInstrumentKey });
+              prepared.push({ symbol, date, inputDate: input.date, expiry: existing.expiry, close: existing.close, fundFlow: existing.fundFlow, ceStrike: existing.ceStrike, peStrike: existing.peStrike, ce: existing.ce, pe: existing.pe, sniper, referenceCeInstrumentKey: premiums.ceInstrumentKey, referencePeInstrumentKey: premiums.peInstrumentKey, monitoredCeInstrumentKey: premiums.monitoredCeInstrumentKey, monitoredPeInstrumentKey: premiums.monitoredPeInstrumentKey, validationStatus: existing.validationStatus, validationCheckedAt: existing.validationCheckedAt, validationErrors: existing.validationErrors, provenance: existing.provenance });
               continue;
             }
             const auditDir = path5.join(__dirname, "data", "audit", "snipper-forecast-revisions");
@@ -10878,13 +11047,13 @@ async function createApp() {
             snipperRecords = snipperRecords.map((record) => record.id === id ? verifiedRecord : record);
             writeSnipperDatabase(snipperRecords);
             generated.push(id);
-            prepared.push({ symbol, date, inputDate: input.date, expiry: verifiedRecord.expiry, close: verifiedRecord.close, fundFlow: verifiedRecord.fundFlow, ceStrike: verifiedRecord.ceStrike, peStrike: verifiedRecord.peStrike, ce: verifiedRecord.ce, pe: verifiedRecord.pe, sniper: deriveSnipperRecord(verifiedRecord).sniper, referenceCeInstrumentKey: premiums.ceInstrumentKey, referencePeInstrumentKey: premiums.peInstrumentKey, monitoredCeInstrumentKey: premiums.monitoredCeInstrumentKey, monitoredPeInstrumentKey: premiums.monitoredPeInstrumentKey });
+            prepared.push({ symbol, date, inputDate: input.date, expiry: verifiedRecord.expiry, close: verifiedRecord.close, fundFlow: verifiedRecord.fundFlow, ceStrike: verifiedRecord.ceStrike, peStrike: verifiedRecord.peStrike, ce: verifiedRecord.ce, pe: verifiedRecord.pe, sniper: deriveSnipperRecord(verifiedRecord).sniper, referenceCeInstrumentKey: premiums.ceInstrumentKey, referencePeInstrumentKey: premiums.peInstrumentKey, monitoredCeInstrumentKey: premiums.monitoredCeInstrumentKey, monitoredPeInstrumentKey: premiums.monitoredPeInstrumentKey, validationStatus: verifiedRecord.validationStatus, validationCheckedAt: verifiedRecord.validationCheckedAt, validationErrors: verifiedRecord.validationErrors, provenance: verifiedRecord.provenance });
             continue;
           }
           snipperRecords = [...snipperRecords, verifiedRecord].sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
           writeSnipperDatabase(snipperRecords);
           generated.push(id);
-          prepared.push({ symbol, date, inputDate: input.date, expiry: verifiedRecord.expiry, close: verifiedRecord.close, fundFlow: verifiedRecord.fundFlow, ceStrike: verifiedRecord.ceStrike, peStrike: verifiedRecord.peStrike, ce: verifiedRecord.ce, pe: verifiedRecord.pe, sniper: deriveSnipperRecord(verifiedRecord).sniper, referenceCeInstrumentKey: premiums.ceInstrumentKey, referencePeInstrumentKey: premiums.peInstrumentKey, monitoredCeInstrumentKey: premiums.monitoredCeInstrumentKey, monitoredPeInstrumentKey: premiums.monitoredPeInstrumentKey });
+          prepared.push({ symbol, date, inputDate: input.date, expiry: verifiedRecord.expiry, close: verifiedRecord.close, fundFlow: verifiedRecord.fundFlow, ceStrike: verifiedRecord.ceStrike, peStrike: verifiedRecord.peStrike, ce: verifiedRecord.ce, pe: verifiedRecord.pe, sniper: deriveSnipperRecord(verifiedRecord).sniper, referenceCeInstrumentKey: premiums.ceInstrumentKey, referencePeInstrumentKey: premiums.peInstrumentKey, monitoredCeInstrumentKey: premiums.monitoredCeInstrumentKey, monitoredPeInstrumentKey: premiums.monitoredPeInstrumentKey, validationStatus: verifiedRecord.validationStatus, validationCheckedAt: verifiedRecord.validationCheckedAt, validationErrors: verifiedRecord.validationErrors, provenance: verifiedRecord.provenance });
         } catch (error) {
           errors.push(`${symbol}: ${error instanceof Error ? error.message : "record generation failed"}`);
         }
@@ -10892,8 +11061,9 @@ async function createApp() {
       snipperAutomationStatus.lastGenerated = generated;
       snipperAutomationStatus.lastError = errors.length ? errors.join(" \xB7 ") : null;
       snipperAutomationStatus.lastCompletedAt = (/* @__PURE__ */ new Date()).toISOString();
-      const status = errors.length ? prepared.length ? "PARTIAL" : "BLOCKED" : prepared.length === 3 ? "READY" : prepared.length ? "PARTIAL" : "BLOCKED";
+      const status = errors.length ? prepared.length ? "PARTIAL" : "BLOCKED" : prepared.length === 3 && prepared.every((record) => record.validationStatus === "VERIFIED") ? "VERIFIED" : prepared.length ? "GENERATED" : "BLOCKED";
       snipperAutomationStatus.lastStatus = status;
+      snipperAutomationStatus.lastValidationStatus = prepared.length === 3 && prepared.every((record) => record.validationStatus === "VERIFIED") ? "VERIFIED" : prepared.length ? "GENERATED" : "BLOCKED";
       snipperAutomationStatus.targetDate = expectedTargetDate;
       return { status, targetDate: expectedTargetDate, records: prepared, errors };
     } catch (error) {
@@ -11179,7 +11349,8 @@ async function createApp() {
     const localFileStorage = !process.env.VERCEL;
     const targetDate = snipperForecastTargetDate(/* @__PURE__ */ new Date());
     const savedTargetRecords = snipperRecords.filter((record) => record.date === targetDate);
-    const savedStatus = savedTargetRecords.length === 3 ? "READY" : savedTargetRecords.length ? "PARTIAL" : null;
+    const savedStatus = savedTargetRecords.length === 3 && savedTargetRecords.every((record) => record.validationStatus === "VERIFIED") ? "VERIFIED" : savedTargetRecords.length ? "GENERATED" : null;
+    const savedValidationStatus = savedTargetRecords.length === 3 && savedTargetRecords.every((record) => record.validationStatus === "VERIFIED") ? "VERIFIED" : savedTargetRecords.length ? "GENERATED" : null;
     res.json({
       enabled: localFileStorage,
       storage: localFileStorage ? "local-file" : "unavailable",
@@ -11192,9 +11363,26 @@ async function createApp() {
       running: snipperAutomationRunning,
       ...snipperAutomationStatus,
       lastStatus: snipperAutomationStatus.lastStatus ?? savedStatus,
+      lastValidationStatus: snipperAutomationStatus.lastValidationStatus ?? savedValidationStatus,
       targetDate: snipperAutomationStatus.targetDate ?? (savedStatus ? targetDate : null),
       lastGenerated: snipperAutomationStatus.lastGenerated.length ? snipperAutomationStatus.lastGenerated : savedTargetRecords.map((record) => record.id)
     });
+  });
+  app2.post("/api/snipper/validate", async (req, res) => {
+    if (!isRequestAuthorized(req)) {
+      res.status(401).json({ error: "Application login required to validate forecast provenance." });
+      return;
+    }
+    try {
+      const result = await runSnipperAutomation();
+      res.set("Cache-Control", "no-store").json({
+        ...result,
+        validationOnly: true,
+        note: "The original forecast is retained in the audit revision when new broker evidence is attached."
+      });
+    } catch (error) {
+      res.status(500).json({ status: "BLOCKED", errors: [error instanceof Error ? error.message : "Forecast validation failed."] });
+    }
   });
   app2.get("/api/gift-nifty/overview", async (_req, res) => {
     const localTrackingEnabled = !process.env.VERCEL;

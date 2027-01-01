@@ -93,6 +93,23 @@ export interface FundFlowResearchRun {
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
+export function normalizeContractLotSize(metadata: unknown): number | null {
+  if (!metadata || typeof metadata !== 'object') return null;
+  const record = metadata as Record<string, unknown>;
+  const values = [record.lotSize, record.lot_size]
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+  if (!values.length || values.some((value) => !Number.isInteger(value) || value <= 0)) return null;
+  if (values.length > 1 && values[0] !== values[1]) return null;
+  return values[0];
+}
+
+export function contractMetadataNumber(metadata: unknown, camelKey: string, snakeKey: string, fallback = 0): number {
+  if (!metadata || typeof metadata !== 'object') return fallback;
+  const record = metadata as Record<string, unknown>;
+  const value = record[camelKey] ?? record[snakeKey];
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
 export function defaultFundFlowResearchConfig(lotSize: number): FundFlowResearchConfig {
   return {
     confirmationModes: ['AGGRESSIVE', 'BALANCED', 'CONSERVATIVE'],
@@ -223,7 +240,11 @@ export function runFundFlowResearch(input: {
   config?: Partial<FundFlowResearchConfig>;
   createdAt?: string;
 }): FundFlowResearchRun {
-  const firstLot = input.sessions.find((session) => session.audit.mapping?.lotSize)?.audit.mapping?.lotSize ?? 1;
+  const firstLotCandidate = input.sessions.find((session) => session.audit.mapping?.lotSize)?.audit.mapping?.lotSize;
+  if (typeof firstLotCandidate !== 'number' || !Number.isInteger(firstLotCandidate) || firstLotCandidate <= 0) {
+    throw new Error('Authoritative contract lot size is required for actual option research.');
+  }
+  const firstLot = firstLotCandidate;
   const config = { ...defaultFundFlowResearchConfig(firstLot), ...input.config };
   const complete = input.sessions.filter((session) => session.audit.status === 'COMPLETE');
   const reports: Array<{ report: FundFlowReplayReport; mode: FundFlowConfirmationMode; tolerance: number; regime: string | null }> = [];

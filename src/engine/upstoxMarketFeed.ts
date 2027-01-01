@@ -124,6 +124,10 @@ export class UpstoxMarketFeed {
     };
   }
 
+  private hasRecentTick(now = Date.now()) {
+    return this.lastTickAt !== null && now - this.lastTickAt <= FRESHNESS_MS;
+  }
+
   private desiredSubscriptions() {
     const ltpc = new Set(this.internalKeys);
     const full = new Set(this.internalFullKeys);
@@ -269,7 +273,11 @@ export class UpstoxMarketFeed {
   }
 
   private async pollRestQuotes() {
-    if (this.pollInFlight || !this.desiredSignature || this.status().connected) return;
+    // A connected socket is not proof that the subscribed instruments are
+    // producing usable ticks. Keep the bounded REST fallback alive whenever
+    // the shared stream has gone quiet; quote freshness remains enforced by
+    // quote() and by the strategy gates.
+    if (this.pollInFlight || !this.desiredSignature || this.hasRecentTick()) return;
     const token = this.tokenProvider();
     if (!token) return;
     this.pollInFlight = true;

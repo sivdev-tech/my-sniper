@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { auditFundFlowResearchSession, classifyResearchRegime, runFundFlowResearch } from '../src/engine/fundflowResearch';
+import { auditFundFlowResearchSession, classifyResearchRegime, normalizeContractLotSize, runFundFlowResearch } from '../src/engine/fundflowResearch';
 import { buildFundFlowPreparation } from '../src/engine/fundflowOppositePremiumSniper';
 import type { Candle } from '../src/types/trading';
 
@@ -40,6 +40,17 @@ test('research audit reports missing contract timestamps and does not call parti
 test('regime labels are retrospective analysis labels and are not used as a trading input', () => {
   const bars = completeBars();
   assert.equal(classifyResearchRegime(bars.spot, 25078.65), 'SIDEWAYS');
+});
+
+test('research mapping canonically normalizes lot metadata and fails closed', () => {
+  assert.equal(normalizeContractLotSize({ lotSize: 65 }), 65);
+  assert.equal(normalizeContractLotSize({ lot_size: 30 }), 30);
+  assert.equal(normalizeContractLotSize({ lotSize: 65, lot_size: 30 }), null);
+  assert.equal(normalizeContractLotSize({}), null);
+  assert.equal(normalizeContractLotSize({ lotSize: 0 }), null);
+  assert.equal(normalizeContractLotSize({ lot_size: -65 }), null);
+  assert.equal(normalizeContractLotSize({ lotSize: 30.5 }), null);
+  assert.equal(normalizeContractLotSize({ lot_size: 50 }), 50);
 });
 
 test('actual option research runs staged mode/tolerance comparisons without execution side effects', () => {

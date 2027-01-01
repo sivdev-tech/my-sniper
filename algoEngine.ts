@@ -13,17 +13,21 @@ import { analyzeSniperPair, DEFAULT_SNIPER_STRATEGY_SETTINGS, type SniperEngineR
 import {
   buildFundFlowLevelRegistry,
   buildFundFlowPreparation,
+  completedSynchronizedCandlePrefix,
   evaluateFundFlowOppositePremium,
+  isForecastExecutionEligible,
   FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID,
   FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_VERSION,
   type FundFlowContractIdentity,
+  type ForecastProvenance,
+  type ForecastValidationStatus,
 } from './src/engine/fundflowOppositePremiumSniper';
 import { manageSniperPositions, DEFAULT_POSITION_MANAGEMENT_CONFIG, type ProfitProtectionPolicy, type ReversalPolicy, type SniperManagerState } from './src/engine/sniperPositionManager';
 import { recoverCandleGaps } from './src/engine/candleRecovery';
 import { LocalTradingStore, type MonitoredContractPairInput, type WorkerLeaseToken } from './src/engine/localStore';
 import { reconstructFundFlowMapping, type FundFlowContractMetadataRow } from './src/engine/fundflowContractMapping';
 import { buildFundFlowOpportunityLedger, runFundFlowReplayLab } from './src/engine/fundflowPhase3';
-import { ACTUAL_OPTION_DATA_SOURCES, auditFundFlowResearchSession, classifyResearchRegime, researchCsv, runFundFlowResearch, type FundFlowResearchConfig } from './src/engine/fundflowResearch';
+import { ACTUAL_OPTION_DATA_SOURCES, auditFundFlowResearchSession, classifyResearchRegime, contractMetadataNumber, normalizeContractLotSize, researchCsv, runFundFlowResearch, type FundFlowResearchConfig } from './src/engine/fundflowResearch';
 import { classifyMarketDataSource, isBrokerPaperDataEligible } from './src/engine/marketData';
 import { evaluateCentralRisk, type CentralRiskConfig } from './src/engine/riskEngine';
 import { executionModeFor, evaluateExecutionGate, validatePaperOrder, type ExecutionOrderRequest } from './src/engine/executionCoordinator';
@@ -87,7 +91,7 @@ export interface AlgoEngineDeps {
   getOptionQuote: (instrumentKey: string) => Promise<{ price: number; source: string; time: number; fresh: boolean }>;
   getLiveOptionQuote?: (instrumentKey: string) => Promise<{ price: number; bid?: number; ask?: number; time: number; fresh: boolean } | null>;
   getSnipperRecords: () => SnipperRecord[];
-  runSnipperForecast?: () => Promise<{ status: 'READY' | 'PARTIAL' | 'BLOCKED'; targetDate: string | null; records: Array<{ symbol: string; date: string; inputDate: string; expiry?: string; close?: number; fundFlow: number; ceStrike: number; peStrike: number; ce: number; pe: number; sniper: number; referenceCeInstrumentKey?: string; referencePeInstrumentKey?: string; monitoredCeInstrumentKey?: string; monitoredPeInstrumentKey?: string }>; errors: string[] }>;
+  runSnipperForecast?: () => Promise<{ status: 'PENDING' | 'READY' | 'GENERATED' | 'VERIFIED' | 'PARTIAL' | 'BLOCKED'; targetDate: string | null; records: Array<{ symbol: string; date: string; inputDate: string; expiry?: string; close?: number; fundFlow: number; ceStrike: number; peStrike: number; ce: number; pe: number; sniper: number; referenceCeInstrumentKey?: string; referencePeInstrumentKey?: string; monitoredCeInstrumentKey?: string; monitoredPeInstrumentKey?: string; validationStatus?: ForecastValidationStatus; validationCheckedAt?: string; validationErrors?: string[]; provenance?: ForecastProvenance }>; errors: string[] }>;
   getPairAutoArmedSymbol: () => SymbolId | null;
   stopPairAuto: () => void;
   /** Deterministic test seam. Production leaves this unset and uses the system clock. */
@@ -629,6 +633,11 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
           referencePeInstrumentKey: record.referencePeInstrumentKey,
           monitoredCeInstrumentKey: record.monitoredCeInstrumentKey,
           monitoredPeInstrumentKey: record.monitoredPeInstrumentKey,
+          validationStatus: record.validationStatus,
+          validationCheckedAt: record.validationCheckedAt,
+          validationErrors: record.validationErrors,
+          provenance: record.provenance,
+          validationRevision: record.provenance?.revision,
         });
         localStore.saveFundFlowPreparation(record.date, preparation as unknown as Record<string, unknown>, workerLeaseToken);
         if (record.referenceCeInstrumentKey && record.referencePeInstrumentKey && record.monitoredCeInstrumentKey && record.monitoredPeInstrumentKey) {
@@ -1347,11 +1356,22 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
       localStore.saveMonitoredContractPair({ symbol, sessionDate, expiry: record.expiry, strike: record.ceStrike, ceKey: referenceCe.instrumentKey, peKey: referencePe.instrumentKey, underlyingKey: deps.symbols[symbol].upstoxInstrumentKey, role: 'reference', ceMetadata: { ...toIdentity(referenceCe, 'reference', 'CE'), instrument_key: referenceCe.instrumentKey, strike_price: referenceCe.strike, instrument_type: 'CE' }, peMetadata: { ...toIdentity(referencePe, 'reference', 'PE'), instrument_key: referencePe.instrumentKey, strike_price: referencePe.strike, instrument_type: 'PE' }, underlyingMetadata });
       localStore.saveMonitoredContractPair({ symbol, sessionDate, expiry: record.expiry, strike: record.fundFlow, ceKey: monitoredCe.instrumentKey, peKey: monitoredPe.instrumentKey, underlyingKey: deps.symbols[symbol].upstoxInstrumentKey, role: 'monitored', ceMetadata: { ...toIdentity(monitoredCe, 'monitored', 'CE'), instrument_key: monitoredCe.instrumentKey, strike_price: monitoredCe.strike, instrument_type: 'CE' }, peMetadata: { ...toIdentity(monitoredPe, 'monitored', 'PE'), instrument_key: monitoredPe.instrumentKey, strike_price: monitoredPe.strike, instrument_type: 'PE' }, underlyingMetadata });
     }
-    const [ceData, peData] = await Promise.all([deps.getContractCandles(monitoredCe.instrumentKey, '5m', record.inputDate), deps.getContractCandles(monitoredPe.instrumentKey, '5m', record.inputDate)]);
+    // inputDate is the prior session used for reference premiums. Monitoring
+    // must fetch the current session's monitored candles.
+    const [ceData, peData] = await Promise.all([deps.getContractCandles(monitoredCe.instrumentKey, '5m', sessionDate), deps.getContractCandles(monitoredPe.instrumentKey, '5m', sessionDate)]);
     if (ceData.source !== 'upstox_live' || peData.source !== 'upstox_live') return block('Exact monitored CE/PE candle history is unavailable from Upstox.');
-    const evaluated = evaluateFundFlowOppositePremium({ preparation, spot: spotCandles, monitoredCe: ceData.candles, monitoredPe: peData.candles, confirmationMode: state.config.sniperStrategyMode, nowSeconds: nowSeconds(), levelRegistry: buildFundFlowLevelRegistry(preparation, spotCandles.at(-1)?.close ?? preparation.fundFlow) });
+    const sessionSpot = spotCandles.filter((bar) => getIstDateKey(bar.time) === sessionDate);
+    const sessionCe = ceData.candles.filter((bar) => getIstDateKey(bar.time) === sessionDate);
+    const sessionPe = peData.candles.filter((bar) => getIstDateKey(bar.time) === sessionDate);
+    if (!persistedPreparation || !isForecastExecutionEligible(persistedPreparation)) {
+      return block('Forecast provenance is not VERIFIED; raw observation continues, but Fund Flow confirmation and execution eligibility are blocked.');
+    }
+    const asOfSeconds = nowSeconds();
+    const prefix = completedSynchronizedCandlePrefix({ spot: sessionSpot, monitoredCe: sessionCe, monitoredPe: sessionPe, asOfSeconds });
+    if (prefix.synchronizedTimes.length < 2) return block('No two completed synchronized current-session broker candles are available.');
+    const evaluated = evaluateFundFlowOppositePremium({ preparation, spot: prefix.spot, monitoredCe: prefix.monitoredCe, monitoredPe: prefix.monitoredPe, confirmationMode: state.config.sniperStrategyMode, nowSeconds: asOfSeconds, completedCandleTimes: prefix.completedCandleTimes, levelRegistry: buildFundFlowLevelRegistry(preparation, prefix.spot.at(-1)?.close ?? preparation.fundFlow) });
     if (!evaluated.readiness.ready) return block(evaluated.readiness.reason);
-    const phase3Ledger = buildFundFlowOpportunityLedger({ preparation, evaluation: evaluated, spot: spotCandles, monitoredCe: ceData.candles, monitoredPe: peData.candles });
+    const phase3Ledger = buildFundFlowOpportunityLedger({ preparation, evaluation: evaluated, spot: prefix.spot, monitoredCe: prefix.monitoredCe, monitoredPe: prefix.monitoredPe });
     if (monitoringOnly && localStore && workerLeaseToken) {
       localStore.saveFundFlowOpportunityLedger(sessionDate, {
         strategyId: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID,
@@ -2060,7 +2080,8 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
       const start = Date.parse(`${sessionDate}T09:15:00+05:30`) / 1000;
       const actual = (key: string | undefined) => key ? localStore!.monitoringCandles(sessionDate, key, start).filter((row) => ACTUAL_OPTION_DATA_SOURCES.has(String(row.source))).map((row) => ({ time: Number(row.time), open: Number(row.open), high: Number(row.high), low: Number(row.low), close: Number(row.close), volume: Number(row.volume ?? 0), source: String(row.source) })) : [];
       const spot = actual(pair?.underlyingKey); const ce = actual(pair?.ceKey); const pe = actual(pair?.peKey);
-      const mapping = pair ? { spot: pair.underlyingKey, ce: pair.ceKey, pe: pair.peKey, expiry: pair.expiry, strike: pair.strike, lotSize: Number((pair.metadata.ce as any)?.lot_size ?? 0), tickSize: Number((pair.metadata.ce as any)?.tick_size ?? 0) } : null;
+      const lotSize = pair ? normalizeContractLotSize(pair.metadata.ce) : null;
+      const mapping = pair && lotSize ? { spot: pair.underlyingKey, ce: pair.ceKey, pe: pair.peKey, expiry: pair.expiry, strike: pair.strike, lotSize, tickSize: contractMetadataNumber(pair.metadata.ce, 'tickSize', 'tick_size') } : null;
       const regime = preparation ? classifyResearchRegime(spot, Number(preparation.previousClose)) : null;
       return auditFundFlowResearchSession({ sessionDate, previousSessionDate: preparation?.inputDate ?? null, expectedCandles: 75, preparation, mapping, spot, ce, pe, sources: [...new Set([...spot, ...ce, ...pe].map((row) => String((row as any).source ?? '')))].filter(Boolean), regime });
     });
@@ -2089,7 +2110,8 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
       const start = Date.parse(`${sessionDate}T09:15:00+05:30`) / 1000;
       const actual = (key: string | undefined) => key ? localStore!.monitoringCandles(sessionDate, key, start).filter((row) => ACTUAL_OPTION_DATA_SOURCES.has(String(row.source))).map((row) => ({ time: Number(row.time), open: Number(row.open), high: Number(row.high), low: Number(row.low), close: Number(row.close), volume: Number(row.volume ?? 0), source: String(row.source) })) : [];
       const spot = actual(pair?.underlyingKey); const ce = actual(pair?.ceKey); const pe = actual(pair?.peKey);
-      const mapping = pair ? { spot: pair.underlyingKey, ce: pair.ceKey, pe: pair.peKey, expiry: pair.expiry, strike: pair.strike, lotSize: Number((pair.metadata.ce as any)?.lot_size ?? 0), tickSize: Number((pair.metadata.ce as any)?.tick_size ?? 0) } : null;
+      const lotSize = pair ? normalizeContractLotSize(pair.metadata.ce) : null;
+      const mapping = pair && lotSize ? { spot: pair.underlyingKey, ce: pair.ceKey, pe: pair.peKey, expiry: pair.expiry, strike: pair.strike, lotSize, tickSize: contractMetadataNumber(pair.metadata.ce, 'tickSize', 'tick_size') } : null;
       const regime = preparation ? classifyResearchRegime(spot, Number(preparation.previousClose)) : null;
       const audit = auditFundFlowResearchSession({ sessionDate, previousSessionDate: preparation?.inputDate ?? null, expectedCandles: 75, preparation, mapping, spot, ce, pe, sources: [...new Set([...spot, ...ce, ...pe].map((row) => String((row as any).source ?? '')))].filter(Boolean), regime });
       sessions.push({ audit, preparation, spot, ce, pe });

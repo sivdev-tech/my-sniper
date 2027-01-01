@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildFundFlowPreparation, evaluateFundFlowOppositePremium } from '../src/engine/fundflowOppositePremiumSniper';
+import { buildFundFlowPreparation, completedSynchronizedCandlePrefix, evaluateFundFlowOppositePremium } from '../src/engine/fundflowOppositePremiumSniper';
 import { buildFundFlowOpportunityLedger, classifyFundFlowMarketStructure, runFundFlowReplayLab } from '../src/engine/fundflowPhase3';
 import { LocalTradingStore } from '../src/engine/localStore';
 import type { Candle } from '../src/types/trading';
@@ -33,6 +33,22 @@ test('duplicate breakout and overlapping S1/S3 confirmations become one stable o
   assert.equal(ledger.duplicateConfirmationsSuppressed, 3);
   assert.deepEqual(ledger.opportunities[0].setupIds, ['S1', 'S3']);
   assert.match(ledger.opportunities[0].id, /:CE:/);
+});
+
+test('chronological replay exposes only completed synchronized candle prefixes', () => {
+  const spot = [candle(base, 25100), candle(base + 300, 25110), candle(base + 600, 25120)];
+  const ce = [candle(base, 100), candle(base + 300, 105), candle(base + 600, 110)];
+  const pe = [candle(base, 100), candle(base + 300, 95)];
+  const prefix = completedSynchronizedCandlePrefix({
+    spot,
+    monitoredCe: ce,
+    monitoredPe: pe,
+    asOfSeconds: base + 900,
+  });
+  assert.deepEqual(prefix.synchronizedTimes, [base, base + 300]);
+  assert.equal(prefix.cutoffTime, base + 300);
+  assert.deepEqual(prefix.spot.map((bar) => bar.time), [base, base + 300]);
+  assert.equal(prefix.completedCandleTimes.has(base + 600), false);
 });
 
 test('market structure classifies breakout, retest, failure, range and extension without lookahead', () => {

@@ -1,0 +1,4 @@
+session,mode,trade_id,instrument,option_type,signal_time_ist,entry_time_ist,exit_time_ist,entry_premium,exit_premium,gross_pnl_rs,native_costs_rs,statutory_estimate_rs,adjusted_net_pnl_rs,mfe_points,mae_points,exit_reason
+2027-01-01,BALANCED,FF-B1,NSE_FO|44014,CE,2027-01-01 12:50,2027-01-01 12:55,2027-01-01 12:55,138.90,126.90,-780.00,73.00,30.71,-883.71,0.80,17.40,STOP
+2027-01-01,BALANCED,FF-B2,NSE_FO|44014,CE,2027-01-01 13:20,2027-01-01 13:25,2027-01-01 13:30,134.55,122.55,-780.00,73.00,30.04,-883.04,6.40,30.55,STOP
+2027-01-01,CONSERVATIVE,FF-C1,NSE_FO|44042,PE,2027-01-01 13:45,2027-01-01 13:50,2027-01-01 13:55,143.25,131.25,-780.00,73.00,31.38,-884.38,8.95,17.15,STOP

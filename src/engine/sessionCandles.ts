@@ -59,8 +59,8 @@ export function withRealtimeCandle(candles: Candle[], price: number, tickTime: n
   return [...candles, { time: bucketTime, open: price, high: price, low: price, close: price, volume: 0 }];
 }
 
-/** Use the selected contract's closing-session candle from the input date. */
-export function verifiedOptionSessionClose(candles: Candle[], inputDate: string, expiry: string): number | null {
+/** Select the contract's closing-session candle from the input date. */
+export function verifiedOptionSessionCandle(candles: Candle[], inputDate: string, expiry: string): Candle | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(inputDate) || expiry < inputDate) return null;
   const expiring = expiry === inputDate;
   const minimumMinute = expiring ? 15 * 60 + 25 : 15 * 60 + 40;
@@ -74,5 +74,11 @@ export function verifiedOptionSessionClose(candles: Candle[], inputDate: string,
     if (minute < minimumMinute || minute >= finalMinute) continue;
     if (!latest || candle.time > latest.time) latest = candle;
   }
-  return latest ? Number(latest.close.toFixed(2)) : null;
+  return latest;
+}
+
+/** Use the selected contract's closing-session candle from the input date. */
+export function verifiedOptionSessionClose(candles: Candle[], inputDate: string, expiry: string): number | null {
+  const candle = verifiedOptionSessionCandle(candles, inputDate, expiry);
+  return candle ? Number(candle.close.toFixed(2)) : null;
 }

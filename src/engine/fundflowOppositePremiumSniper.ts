@@ -9,6 +9,41 @@ export const FUNDFLOW_FACTOR = 0.2611;
 export type FundFlowSetupId = 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6';
 export type FundFlowState = 'WAITING' | 'APPROACHING' | 'PROVISIONAL' | 'CONFIRMED' | 'INVALIDATED' | 'EXPIRED';
 export type FundFlowConfirmationMode = 'AGGRESSIVE' | 'BALANCED' | 'CONSERVATIVE';
+export type ForecastValidationStatus = 'PENDING' | 'GENERATED' | 'VERIFIED' | 'BLOCKED' | 'STALE';
+
+export interface ForecastInputEvidence {
+  role: 'underlying' | 'reference_ce' | 'reference_pe';
+  instrumentKey: string;
+  sourceSessionDate: string;
+  targetSessionDate: string;
+  strike?: number;
+  expiry?: string;
+  brokerEndpoint: string;
+  candleInterval: '1d' | '5m' | '1m' | 'LTP';
+  priceField: string;
+  closingPriceMethod: 'OFFICIAL_DAILY_OHLC' | 'FINAL_REGULAR_SESSION_CANDLE' | 'CLOSING_SESSION_CANDLE' | 'LTP';
+  brokerTimestamp: string;
+  retrievalTimestamp: string;
+  sourceClassification: string;
+  selectedEvidence: Record<string, unknown>;
+}
+
+export interface ForecastProvenance {
+  schemaVersion: '1.0.0';
+  referenceSessionDate: string;
+  targetSessionDate: string;
+  formulaVersion: string;
+  validationStatus: ForecastValidationStatus;
+  validationCheckedAt: string;
+  validationErrors: string[];
+  inputs: {
+    underlying: ForecastInputEvidence;
+    referenceCe: ForecastInputEvidence;
+    referencePe: ForecastInputEvidence;
+  };
+  revision: number;
+  originalForecastPreserved: true;
+}
 
 export interface FundFlowPreparation {
   strategyId: typeof FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID;
@@ -39,6 +74,45 @@ export interface FundFlowPreparation {
   premiumSnipper: number;
   levels: { h1: number; h2: number; l2: number; l1: number };
   tolerancePoints: number;
+  /** New records must carry provenance before they can become execution-eligible. */
+  validationStatus?: ForecastValidationStatus;
+  validationCheckedAt?: string;
+  validationErrors?: string[];
+  provenance?: ForecastProvenance;
+  validationRevision?: number;
+}
+
+export function validateForecastProvenance(preparation: unknown): { valid: boolean; status: ForecastValidationStatus; errors: string[] } {
+  const p = preparation as Partial<FundFlowPreparation> | null;
+  const provenance = p?.provenance;
+  const errors: string[] = [];
+  if (!p || typeof p !== 'object') errors.push('Preparation is missing.');
+  if (p?.validationStatus === 'STALE') errors.push('Preparation is stale.');
+  if (p?.validationStatus === 'BLOCKED') errors.push(...(p.validationErrors ?? ['Preparation is blocked.']));
+  if ((p as { validationStatus?: string } | null)?.validationStatus === 'READY') errors.push('Legacy READY is not authoritative; explicit verification is required.');
+  if (!provenance) errors.push('Immutable forecast provenance is missing.');
+  const inputs = provenance?.inputs;
+  if (provenance && provenance.referenceSessionDate !== p?.inputDate) errors.push('Provenance reference session does not match inputDate.');
+  if (provenance && provenance.targetSessionDate !== p?.sessionDate) errors.push('Provenance target session does not match sessionDate.');
+  if (provenance && provenance.originalForecastPreserved !== true) errors.push('Original forecast preservation marker is missing.');
+  if (provenance && provenance.formulaVersion !== p?.formulaVersion) errors.push('Formula version does not match the preparation.');
+  for (const [name, evidence] of Object.entries(inputs ?? {})) {
+    if (!evidence || typeof evidence !== 'object') { errors.push(`${name} evidence is missing.`); continue; }
+    if (evidence.sourceSessionDate !== p?.inputDate) errors.push(`${name} evidence has the wrong source session.`);
+    if (evidence.targetSessionDate !== p?.sessionDate) errors.push(`${name} evidence has the wrong target session.`);
+    if (!evidence.instrumentKey || !evidence.brokerEndpoint || !evidence.priceField || !evidence.closingPriceMethod) errors.push(`${name} evidence is incomplete.`);
+    if (!evidence.brokerTimestamp || !evidence.retrievalTimestamp || !evidence.selectedEvidence || Object.keys(evidence.selectedEvidence).length === 0) errors.push(`${name} immutable broker evidence is incomplete.`);
+  }
+  if (inputs?.underlying && inputs.underlying.instrumentKey !== `NSE_INDEX|${p?.symbol === 'NIFTY50' ? 'Nifty 50' : p?.symbol === 'BANKNIFTY' ? 'Nifty Bank' : 'SENSEX'}`) errors.push('Underlying instrument mapping is incorrect.');
+  if (inputs?.referenceCe && (!p?.reference || !p?.monitored || inputs.referenceCe.strike !== p.reference.ceStrike || inputs.referenceCe.expiry !== p.monitored.expiry || (!inputs.referenceCe.instrumentKey.startsWith('NSE_FO|') && !inputs.referenceCe.instrumentKey.startsWith('BSE_FO|')))) errors.push('Reference CE mapping is incorrect.');
+  if (inputs?.referencePe && (!p?.reference || !p?.monitored || inputs.referencePe.strike !== p.reference.peStrike || inputs.referencePe.expiry !== p.monitored.expiry || (!inputs.referencePe.instrumentKey.startsWith('NSE_FO|') && !inputs.referencePe.instrumentKey.startsWith('BSE_FO|')))) errors.push('Reference PE mapping is incorrect.');
+  const status = errors.length ? (p?.validationStatus === 'STALE' ? 'STALE' : 'BLOCKED') : 'VERIFIED';
+  return { valid: errors.length === 0, status, errors: [...new Set(errors)] };
+}
+
+export function isForecastExecutionEligible(preparation: unknown): boolean {
+  const result = validateForecastProvenance(preparation);
+  return result.valid && (preparation as Partial<FundFlowPreparation>).validationStatus === 'VERIFIED';
 }
 
 export interface FundFlowContractIdentity {
@@ -132,6 +206,43 @@ export interface FundFlowEvaluation {
   blockedReasons: string[];
 }
 
+export interface CompletedSynchronizedCandlePrefix {
+  spot: Candle[];
+  monitoredCe: Candle[];
+  monitoredPe: Candle[];
+  completedCandleTimes: ReadonlySet<number>;
+  cutoffTime: number | null;
+  synchronizedTimes: number[];
+}
+
+/** Return the chronological synchronized prefix available at an observation timestamp. */
+export function completedSynchronizedCandlePrefix(input: {
+  spot: Candle[];
+  monitoredCe: Candle[];
+  monitoredPe: Candle[];
+  asOfSeconds: number;
+  timeframeSeconds?: number;
+}): CompletedSynchronizedCandlePrefix {
+  const timeframe = input.timeframeSeconds ?? 300;
+  const validTimes = (bars: Candle[]) => new Set(bars.filter((bar) => Number.isFinite(bar.close)).map((bar) => bar.time));
+  const spotTimes = validTimes(input.spot);
+  const ceTimes = validTimes(input.monitoredCe);
+  const peTimes = validTimes(input.monitoredPe);
+  const synchronizedTimes = [...spotTimes]
+    .filter((time) => ceTimes.has(time) && peTimes.has(time) && time + timeframe <= input.asOfSeconds)
+    .sort((a, b) => a - b);
+  const completed = new Set(synchronizedTimes);
+  const keep = (bar: Candle) => completed.has(bar.time);
+  return {
+    spot: input.spot.filter(keep).sort((a, b) => a.time - b.time),
+    monitoredCe: input.monitoredCe.filter(keep).sort((a, b) => a.time - b.time),
+    monitoredPe: input.monitoredPe.filter(keep).sort((a, b) => a.time - b.time),
+    completedCandleTimes: completed,
+    cutoffTime: synchronizedTimes.at(-1) ?? null,
+    synchronizedTimes,
+  };
+}
+
 function finitePositive(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
@@ -154,13 +265,18 @@ export function buildFundFlowPreparation(input: {
   referencePeInstrumentKey?: string;
   monitoredCeInstrumentKey?: string;
   monitoredPeInstrumentKey?: string;
+  provenance?: ForecastProvenance;
+  validationStatus?: ForecastValidationStatus;
+  validationCheckedAt?: string;
+  validationErrors?: string[];
+  validationRevision?: number;
 }): FundFlowPreparation {
   if (!finitePositive(input.previousClose)) throw new Error('Previous close must be a positive finite number.');
   if (![input.referenceCePremium, input.referencePePremium].every((value) => Number.isFinite(value) && value >= 0)) throw new Error('Reference premiums must be finite non-negative numbers.');
   if (!input.expiry) throw new Error('A verified option expiry is required.');
   const { fundFlow, ceStrike, peStrike } = snipperInputLevelsFromClose(input.previousClose);
   const premiumSnipper = snipperValueFromPremiums(input.referenceCePremium, input.referencePePremium);
-  return {
+  const preparation: FundFlowPreparation = {
     strategyId: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID,
     strategyVersion: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_VERSION,
     formulaId: 'fundflow_nearest100_opposite_premium_2611',
@@ -178,6 +294,12 @@ export function buildFundFlowPreparation(input: {
     levels: { h1: fundFlow + premiumSnipper, h2: fundFlow + premiumSnipper * FUNDFLOW_FACTOR, l2: fundFlow - premiumSnipper * FUNDFLOW_FACTOR, l1: fundFlow - premiumSnipper },
     tolerancePoints: Math.max(0, input.tolerancePoints ?? DEFAULT_OPPOSITE_PREMIUM_TOLERANCE),
   };
+  if (input.validationStatus) preparation.validationStatus = input.validationStatus;
+  if (input.validationCheckedAt) preparation.validationCheckedAt = input.validationCheckedAt;
+  if (input.validationErrors) preparation.validationErrors = input.validationErrors;
+  if (input.provenance) preparation.provenance = input.provenance;
+  if (input.validationRevision !== undefined) preparation.validationRevision = input.validationRevision;
+  return preparation;
 }
 
 function validateIdentity(identity: FundFlowContractIdentity, expected: { role: FundFlowContractIdentity['role']; optionType: FundFlowContractIdentity['optionType']; symbol: SymbolId; expiry: string; strike: number }) {

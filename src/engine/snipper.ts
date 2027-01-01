@@ -1,4 +1,5 @@
 import type { SymbolId } from '../types/trading';
+import type { ForecastProvenance, ForecastValidationStatus } from './fundflowOppositePremiumSniper';
 
 export const SNIPPER_STORAGE_KEY = 'niftydesk.snipper.records.v1';
 export const SNIPPER_RECORD_EVENT = 'niftydesk.snipper.record-updated';
@@ -138,6 +139,11 @@ export interface SnipperRecord {
   peStrike: number;
   ce: number;
   pe: number;
+  validationStatus?: ForecastValidationStatus;
+  validationCheckedAt?: string;
+  validationErrors?: string[];
+  provenance?: ForecastProvenance;
+  validationRevision?: number;
 }
 
 export const SNIPPER_SEED: SnipperRecord[] = [

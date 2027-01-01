@@ -9,7 +9,13 @@
     ],
     "strategies": [
       "vwap_orb",
-      "sniper"
+      "sniper",
+      "pattern_engulfing_bullish",
+      "pattern_engulfing_bearish",
+      "pattern_morning_star",
+      "pattern_evening_star",
+      "pattern_hammer_pinbar",
+      "pattern_shooting_star"
     ],
     "timeframe": "5m",
     "lots": 1,
@@ -131,2004 +137,2000 @@
   ],
   "logs": [
     {
-      "id": "a16238f8-f6f7-4593-9ec4-3ea5e2241473",
-      "time": 1798780621,
-      "level": "skip",
-      "symbol": "BANKNIFTY",
-      "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
+      "id": "232a267b-853f-4f84-aee9-296ccfc119a4",
+      "time": 1798805389,
+      "level": "info",
+      "message": "Updated config: PAPER mode · NIFTY50, BANKNIFTY · VWAP ORB, Spot Sniper, ENG+, ENG-, M-STR, E-STR, HMR, S-STR · 5m"
     },
     {
-      "id": "dab4c1e0-03aa-48f6-9ac4-6094023128ed",
-      "time": 1798780590,
-      "level": "skip",
-      "symbol": "NIFTY50",
-      "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
+      "id": "785a6552-1ad3-4c9f-8a67-6db0f0d831c1",
+      "time": 1798805355,
+      "level": "risk",
+      "message": "KILL SWITCH · All automated entries stopped across Algo Desk and 5m Pair Watch. Existing broker positions remain in Upstox."
     },
     {
-      "id": "f93b77d9-be04-480f-9d5d-9936e2559b51",
-      "time": 1798780575,
+      "id": "4c315f43-e4d4-4a30-8a1c-3954c8db3eda",
+      "time": 1798798812,
       "level": "skip",
       "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "87a51876-4597-4167-b353-59eb6c77e897",
-      "time": 1798780531,
+      "id": "d1b19136-290a-40a1-98c2-f19d3f99cec2",
+      "time": 1798797582,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "9304d76e-a81d-477a-87e0-f64ad1ac7cc7",
-      "time": 1798780486,
+      "id": "9b4a462e-790c-4e29-94da-c83788080d10",
+      "time": 1798797567,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "432f62ee-2698-4f4e-b9f1-b06e3bd8dc25",
-      "time": 1798780471,
+      "id": "a0cf59b5-fd74-4548-b452-cf36a8cd3092",
+      "time": 1798797551,
       "level": "skip",
-      "symbol": "BANKNIFTY",
+      "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "b2b199fc-029b-48ed-b11b-2ffb61b56289",
-      "time": 1798780441,
+      "id": "0922735a-d348-45b1-be53-2bbc1dcb51ff",
+      "time": 1798797536,
       "level": "skip",
-      "symbol": "BANKNIFTY",
+      "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ada81f1a-ce7d-4426-bd00-0f005da549eb",
-      "time": 1798780426,
+      "id": "5cdfe1eb-fe7d-4542-84bc-2da01b4e044c",
+      "time": 1798797521,
       "level": "skip",
-      "symbol": "BANKNIFTY",
+      "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d6be2280-2f50-43be-adb6-a07f262bf77a",
-      "time": 1798780412,
+      "id": "50c6df23-a4b6-46af-ba4d-70a907d06835",
+      "time": 1798797507,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "40b0d9be-dddf-459b-acc0-cb530f4a8b04",
-      "time": 1798780396,
+      "id": "b5f2869a-8d7e-422e-9309-74e32465d234",
+      "time": 1798797492,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "1c545810-710c-43f1-afe1-7cf357864283",
-      "time": 1798779852,
+      "id": "6e29ce83-5e00-463e-b44c-e10ef06f0c58",
+      "time": 1798797477,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "90c0a942-e6ce-4e35-b892-ab29c0e50b9d",
-      "time": 1798779837,
+      "id": "0bf87c29-8e7a-466d-97c8-8cdba623b07d",
+      "time": 1798797462,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "47d618c9-981f-48dc-b61f-7f5b92cd15f2",
-      "time": 1798779807,
+      "id": "0ded6905-92dd-42ec-a75e-f4c86f92dd07",
+      "time": 1798797447,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "79a374fc-4199-4539-b3c8-3067c2deaaf5",
-      "time": 1798779777,
+      "id": "55f426c2-e474-41af-9c2a-b0aba696ee65",
+      "time": 1798797432,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "437d93f3-3343-427e-a13f-7a60371bfe62",
-      "time": 1798779762,
+      "id": "3c989c5b-63d5-40fc-b3e7-a2b6c62e30a9",
+      "time": 1798797417,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "2fcac30c-06a4-4556-9e60-b108ebc2f369",
-      "time": 1798779747,
+      "id": "40d0efc2-debc-408e-a8f9-9b9fe29ef81a",
+      "time": 1798797402,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "2e4f9a5c-874f-4cf4-a3f8-7f9d75896184",
-      "time": 1798779732,
+      "id": "e2cc444d-0dbf-4ed8-ac82-01d020ca7c28",
+      "time": 1798797372,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "305e324d-cf4f-4cb4-a767-5d47b852fc23",
-      "time": 1798779717,
+      "id": "9dac8aad-477a-4936-b1d7-3af3cba79858",
+      "time": 1798797357,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f186baa6-9b0a-477e-819f-baaebf77e3e1",
-      "time": 1798779702,
+      "id": "5c0fae5a-182d-48aa-9ae6-75609cc32497",
+      "time": 1798797341,
       "level": "skip",
-      "symbol": "BANKNIFTY",
+      "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ed5d4ff3-b7a9-41c1-bf0a-3e891c383540",
-      "time": 1798779687,
+      "id": "a69dddd6-b5dc-4dc5-b5d6-ffb5869111ff",
+      "time": 1798797327,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "b7c0cf50-52f5-408b-b3f5-dc7a1dc66fea",
-      "time": 1798779657,
+      "id": "196ed628-3354-4088-af1c-7415b9bc0aa5",
+      "time": 1798797317,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "e84caaa1-c1e6-4dde-8d4d-7744559e0e33",
-      "time": 1798779642,
+      "id": "f23fb564-9e9f-4845-afc7-04b04ceea032",
+      "time": 1798797316,
       "level": "skip",
-      "symbol": "BANKNIFTY",
+      "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
+      "message": "Dual-Side Sniper blocked: underlying feed is yahoo_live; broker-only execution is fail-closed."
     },
     {
-      "id": "0e07b591-c66d-4b8b-9937-279b59f485e4",
-      "time": 1798779627,
+      "id": "a8dc0280-7a12-4943-91f0-e249e441de11",
+      "time": 1798792428,
       "level": "skip",
-      "symbol": "BANKNIFTY",
+      "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
     },
     {
-      "id": "4611e214-5818-4995-8d61-8ed7d6ae8fc4",
-      "time": 1798779612,
+      "id": "753eb77e-51b6-4a25-9dc4-c6ca07f1bfbe",
+      "time": 1798792383,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "9d1f5c27-4aec-450e-8152-dba137c10cd8",
-      "time": 1798779567,
+      "id": "1b320786-cfcb-452c-8254-84ba67fd4cc5",
+      "time": 1798792368,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "cda3f9c6-f7f2-4470-a7a5-11f304e0d5bc",
-      "time": 1798779537,
+      "id": "e29ef19b-10d8-4173-9646-9ba3bc76582e",
+      "time": 1798792323,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "fba04050-2ec9-4202-95e9-3b2f20b5886d",
-      "time": 1798779492,
+      "id": "4c17b55c-ef7e-4a4d-b64c-6a895a47ec12",
+      "time": 1798792309,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "6fb77091-2807-45a8-bd3b-b2f97628c101",
-      "time": 1798779477,
+      "id": "65254f5c-e330-4ba1-afbd-bb1a3ee9c6ad",
+      "time": 1798792278,
       "level": "skip",
-      "symbol": "BANKNIFTY",
+      "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "1a9b8e0c-1f68-461d-8887-f4ccc83f60da",
-      "time": 1798779447,
+      "id": "ee0b6a3e-4e77-4dcd-8f2b-e725d187765e",
+      "time": 1798792248,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "b30837ce-aa67-417d-a8cf-ba2742442a06",
-      "time": 1798779432,
+      "id": "31c547d4-71f2-4ae7-bd6a-10cfbd7c6960",
+      "time": 1798792219,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "5ca5cbd6-d7d1-4107-b3e5-078577b5058a",
-      "time": 1798779417,
+      "id": "550685eb-10eb-4eb2-b757-8ee1280cfe63",
+      "time": 1798792199,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "7da916f5-0fea-4cbc-82e0-955979215d61",
-      "time": 1798779402,
+      "id": "878fd651-e44d-4859-b31c-d16740aeb43c",
+      "time": 1798792199,
       "level": "skip",
-      "symbol": "BANKNIFTY",
+      "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
+      "message": "Dual-Side Sniper blocked: underlying feed is yahoo_live; broker-only execution is fail-closed."
     },
     {
-      "id": "060a1aac-5fa0-4b44-b7ae-770992ad939f",
-      "time": 1798779327,
+      "id": "2c58ff12-8ea2-4f4f-b08f-4ff25b155b93",
+      "time": 1798792159,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "86d77ad3-3523-4e2b-9624-b5b85052d6ae",
-      "time": 1798779312,
+      "id": "2ea07b7b-b7e3-4acb-9f35-fa02209602d3",
+      "time": 1798792144,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "a4f24cda-6503-4286-a398-7e014cdce509",
-      "time": 1798779290,
+      "id": "1ecc9697-89dc-443e-b2b0-4f8325ce3b2d",
+      "time": 1798792129,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "68baf38a-97c5-4344-9926-fd3124397862",
-      "time": 1798779275,
+      "id": "4ed1f5d1-3f83-477e-97fd-936bd65a822a",
+      "time": 1798792054,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "22d00ee2-0309-4598-9644-e86ebabfab59",
-      "time": 1798779260,
+      "id": "11bb32fd-6862-4887-abfc-25dd6be21c36",
+      "time": 1798792024,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "1bb02195-bee3-4455-8954-016b3c966e7b",
-      "time": 1798779245,
+      "id": "f1962a36-3710-4abd-a22e-0fe7b168075d",
+      "time": 1798792008,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "39911b4e-b541-4b02-aee5-46689e3dde75",
-      "time": 1798779200,
+      "id": "99adde01-2649-4bb3-bebc-d85fbaf03a22",
+      "time": 1798791993,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d6bf9897-8846-4785-b3b0-a1d9bb6e78c0",
-      "time": 1798779185,
+      "id": "fa4d821c-d113-4a34-b4b5-d4201c98d5e3",
+      "time": 1798791963,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "449a9afa-8450-4281-8b32-cda85dc1cba2",
-      "time": 1798779170,
+      "id": "abe7c50e-20a9-4651-9e16-2bc70f0f69f1",
+      "time": 1798791948,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "b8296a0a-baa6-45e5-b8d8-7d43beb2c217",
-      "time": 1798779155,
+      "id": "de6276b3-a036-4bbc-aad9-8d7f007864d2",
+      "time": 1798791933,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "252d469f-e392-47dd-99d8-72fbaafbdbd9",
-      "time": 1798779080,
+      "id": "b7bea2e8-2afe-4f0f-b0ce-b4aeae47e4b9",
+      "time": 1798791889,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "0b4bc0d3-7e65-4993-b179-97fdf8999434",
-      "time": 1798779050,
+      "id": "9223b4c0-f287-4576-9ace-232f3cf20444",
+      "time": 1798791858,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d2fd786c-2bd5-4685-85f8-25982a54c71d",
-      "time": 1798778990,
+      "id": "7e1604bc-03f3-4917-9757-deafc791fcd8",
+      "time": 1798791813,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "61ebacac-a597-48c4-a74e-dbc45d9c3adf",
-      "time": 1798778975,
+      "id": "8604fd5d-3aee-4d60-bcea-3ccd88d85d72",
+      "time": 1798791797,
       "level": "skip",
-      "symbol": "BANKNIFTY",
+      "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d3580a2d-6928-4831-973f-de6ceb2d71aa",
-      "time": 1798778960,
+      "id": "84b0a27d-2835-43b9-8f1e-88436769daee",
+      "time": 1798791783,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d333fd0b-9a16-479b-82cc-7a4062ef46d4",
-      "time": 1798778945,
+      "id": "eb824370-4ac6-447e-9063-f76045ad6c06",
+      "time": 1798791767,
       "level": "skip",
-      "symbol": "BANKNIFTY",
+      "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
     },
     {
-      "id": "6af6b671-7546-4142-ab0f-e5d1bb6fc9a3",
-      "time": 1798778930,
+      "id": "491a9ca5-a4a3-4ac5-9107-5b70d9950e38",
+      "time": 1798790770,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ffcc5e23-1105-4bf9-85a0-e312bd491ef0",
-      "time": 1798778840,
+      "id": "ace7bd2c-7a9d-4003-9bca-f663a6b55012",
+      "time": 1798790740,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f6b5be91-e3bf-45e9-a9f9-7a545c0d8b38",
-      "time": 1798778825,
+      "id": "72a5f1af-1d44-4264-83d0-76d631b40d62",
+      "time": 1798790680,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "026ebf3e-735a-45ac-8578-099c7632a2ed",
-      "time": 1798778810,
+      "id": "0a118291-b659-4cc9-86bb-be9af550333f",
+      "time": 1798790605,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "25e1d00e-492a-424e-9a6f-ec87e4c9774f",
-      "time": 1798778795,
+      "id": "5348cc2c-f91e-4229-bb12-0e88428df703",
+      "time": 1798790590,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "cdd58619-62fc-4fbd-89ca-bf85029dff79",
-      "time": 1798778780,
+      "id": "8cd7771c-6145-4831-910e-3cac5b659109",
+      "time": 1798790560,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d288e3de-b376-4645-8e22-bcca09511830",
-      "time": 1798778765,
+      "id": "c46b0b59-9113-4dc6-96d4-525142dabb1d",
+      "time": 1798790545,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f2ed7612-3e7e-4594-998e-5da8a61875c0",
-      "time": 1798778750,
+      "id": "bf63e5a2-bbfc-40ad-849a-f236111d37b9",
+      "time": 1798790532,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "aa9f3a86-9b57-4947-8da2-24d94cc0a3b1",
-      "time": 1798778735,
+      "id": "7ca9a5ac-041b-4388-bd6e-1ccd35a07051",
+      "time": 1798790500,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "3aca8520-9c10-4cbe-b074-c679b601c102",
-      "time": 1798778690,
+      "id": "0be2c74d-b9b6-4d8e-891a-87ba21e278f3",
+      "time": 1798790455,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "dc12ad07-08a3-4909-9a10-204d371842c9",
-      "time": 1798778660,
+      "id": "7e3099dd-83e1-4bfd-9614-973753cdef3e",
+      "time": 1798790395,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "61969275-1e2f-49b1-8b4b-c53270463000",
-      "time": 1798778645,
+      "id": "69957125-a828-43dd-b279-26c09d05bdd0",
+      "time": 1798790380,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "633efd28-ff98-4d99-82b5-705c4e58123a",
-      "time": 1798778614,
+      "id": "40949307-c988-4db2-9cf7-d98fcb58a4da",
+      "time": 1798790365,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "2209f00d-d9cf-4cf6-b3f1-08a896ee13f5",
-      "time": 1798778554,
+      "id": "80482330-d792-4e07-b3f4-5753ed27de1a",
+      "time": 1798790350,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "39808c21-5acb-4bd1-af39-59a9324846ee",
-      "time": 1798778389,
+      "id": "ce44f072-98a6-422b-8cda-1d0c57be67f5",
+      "time": 1798790320,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "189aff45-a446-4644-b351-19c1b8679730",
-      "time": 1798778374,
+      "id": "145e6f99-97f0-4183-bf1d-5f5a1ebbd9ad",
+      "time": 1798790305,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f1d3c8f5-3c2a-417a-bafa-64ec4363fb40",
-      "time": 1798778359,
+      "id": "5fd21703-846b-45ab-acc4-65872df6b5b1",
+      "time": 1798790290,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "2024a4bf-2fa4-4027-ab30-f061667e73d4",
-      "time": 1798778269,
+      "id": "b7083eeb-c68e-47c7-be69-d06972377c81",
+      "time": 1798790275,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "aeb25640-c2e7-45c9-ae17-409939a7c448",
-      "time": 1798778254,
+      "id": "2625b4d9-293a-46c3-8d60-d90cd94068bb",
+      "time": 1798790245,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "68fea93b-5e62-42e6-901f-ae287981a1e8",
-      "time": 1798778224,
+      "id": "e7c936d8-d438-4d8d-92c2-26f782e0bcfb",
+      "time": 1798790230,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "91873fdb-5263-414f-bed7-3c3ded261962",
-      "time": 1798778209,
+      "id": "459171b3-4bc9-496f-9655-4e03eb110da1",
+      "time": 1798790185,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "0dd3de7a-f394-4fdb-a600-5d232af63468",
-      "time": 1798778194,
+      "id": "cce1944b-56a3-4c47-9bc7-fc7a58d5ce2c",
+      "time": 1798790170,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "eccca04c-a2d9-4764-a5cc-7ca9b941b1db",
-      "time": 1798778179,
+      "id": "94390df6-92bb-41dc-983c-e9f7c4539f4e",
+      "time": 1798790140,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "4d108df3-c2f7-4a7a-ab7e-460cf42baeea",
-      "time": 1798778165,
+      "id": "876c873b-f61d-4e5f-bd02-c431a84db053",
+      "time": 1798790095,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "200b0185-94b6-4d49-800b-9ac5e95af6d6",
-      "time": 1798778149,
+      "id": "533f9dcc-6396-4744-b6a5-ecd2b6c348f0",
+      "time": 1798790080,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "bf91a49a-5e6f-40bd-87ae-b991859f1c7d",
-      "time": 1798778119,
+      "id": "9978cd0a-65e7-4ce2-879b-e264175dd8d6",
+      "time": 1798790065,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f6cdcfc9-5650-45ca-aec5-c5e71f97fce3",
-      "time": 1798778089,
+      "id": "9e77d8b9-6e77-49a1-9418-5259ec1c9e5e",
+      "time": 1798790035,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "aeee11d6-60d2-4a89-89c2-68e7faf97278",
-      "time": 1798778074,
+      "id": "17e25d43-ac8f-4ca0-8e90-fb7eeb49b877",
+      "time": 1798790020,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "e15755a3-a575-49a1-aac7-c9a9f8b744f5",
-      "time": 1798778059,
+      "id": "4cbd2905-e6cc-414c-b061-a42cb53b2fd7",
+      "time": 1798789945,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "3c8a0ada-ba00-4ea5-914f-e8321ca25595",
-      "time": 1798778044,
+      "id": "800c0213-5771-4342-9ab8-b30950b8a97d",
+      "time": 1798789915,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "109fcbaa-868c-4004-925a-a1dcb9efac7e",
-      "time": 1798778029,
+      "id": "d5e64413-4b6f-4a1c-b417-54e595bcafa8",
+      "time": 1798789900,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "99962d1a-25cb-46ce-956e-233ddc2984ec",
-      "time": 1798778014,
+      "id": "b0f98888-3cb2-437b-91a9-c2cc7226f4b0",
+      "time": 1798789885,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "9f668c28-65cf-4a2b-b961-47c5b8893bcc",
-      "time": 1798777954,
+      "id": "015ac5c3-04d1-4b7d-866c-02ec3430ec70",
+      "time": 1798789855,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "be9f4d06-84a3-4598-98ad-e765e971bb39",
-      "time": 1798777939,
+      "id": "26bcb0a4-3c3b-4c44-b821-3751c253f853",
+      "time": 1798789795,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "59fc9847-5336-41bb-acbd-10125acfa0f6",
-      "time": 1798777924,
+      "id": "4b792a86-6536-46e8-b3c7-bd5bb163a18c",
+      "time": 1798789765,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "45218d44-4e20-4c09-ada0-b098beb868ab",
-      "time": 1798777910,
+      "id": "d6ad7556-d90b-416a-8289-43dcad63f7b4",
+      "time": 1798789750,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "a267fbbd-269e-49b4-bcd7-cd7e52e4620a",
-      "time": 1798777864,
+      "id": "5105ceb2-7295-42a3-9ac0-efc61876402e",
+      "time": 1798789735,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "38f2cd71-e8be-4098-bd4a-d26f35f6099b",
-      "time": 1798777819,
+      "id": "ad4f9c97-7f99-4c9a-9cff-5a0ccc93c893",
+      "time": 1798789720,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c306a46c-f238-4167-ab21-b19b92791813",
-      "time": 1798777729,
+      "id": "15a21152-990e-4752-9799-1a97e35df8e4",
+      "time": 1798789705,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "b70b1086-c86e-44c3-865f-baaaef1edc11",
-      "time": 1798777699,
+      "id": "26ffb63f-b703-4c24-acf5-fd5a96a0120e",
+      "time": 1798789645,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "64264225-6144-4096-ade7-738011fb84d6",
-      "time": 1798777639,
+      "id": "62ffc215-f527-4d9b-aeec-ee8e0eaf11b7",
+      "time": 1798789540,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "88f44362-edee-42a5-acc8-67b350b24cb6",
-      "time": 1798777624,
+      "id": "9c8adbc5-bef7-4b7f-acdf-0d9f3936c440",
+      "time": 1798789525,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "1af17a2e-8aae-4cad-bf29-cf8b711a02ec",
-      "time": 1798777519,
+      "id": "f9c73c86-67ab-4762-8c6e-402f37b19df7",
+      "time": 1798789510,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "50a5be39-ecbf-4509-87e1-6fe3c5a8bc23",
-      "time": 1798777429,
+      "id": "d49c5d02-9fb6-489f-87cd-724fdc288478",
+      "time": 1798789495,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ab1f7355-7970-4ad5-861f-39a36c11f22b",
-      "time": 1798777385,
+      "id": "46ea16ab-77f9-4e92-bd82-0d9007221fa3",
+      "time": 1798789465,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ef420ffe-e1e8-4db1-93b7-b26c90d1771f",
-      "time": 1798777355,
+      "id": "e88710ac-b5d7-4cfa-bbee-f9854c3f864a",
+      "time": 1798789450,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d2c3c9a4-288f-4897-8d31-d07c61936be6",
-      "time": 1798777340,
+      "id": "f88867c8-3868-45be-b7b4-a7381bc92cc7",
+      "time": 1798789435,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "8d338980-7707-45a7-815e-2434f1b057e6",
-      "time": 1798777309,
+      "id": "643ca24a-8eac-40cb-8c9a-3cb1fb9c7170",
+      "time": 1798789405,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "4fb7fe89-d076-4915-a690-68360f1f1892",
-      "time": 1798777279,
+      "id": "bcf5eb23-d485-4230-be2c-77e451c1f843",
+      "time": 1798789390,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "943c271d-ea7b-4097-9430-cee125949201",
-      "time": 1798777264,
+      "id": "d2108cc0-ebfd-4470-930f-6ca925db9539",
+      "time": 1798789375,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "e6e945c0-5e6b-4399-887d-00a228d38a74",
-      "time": 1798777219,
+      "id": "04385d24-d0fa-4ed6-a9d2-f89f96169d78",
+      "time": 1798789360,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "1f027148-89af-4d95-990d-50d560fe67fa",
-      "time": 1798777205,
+      "id": "cb9da8ef-db7c-4d89-9c09-ede36566e742",
+      "time": 1798789345,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "a468b78d-0476-44b2-b637-b254673b1b54",
-      "time": 1798777175,
+      "id": "57848934-1e86-4c55-9d75-cf923a5b0771",
+      "time": 1798789316,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c9cfb097-9137-4d00-9f3f-a0999216c0b6",
-      "time": 1798777160,
+      "id": "3552fe89-4f1f-4d03-92a2-9b59d4f09cc0",
+      "time": 1798789300,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f154425b-c59d-43db-be28-df7db20b1ec6",
-      "time": 1798777100,
+      "id": "be5289e2-81b2-458a-93a8-75d17ed32e44",
+      "time": 1798789285,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "77a5907d-1b23-4099-80c5-c4a9683d2925",
-      "time": 1798776988,
+      "id": "baf05bfa-95c8-4fbb-befb-1fda97a15acb",
+      "time": 1798789240,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f69565aa-afe5-4562-b19e-13f032cf7553",
-      "time": 1798776973,
+      "id": "5b047cc1-3167-4dea-a6b8-28579a64cb06",
+      "time": 1798789180,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "cee5ac1b-b045-4593-bd15-042f23b3cb65",
-      "time": 1798776913,
+      "id": "d7922b1a-93a0-4e2f-9648-06582446155d",
+      "time": 1798789165,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "bcf53116-3729-4b45-bdd6-ecdef900bcc4",
-      "time": 1798776823,
+      "id": "6dbfc9c4-249f-4f31-b775-68be64e34d53",
+      "time": 1798789120,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "b5a4ce29-9165-465f-a640-ff0bfe5fa312",
-      "time": 1798776658,
+      "id": "2efa5b8a-3827-4a2b-afdb-3f84d1ca3e11",
+      "time": 1798789105,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "68ca7400-4e24-4956-9366-e5674180459b",
-      "time": 1798776643,
+      "id": "2c85d34f-88dc-4984-9e73-aee4bde00f12",
+      "time": 1798789045,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "827cf46f-cf39-4d86-a139-eb99065847cf",
-      "time": 1798776612,
+      "id": "13f2cfdb-afd7-4ea8-be49-5c4112874fb5",
+      "time": 1798789015,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c5cc5181-835d-4634-95a0-704e4803c43d",
-      "time": 1798776487,
+      "id": "89a8b69f-c869-444b-a004-1c45dd4cd92a",
+      "time": 1798788880,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f6f3fd94-3f30-4bd3-9bca-5d8335ecf2e7",
-      "time": 1798776443,
+      "id": "f9dfbcde-d28b-4769-bf6f-e40f5c569ad8",
+      "time": 1798788835,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "e5ec4bf2-115b-4970-b99a-7a52be8f1f2e",
-      "time": 1798776352,
+      "id": "fe92d312-2c65-4f45-920a-7b8f82e2092c",
+      "time": 1798788820,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "63acbe9e-7e0c-4271-a8bf-f13715e5c3f0",
-      "time": 1798776292,
+      "id": "90092e56-8c76-47e8-b18b-dab56eb30189",
+      "time": 1798787686,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "52df418a-5d85-4e9d-9236-b470554199ca",
-      "time": 1798776247,
+      "id": "7ff52cba-21bc-48c4-b748-b288897dd10a",
+      "time": 1798787671,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "6a9c0297-748b-4aba-a027-8459370d0238",
-      "time": 1798776083,
+      "id": "06b203e9-30be-4c39-b3d2-bad4d99d24f8",
+      "time": 1798787656,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "7e5b51a2-6b51-4251-9100-ee2b58544d05",
-      "time": 1798775963,
+      "id": "ba77d972-f539-4cd0-8b26-a980d7ba0b98",
+      "time": 1798787641,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "64616bad-93cf-4edd-afda-7dc71fb005d2",
-      "time": 1798775948,
+      "id": "a2852688-b77a-4afb-8685-e7e1ba3d7326",
+      "time": 1798787611,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "01c732f2-848f-4fdc-88e4-d8464dbb4bed",
-      "time": 1798775903,
+      "id": "b9508047-6965-464a-a57a-b0b3762319f2",
+      "time": 1798787596,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "dfe03068-f1a2-4564-bfd5-68d8282e95d9",
-      "time": 1798775873,
+      "id": "d91505d4-526a-456c-b64a-508231fca459",
+      "time": 1798787581,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "211aabdf-fc89-44d5-9209-5aa2ac757929",
-      "time": 1798775843,
+      "id": "106da207-185c-4bd1-b257-b817ee8402d7",
+      "time": 1798787566,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "1020aac1-a3f6-4c0a-a069-8747b899f434",
-      "time": 1798775827,
+      "id": "1461a714-32f5-4d06-ab18-bf72b1485dfd",
+      "time": 1798787551,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "6da721c3-610f-4f33-815d-d3659292e296",
-      "time": 1798775813,
+      "id": "5aa65077-7638-4bfc-9e4b-3a85db3aaa2e",
+      "time": 1798787536,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "a5d48b6e-35ff-461e-985c-f9e211c8b60b",
-      "time": 1798775797,
+      "id": "fbe7abc2-3773-4c42-85a7-1ede71bf106e",
+      "time": 1798787521,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ea184bce-be2c-493c-a60c-fff983816585",
-      "time": 1798775782,
+      "id": "b4c4a183-033f-4c24-bf6d-448198003aa2",
+      "time": 1798787506,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "39906d06-2582-4934-b860-1ac5ec1a38c8",
-      "time": 1798775738,
+      "id": "dd3bdd70-18ca-466a-8203-495edeb9a533",
+      "time": 1798787491,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "25dbd45f-f0e5-4a01-a426-43dec29ca988",
-      "time": 1798775677,
+      "id": "584a17a0-60f2-471d-8573-9d057d81d08f",
+      "time": 1798787476,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "933372b4-d50f-4738-8f1e-e456d155bd79",
-      "time": 1798775632,
+      "id": "c037734f-cb63-4f1c-9880-b1876f9afee0",
+      "time": 1798787461,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "adaee1b4-dfa1-46d2-a70c-6a0e530f6cd1",
-      "time": 1798775587,
+      "id": "bf3a2290-07d8-4bc7-a496-06888e0b6c8f",
+      "time": 1798787446,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "89a702db-b068-4ef8-b1a6-f3d950299da7",
-      "time": 1798775573,
+      "id": "dc0c707f-01bd-4f87-82b4-861dab8d4f48",
+      "time": 1798787416,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c279dbcb-3d1f-4a90-8e62-0c9b91f99a04",
-      "time": 1798775542,
+      "id": "3ce10c13-dbf4-4794-85f4-cf2004c8d2df",
+      "time": 1798787386,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "b78f0139-643b-44d2-a0c6-84279901b08a",
-      "time": 1798775528,
+      "id": "53f8bfdf-609c-41b1-8193-6ce1aa2ea731",
+      "time": 1798787371,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c3cc4069-2295-4bbd-800c-7ebb1e5f8cd8",
-      "time": 1798775498,
+      "id": "1b74f240-28ff-46fa-a2fb-abbbb0cb82e9",
+      "time": 1798787356,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f2ee3463-8520-4055-856f-faa3ab7dfc5a",
-      "time": 1798775483,
+      "id": "9638bc37-7fce-49dc-aad0-088ea2c3825c",
+      "time": 1798787341,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "fcd9a5c3-da0d-49e9-91c9-3dc9d5c61d9e",
-      "time": 1798775392,
+      "id": "05c241c5-ad0e-4370-9b8b-ca7bff5d6c65",
+      "time": 1798787326,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "87ba9887-614b-4c43-931b-67f8f3cb4bfe",
-      "time": 1798775377,
+      "id": "e42d5f93-99a1-41d7-867e-77dc4ea73727",
+      "time": 1798787311,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "1a0a33e9-3599-404f-807f-7f39e4f6dfc0",
-      "time": 1798775363,
+      "id": "288586e6-828b-4d72-a5c9-86aac4b309c9",
+      "time": 1798787296,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ad2ba106-ad65-4507-ad0c-6db0827a0a71",
-      "time": 1798775362,
+      "id": "9572267f-1e1b-40bd-a5b2-eaa750f5bc87",
+      "time": 1798787251,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "b4842833-8192-40db-88dc-151e45b90f21",
-      "time": 1798775347,
+      "id": "8c218bf3-ee31-4db8-9aa7-45fd69f0c7e5",
+      "time": 1798787236,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "53600c1b-c5d3-4f3e-aeff-6d01f6d8c708",
-      "time": 1798775332,
+      "id": "58fee377-5049-4e04-a560-2b694506efe9",
+      "time": 1798787221,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "51f9144e-a8f7-4d9c-bf2f-b79498b0d5e5",
-      "time": 1798775317,
+      "id": "2240b28d-5781-4974-a2f5-cfc194301128",
+      "time": 1798787206,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ccc879ce-9e65-4078-bed7-cc9489d44e13",
-      "time": 1798775302,
+      "id": "e6a79c93-66c6-4ff6-8b8a-798748b361f9",
+      "time": 1798787191,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d92612d0-659b-4d9b-9bb2-ee4bb1a77555",
-      "time": 1798775287,
+      "id": "cb2e1210-8eaa-4382-895e-1980b0fc9766",
+      "time": 1798787176,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "7910cf71-d6dd-4ed0-8092-66b0a102d7d0",
-      "time": 1798775272,
+      "id": "c7181391-11e4-424b-b5dd-5bf9d607fb55",
+      "time": 1798787161,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "6d805482-d62c-4852-bbf5-324617487126",
-      "time": 1798775257,
+      "id": "76f4937f-8eda-4fbd-aa85-83cf2d8ab6c9",
+      "time": 1798787146,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "81dea02c-ee0f-46ee-bede-afc61502dade",
-      "time": 1798775243,
+      "id": "8a182d4b-7d79-4499-9554-985f9b270ad8",
+      "time": 1798787132,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "b4595743-5343-4f53-bcb6-e9112f88e91b",
-      "time": 1798775242,
+      "id": "3f6e4f2b-80bb-4a0c-bcca-b8904c94bd9f",
+      "time": 1798787117,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d9744969-487f-45b6-8e97-3297fc94f148",
-      "time": 1798775227,
+      "id": "21acd92e-a7e3-4684-b440-8a92a34e1b3e",
+      "time": 1798787101,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "fc5c26c5-84a5-4ed3-8225-43547abcf41a",
-      "time": 1798775212,
+      "id": "948dfa67-5e94-4cd8-8ebf-f9c25cb889eb",
+      "time": 1798787086,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "6a8df2e9-c440-4801-944f-1a2cc05645eb",
-      "time": 1798775197,
+      "id": "bdad590e-3511-4c82-8140-16f70a7373a6",
+      "time": 1798787071,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f9d37c38-f67d-42be-87df-df459d8d81cf",
-      "time": 1798775183,
+      "id": "7217c988-c7f3-4537-a5e4-74344cc29afe",
+      "time": 1798787056,
       "level": "skip",
       "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "7626b593-3e3e-487a-b22c-09a149cac4d3",
-      "time": 1798775182,
+      "id": "7968a952-84f3-4953-8df3-fc1ba94e3f79",
+      "time": 1798787041,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d2033a90-8a72-4ff9-a799-607879b9f2e5",
-      "time": 1798775167,
+      "id": "ae09637b-38ed-4ee9-993a-59b717a71dd5",
+      "time": 1798787026,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c187fd64-bf53-4ba4-b8be-594c003e9a2c",
-      "time": 1798775152,
+      "id": "09e8420c-9621-47bd-8ab5-0af0da8bdec1",
+      "time": 1798787011,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "78e0cd83-d163-4d09-b5fb-40eefc519915",
-      "time": 1798775137,
+      "id": "8a084d4b-cc51-4a02-a160-efbc06a9b6c4",
+      "time": 1798786996,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "265ce46e-b37a-407d-9c1e-8db8eb22ebbb",
-      "time": 1798775122,
+      "id": "bc683f67-a2a8-42d4-9483-0921e87a8319",
+      "time": 1798786981,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Synchronized option candles are stale."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "738fed2b-0724-46b5-8810-3d9eb110b4c7",
-      "time": 1798775107,
+      "id": "c59a042a-38a8-4967-82c0-32d79a6971ac",
+      "time": 1798786966,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "74f06676-29fd-4de2-a5f9-d620b02099c3",
-      "time": 1798705359,
+      "id": "79522407-a4e9-4cf1-acb4-995318f75f1b",
+      "time": 1798786951,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c96e0fd2-0c9a-46c7-8054-958f2f486e11",
-      "time": 1798705344,
+      "id": "74b1cb3d-cb7c-4372-a155-1340353402b7",
+      "time": 1798786936,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "eb8f455c-4139-465a-8075-f5ca1fbb057f",
-      "time": 1798705328,
+      "id": "c2c2e22e-ae56-44df-8a4e-90d29e624261",
+      "time": 1798786906,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "710ded2c-9ec6-4a85-9214-a5eb4deb5fce",
-      "time": 1798705314,
+      "id": "9994dd49-6ca6-48b9-a5a0-e171dc4b0e17",
+      "time": 1798786891,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f389194a-8550-428b-ae46-a0e325dd80ae",
-      "time": 1798705299,
+      "id": "447fec40-b2fb-456e-a9a5-2dc224ab4f26",
+      "time": 1798786877,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ce91e560-ab10-45fa-b9b9-0dcb000f5275",
-      "time": 1798705284,
+      "id": "5c79804d-0dfa-4096-988d-eafc13703f7e",
+      "time": 1798786861,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "da17285b-2c5c-4469-9bf4-fd4c380624cb",
-      "time": 1798705268,
+      "id": "ddad5107-41f3-4320-a96f-17aade1174cb",
+      "time": 1798786846,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "a986c159-2648-42b7-9a15-d009b2effbcf",
-      "time": 1798705253,
+      "id": "9445141e-e6c5-4ffa-86ce-edfdfe35f103",
+      "time": 1798786801,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "0d1e51b9-cac6-496a-8ab8-5592da561f4f",
-      "time": 1798705238,
+      "id": "7ea397eb-b3b1-4ffa-ba3a-ffb2a7bf8653",
+      "time": 1798786786,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "e9711c92-3f6b-4528-bc23-0b23458bc4a9",
-      "time": 1798705224,
+      "id": "ebc78435-d6f4-4a2c-adb8-7b9a5bc975f7",
+      "time": 1798786771,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "bf56be14-4ce2-4884-b731-d42181ae570e",
-      "time": 1798705208,
+      "id": "636bb3ce-6daf-41a1-bc03-459202ca8e8b",
+      "time": 1798786711,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "0be8511c-e11f-45e1-b96b-e3e95b7b0895",
-      "time": 1798705194,
+      "id": "c0f1b9d7-1bdc-4c77-ba1c-72041271d9fd",
+      "time": 1798786696,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "036fdbc2-d4da-4bef-bfa3-5aefd9a1fbe9",
-      "time": 1798705178,
+      "id": "01b90af3-a20f-4608-b861-e94fc0dbcfbf",
+      "time": 1798786651,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "22901a57-daa2-4616-b7ff-79f570f619a3",
-      "time": 1798705164,
+      "id": "7d4237ec-bdae-4a52-9350-45278e03ef71",
+      "time": 1798786636,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "4ea7ae71-3eb7-4716-ad97-c7024968d4f0",
-      "time": 1798705148,
+      "id": "04a901d3-91bf-4aa3-a6e0-40e51f6c72cd",
+      "time": 1798786606,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "65d7d4ae-29e5-48b7-bfe6-0176983c1dc4",
-      "time": 1798705133,
+      "id": "c78c578a-0cbd-46e9-8a10-04b18e3397d6",
+      "time": 1798786591,
       "level": "skip",
       "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
     },
     {
-      "id": "b434713d-7bed-428e-a3a7-2a5f5ffe1c38",
-      "time": 1798705118,
+      "id": "d53723e6-fb63-467b-8380-69953b7258d7",
+      "time": 1798786524,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d6ee6b13-4964-405e-a533-dc99dd9054f6",
-      "time": 1798705103,
+      "id": "5b03e4bd-6d0c-403f-9c21-d5554dac59b9",
+      "time": 1798786501,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "a6ee2774-866b-4aac-86d3-054c5303a4f4",
-      "time": 1798705088,
+      "id": "2f132ecb-cc55-452d-8399-6960c386db7a",
+      "time": 1798786486,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "e8c35ef5-137c-47b3-8e89-f621d6cc9b87",
-      "time": 1798705074,
+      "id": "68cc6c44-5afe-41df-b613-a0c2cb2b5695",
+      "time": 1798786456,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "e02ebbdc-c396-4c2d-92b4-01c522eba7fb",
-      "time": 1798705058,
+      "id": "92f6e383-d89c-4453-b6f5-3af40f26db8c",
+      "time": 1798786411,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f4384368-6035-436e-9767-bf2ad1b6ac6a",
-      "time": 1798705044,
+      "id": "a953d544-936d-41f2-90f6-2448ea8d325e",
+      "time": 1798786396,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "17c6f1d9-a7d2-44e7-93a9-a96e299fdd3f",
-      "time": 1798705029,
+      "id": "25cc88aa-19b5-49e4-9b23-d3b6ef0da032",
+      "time": 1798786351,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "a7390e55-fb44-485b-a9d0-bf65714778f0",
-      "time": 1798704984,
+      "id": "d347438e-4f6d-4c5a-a2e8-5286d6ee4dfa",
+      "time": 1798786336,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "a24e8a4a-0f67-4bfd-a40e-43bc5bd558b8",
-      "time": 1798704968,
+      "id": "3dfba22a-a6d9-443d-a400-96f1da6eea56",
+      "time": 1798786246,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "cdb80206-18cd-4c91-b295-85f5cf780b3c",
-      "time": 1798704954,
+      "id": "731be7a9-565d-4b34-baaa-9a6141e89a75",
+      "time": 1798786216,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "2556c298-6f8c-4e7d-9164-b17859f1e209",
-      "time": 1798704938,
+      "id": "0a08788c-6ec0-42f6-98e4-2e8d99bd3a5f",
+      "time": 1798786201,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "460b4ce8-eed2-45a5-aabc-f1fc36fd5aa2",
-      "time": 1798704924,
+      "id": "80864bf9-91d8-4294-85d1-0b320652a646",
+      "time": 1798786186,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "43e6b1e3-dbac-4078-a9eb-f648e4791630",
-      "time": 1798704908,
+      "id": "62058b05-e19e-4f86-b58b-b906368ec802",
+      "time": 1798786156,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "e008d8f7-06d7-4502-b320-8e8815225b0e",
-      "time": 1798704893,
+      "id": "ee53ec47-2c91-48dc-a120-b923a6d52980",
+      "time": 1798786126,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "a8c8b516-d75e-4ac5-ad5a-2c5dba09dbc9",
-      "time": 1798704878,
+      "id": "c9436d8b-b993-4daa-b089-b8de9aa6c2d5",
+      "time": 1798786051,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "eb79b837-1820-4cbe-93cd-fab4c01a5bca",
-      "time": 1798704863,
+      "id": "21fbd3b9-efc5-48e2-9c63-1ff437599c62",
+      "time": 1798786036,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "259b5135-c327-4b64-b92f-6c5262d0fcbd",
-      "time": 1798704848,
+      "id": "afafff8f-3694-4630-94c3-c4491bfccf19",
+      "time": 1798786021,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c2947da2-f313-4373-9570-fc52041f113b",
-      "time": 1798704833,
+      "id": "18a65bcc-18c1-442f-b34f-86d0e30ddd4b",
+      "time": 1798786006,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "2ce7880a-99c6-4c8c-b751-ff6a24bd39ef",
-      "time": 1798704818,
+      "id": "f82c9515-d9af-4b98-9872-cd06ffd7aada",
+      "time": 1798785991,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "99d1849a-a143-4dec-9025-10231ff26b22",
-      "time": 1798704804,
+      "id": "6528b028-927f-433c-a046-1e2c914abbe7",
+      "time": 1798785961,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "99d0261e-f8e0-4118-b7ae-6526601f37f2",
-      "time": 1798704788,
+      "id": "0471b90a-0953-4f9a-9f6e-0aef415476f9",
+      "time": 1798785932,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "eb77a361-ca8a-42ae-985f-0a6c21d9cd3f",
-      "time": 1798704773,
+      "id": "27ab13bd-29cf-4dd2-bd23-cfed64f7129d",
+      "time": 1798785916,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "777fd4d2-ec58-4ebc-9ba9-ad234126f761",
-      "time": 1798704758,
+      "id": "b92cd1c2-d213-4b50-9960-fef0357fc1fd",
+      "time": 1798785901,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "2de832bf-59a1-4d7d-87cc-73564b370b32",
-      "time": 1798704743,
+      "id": "3e1e302e-35cd-4076-ad9b-84c0da02c149",
+      "time": 1798785886,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c6bad3b8-d6f8-47bc-b940-826fba1886b9",
-      "time": 1798704728,
+      "id": "a6d5c276-edb5-49f4-b4c8-168129cf99c8",
+      "time": 1798785856,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "e7737a06-59a5-4185-89fa-7ea876867840",
-      "time": 1798704713,
+      "id": "41277bbf-bbff-4c96-a28c-f23d03469d0e",
+      "time": 1798785841,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c7c8166f-baa5-4ed3-a0b6-36c3ba2d22fb",
-      "time": 1798704698,
+      "id": "c27cbaa3-769a-42d3-946a-ad7333656f67",
+      "time": 1798785826,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "0c44f9dc-3988-4aa5-94d5-24b0b7d8adfa",
-      "time": 1798704683,
+      "id": "2ff6f969-f79d-4c8e-a807-7824b6e18e31",
+      "time": 1798785796,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "b220eeb6-aaf9-4687-b205-c11140aa8558",
-      "time": 1798704668,
+      "id": "5da29c93-fa30-4612-989c-40c4d46b656e",
+      "time": 1798785766,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "4f445c8e-f5a6-488c-bf6a-b1f91b332284",
-      "time": 1798704653,
+      "id": "7e6c6459-3011-4fb3-869f-a15e39828df1",
+      "time": 1798785751,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ce810163-93bf-4321-8d09-cbfcaaa8933e",
-      "time": 1798704638,
+      "id": "7dd5dc1f-0edc-444b-9988-b776f7c9940f",
+      "time": 1798785721,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "1d5f15dd-2468-4c17-b518-a37b466496f3",
-      "time": 1798704623,
+      "id": "4d65dec0-6274-458b-b089-7c7be44e4ea9",
+      "time": 1798785706,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "aa792762-16cc-49ae-9cc7-483c738fd0ab",
-      "time": 1798704608,
+      "id": "767b0ae0-c91d-4d39-8762-a2d6d0753170",
+      "time": 1798785691,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ba5699cd-66bc-4c64-9a05-e1b7c29ca001",
-      "time": 1798704593,
+      "id": "558d5c87-3c0e-4f62-90f3-9b0cb1f41635",
+      "time": 1798785631,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ce1f6102-882f-4c35-858b-be6a5e1fcddb",
-      "time": 1798704578,
+      "id": "9c1386d0-5c9c-4446-9de1-5d877b2cb062",
+      "time": 1798785616,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "6dc6d45a-6c36-4ae2-8870-4084ff2ae992",
-      "time": 1798704563,
+      "id": "6ac42128-9445-440b-94bb-3a139dcdbc07",
+      "time": 1798785601,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "8d33fbfd-8b90-49d8-9227-bc724c406931",
-      "time": 1798704548,
+      "id": "44925a22-bc05-4134-9b4d-e14379e9f84a",
+      "time": 1798785586,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "5699ee5e-56d2-411f-aa8c-b629a45da040",
-      "time": 1798704533,
+      "id": "8c6e2e20-ce01-4aa1-ba84-b6485bb323dc",
+      "time": 1798785556,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d4646866-897d-4ae4-a802-9f5b46135f56",
-      "time": 1798704518,
+      "id": "9d247e43-49a1-48b4-a252-aac7db08ecf6",
+      "time": 1798785541,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "bca06525-5b04-43e6-af34-efa813538ba5",
-      "time": 1798704503,
+      "id": "24a0cd70-1034-43ae-9ce3-5372a3c16bfc",
+      "time": 1798785526,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "b98e33d3-412d-4206-84e4-a0aac16bb513",
-      "time": 1798704488,
+      "id": "d28cacb5-7a5c-424d-95aa-8cdee2fb0d56",
+      "time": 1798785511,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "5f9fd1e6-666a-4908-9984-7ab631d62537",
-      "time": 1798704474,
+      "id": "da50f51a-62d4-4fec-af38-c5a04f18d818",
+      "time": 1798785497,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "931cab4d-8b1a-41bf-b2da-a1ed086645dc",
-      "time": 1798704458,
+      "id": "a4a215b1-1fd0-45c3-b362-8ee36a8be5c7",
+      "time": 1798785466,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "65803752-3cbd-4ae9-acb8-a30fe99eff2a",
-      "time": 1798704443,
+      "id": "ed359331-5276-4b88-98f5-5f1027b294f4",
+      "time": 1798785421,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "625ca704-a638-4f94-a759-3127bff7d8b1",
-      "time": 1798704428,
+      "id": "64e8d197-d69e-467a-8454-830d4d5f52ff",
+      "time": 1798785361,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "0ab6fade-fa74-4a97-808c-ae33c830b564",
-      "time": 1798704413,
+      "id": "a60daac8-f559-4ed9-af6d-a28e078a9e28",
+      "time": 1798785331,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "911eaa34-45db-424b-ad4a-312074ebc32d",
-      "time": 1798704398,
+      "id": "522f1ef6-33c6-4707-aaac-99743ecee5d9",
+      "time": 1798785316,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "f3ca7ae1-5843-4b4d-9158-080a0918c223",
-      "time": 1798704383,
+      "id": "150632a1-b1e4-4779-af67-2592015d9dd7",
+      "time": 1798785301,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "65440ea2-70b8-4891-9d82-b82dd3c10839",
-      "time": 1798704368,
+      "id": "24afacec-b410-4fc2-83cb-c3fd8ad649b9",
+      "time": 1798785286,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d430b1a8-8356-4f48-ab41-92023418d84c",
-      "time": 1798704353,
+      "id": "7e284c86-3904-4696-8593-3430e3a1f0e8",
+      "time": 1798785271,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "6c2d6057-7b7e-43ea-9e1d-e569bde2fce4",
-      "time": 1798704338,
+      "id": "d8d17034-d38b-4029-a2bc-241a0608c762",
+      "time": 1798785256,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "312ea77b-1a33-4773-8690-d04f4a03e607",
-      "time": 1798704323,
+      "id": "7012bb62-dbd7-440d-8d0b-7d71298c9823",
+      "time": 1798785226,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "5dece4f3-4a37-4fc3-a985-9ebca3627702",
-      "time": 1798704308,
+      "id": "dfee51f5-3cbf-41cd-add3-8ed8db29431e",
+      "time": 1798785166,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "6beae08e-74ac-46f8-a5de-399520e4f9a9",
-      "time": 1798704293,
+      "id": "5a22c59a-acb7-4608-a43e-6e34e9f7b47b",
+      "time": 1798785151,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "5c27ea8a-765e-4da9-bf79-13dae72e02d0",
-      "time": 1798704278,
+      "id": "e68d071c-fc98-4bef-96b4-3d4a5b2839dc",
+      "time": 1798785135,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "09aff19e-f0ae-4c5d-b15d-f5590ae77570",
-      "time": 1798704263,
+      "id": "2797bbe1-acb7-44cd-bd5f-661d9e9a23d6",
+      "time": 1798785121,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "93b6ac80-c1d8-4a32-8589-431ccdd01f1e",
-      "time": 1798704248,
+      "id": "e63863dd-53bd-4e6d-85f8-7e5301efc015",
+      "time": 1798785106,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "7c0e525c-7ae4-4aa8-8c4c-30a69bca2636",
-      "time": 1798704233,
+      "id": "c472daf8-f4c2-491c-8c46-a474af314ec3",
+      "time": 1798785091,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "ef11b79b-77a9-4255-a1e3-e49d6cf5ae4f",
-      "time": 1798704218,
+      "id": "6e03cb62-1458-48a1-a68d-fddf4b056293",
+      "time": 1798785076,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "7b201406-e193-4fec-b2d2-dbe0a2c8f699",
-      "time": 1798704203,
+      "id": "d379fcec-55e2-4469-b345-1b852e113639",
+      "time": 1798785061,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "32c68e4b-5a2d-4136-a8eb-b9aabba10b5f",
-      "time": 1798704188,
+      "id": "1a680950-b629-4bc4-915a-b304e51cae96",
+      "time": 1798785031,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "d310e9e7-2202-4bb9-a78c-7442a57189ab",
-      "time": 1798704174,
+      "id": "5da979e3-dfae-46ef-a16f-8e416c826d61",
+      "time": 1798785016,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "98e1c833-8b53-4553-8a9b-a536d0ba305b",
-      "time": 1798704158,
+      "id": "dccb8b19-fb0f-4286-848e-e2197b5062db",
+      "time": 1798785001,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "9d4b2dbd-977b-406c-939c-0c82fd0bb520",
-      "time": 1798704144,
+      "id": "e6aacc87-0f2c-4419-b5f1-5cd4d65f7cc8",
+      "time": 1798784986,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "09355852-375d-489b-b388-f9a6992f01b6",
-      "time": 1798704128,
+      "id": "dadfe671-8daa-49d6-9caf-87bc1fea2ed9",
+      "time": 1798784971,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "a9c1b665-2835-411d-bea5-e32228c7a709",
-      "time": 1798704113,
+      "id": "fb917b04-81be-4780-8c62-9a41377b3888",
+      "time": 1798784956,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c098990c-5f96-4665-82f3-c9a111a24e8d",
-      "time": 1798704098,
+      "id": "eb471c45-e347-41a7-a1c0-7c233a82e88c",
+      "time": 1798784926,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "50980d74-6a04-4140-9902-98691e773af0",
-      "time": 1798704083,
+      "id": "70aff4dc-37cb-4131-88f3-8ac243a99d5f",
+      "time": 1798784911,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "398061de-6b5b-48ca-be73-297ade548304",
-      "time": 1798704068,
+      "id": "bd3a5baf-47d4-4fe6-ac37-d9f0f847a37d",
+      "time": 1798784896,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c605d5a4-ce30-4d3d-a5a6-9e0d6d9ce419",
-      "time": 1798704053,
+      "id": "b976a845-7ec0-408c-8156-5349df07d617",
+      "time": 1798784881,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "618b4ea9-ff34-46ba-a75e-bd940c895e02",
-      "time": 1798704038,
+      "id": "929f558b-2437-48b3-ada8-24ad49902760",
+      "time": 1798784866,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "8a950832-c246-4a9d-bd91-16b9199a8b81",
-      "time": 1798704023,
+      "id": "a861cfe8-4c94-4955-aeab-19d096465e78",
+      "time": 1798784851,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "4a0077d4-e352-4f74-be2f-029d622e2c49",
-      "time": 1798704008,
+      "id": "29e257f0-1e1f-416b-b372-f69b59faab7f",
+      "time": 1798784836,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "6aeb4775-7997-48f6-9e38-68ae6fe1ad8e",
-      "time": 1798703993,
+      "id": "c5081789-56e7-4ffc-967e-271791645062",
+      "time": 1798784821,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "77d03d54-02ef-4bc8-ab17-c4c022666ef3",
-      "time": 1798703978,
+      "id": "5fae677c-7d01-48ea-bfd0-03ab72ffa003",
+      "time": 1798784806,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "c4540e39-eaa3-4a2e-a46d-72755d9ee9ab",
-      "time": 1798703963,
+      "id": "65dd130c-9ad3-4b9c-8a6f-2eec92690893",
+      "time": 1798784791,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     },
     {
-      "id": "5cd271d7-9009-48e0-9bd2-ee4073d80116",
-      "time": 1798703948,
+      "id": "3bceca69-c9a7-41e4-aa06-21de8b416b4a",
+      "time": 1798784776,
       "level": "skip",
-      "symbol": "NIFTY50",
+      "symbol": "BANKNIFTY",
       "strategyId": "sniper_dual_side",
-      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+      "message": "Dual-Side Sniper blocked: monitoring requires fresh broker quotes for both matching option contracts; stale or estimated premiums are rejected."
     }
   ],
   "processedSignalIds": [
@@ -2138,6 +2140,6 @@
   "riskHaltedDate": null,
   "sniperManagerStates": {},
   "profitLockedDate": "2026-12-29",
-  "lastScanAt": 1798780621,
-  "lastScanNote": "Scanned 2 indices · 8 signals detected."
+  "lastScanAt": 1798798813,
+  "lastScanNote": "Market closed · Scanned latest real candles across 2 indices (12 recent signals ready to review)."
 }

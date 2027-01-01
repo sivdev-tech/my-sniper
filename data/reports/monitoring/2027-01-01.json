@@ -1,0 +1,127 @@
+{
+  "version": 2,
+  "generatedAt": "2027-01-01T10:30:13.000Z",
+  "sessionDate": "2027-01-01",
+  "market": {
+    "status": "TRADING_DAY",
+    "source": "LIVE_BROKER",
+    "complete": true,
+    "missingCandles": 0,
+    "interruptions": 256,
+    "dataStats": {
+      "expectedBars": 75,
+      "synchronizedBars": 75,
+      "spotBars": 75,
+      "missingSynchronizedBars": 0,
+      "byContract": {
+        "NSE_FO|44000:CE": 75,
+        "NSE_FO|44001:PE": 75,
+        "NSE_FO|44002:CE": 75,
+        "NSE_FO|44005:PE": 75,
+        "NSE_FO|44006:CE": 75,
+        "NSE_FO|44013:PE": 75,
+        "NSE_FO|44014:CE": 75,
+        "NSE_FO|44042:PE": 75,
+        "NSE_FO|44043:CE": 51,
+        "NSE_FO|44052:PE": 51,
+        "NSE_FO|56527:CE": 75,
+        "NSE_FO|56530:PE": 75,
+        "NSE_FO|56531:CE": 75,
+        "NSE_FO|56550:PE": 75,
+        "NSE_FO|56551:CE": 75,
+        "NSE_FO|56556:PE": 75,
+        "NSE_FO|56557:CE": 75,
+        "NSE_FO|56562:PE": 75,
+        "NSE_FO|56563:CE": 75,
+        "NSE_FO|56568:PE": 75,
+        "NSE_INDEX|Nifty 50:SPOT": 75,
+        "NSE_INDEX|Nifty Bank:SPOT": 75
+      },
+      "complete": true
+    }
+  },
+  "strategies": {
+    "observedProvisionalOpportunities": 0,
+    "observedConfirmedOpportunities": 3,
+    "invalidatedOpportunities": 0,
+    "ceSignals": 0,
+    "peSignals": 3,
+    "categories": {
+      "CONNECTION_FAILURE": 256,
+      "CONFIRMED": 3,
+      "CONNECTION_RESTORED": 224,
+      "DATA_QUALITY_BLOCK": 1
+    },
+    "meanConfirmationDelaySeconds": 300
+  },
+  "outcomes": {
+    "observedTargetTouches": 0,
+    "observedStopTouches": 0,
+    "unresolved": 3,
+    "ambiguousIntrabar": 0,
+    "mfePoints": 7.75,
+    "maePoints": 42.15,
+    "dataSufficient": true
+  },
+  "hypotheticalPerformance": null,
+  "actualPaperFills": null,
+  "liveTrades": null,
+  "connectionFailures": 256,
+  "system": {
+    "monitoringOnly": true,
+    "runtime": {
+      "session": {
+        "status": "FINALIZED",
+        "started_at": "2027-01-01T03:45:07.078Z",
+        "ended_at": "2027-01-01T10:00:11.333Z"
+      },
+      "worker": {
+        "status": "RUNNING",
+        "heartbeat_at": "2027-01-01T10:30:13.377Z",
+        "payload_json": "{\"armed\":false,\"lastScanAt\":1798798813,\"broker\":\"AUTHENTICATED\",\"marketOpen\":false}"
+      },
+      "notificationDelivery": {
+        "PENDING": 484
+      }
+    },
+    "dataFreshness": {
+      "expectedBars": 75,
+      "synchronizedBars": 75,
+      "spotBars": 75,
+      "missingSynchronizedBars": 0,
+      "byContract": {
+        "NSE_FO|44000:CE": 75,
+        "NSE_FO|44001:PE": 75,
+        "NSE_FO|44002:CE": 75,
+        "NSE_FO|44005:PE": 75,
+        "NSE_FO|44006:CE": 75,
+        "NSE_FO|44013:PE": 75,
+        "NSE_FO|44014:CE": 75,
+        "NSE_FO|44042:PE": 75,
+        "NSE_FO|44043:CE": 51,
+        "NSE_FO|44052:PE": 51,
+        "NSE_FO|56527:CE": 75,
+        "NSE_FO|56530:PE": 75,
+        "NSE_FO|56531:CE": 75,
+        "NSE_FO|56550:PE": 75,
+        "NSE_FO|56551:CE": 75,
+        "NSE_FO|56556:PE": 75,
+        "NSE_FO|56557:CE": 75,
+        "NSE_FO|56562:PE": 75,
+        "NSE_FO|56563:CE": 75,
+        "NSE_FO|56568:PE": 75,
+        "NSE_INDEX|Nifty 50:SPOT": 75,
+        "NSE_INDEX|Nifty Bank:SPOT": 75
+      },
+      "complete": true
+    }
+  },
+  "eventCount": 484,
+  "safety": {
+    "mode": "paper",
+    "armed": false,
+    "killSwitch": false,
+    "monitoringOnly": true
+  },
+  "note": "Observed strategy events only. Outcomes and hypothetical P&L are null where validated post-signal market observations are unavailable. No order or fill was created."
+}

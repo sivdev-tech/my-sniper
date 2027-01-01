@@ -58,7 +58,8 @@ interface SnipperAutomationStatus {
   lastCompletedAt: string | null;
   lastGenerated: string[];
   lastError: string | null;
-  lastStatus: 'READY' | 'PARTIAL' | 'BLOCKED' | null;
+  lastStatus: 'PENDING' | 'GENERATED' | 'VERIFIED' | 'STALE' | 'READY' | 'PARTIAL' | 'BLOCKED' | null;
+  lastValidationStatus: 'PENDING' | 'GENERATED' | 'VERIFIED' | 'BLOCKED' | 'STALE' | null;
   targetDate: string | null;
 }
 
@@ -437,11 +438,11 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
               </span>
             </div>
             <div className="mt-0.5 text-[11px] text-[var(--nd-muted)] truncate" title={automation?.lastError ?? automation?.schedule ?? ''}>
-              {automation?.lastError
-                ? `Waiting: ${automation.lastError}`
-                : automation?.lastGenerated.length
-                ? `Generated ${automation.lastGenerated.join(', ')}`
-                : `${automation?.lastStatus ?? '20:05 IST job'}${automation?.targetDate ? ` · ${dateLabel(automation.targetDate)}` : ''} · TG ${automation?.telegramConfigured ? 'on' : 'off'}`}
+                {automation?.lastError
+                  ? `Waiting: ${automation.lastError}`
+                  : automation?.lastGenerated.length
+                  ? `Generation ${automation.lastStatus ?? 'GENERATED'} · Provenance ${automation.lastValidationStatus ?? 'PENDING'} · ${automation.lastGenerated.join(', ')}`
+                  : `${automation?.lastStatus ?? '20:05 IST job'} · Provenance ${automation?.lastValidationStatus ?? 'PENDING'}${automation?.targetDate ? ` · ${dateLabel(automation.targetDate)}` : ''} · TG ${automation?.telegramConfigured ? 'on' : 'off'}`}
             </div>
           </div>
         </div>

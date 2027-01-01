@@ -1,0 +1,10 @@
+strategy,mode,opportunities,eligible_trades,rejected_trades,ce_trades,pe_trades,wins,losses,break_even,gross_profit_rs,gross_loss_rs,total_charges_rs,net_pnl_rs,win_rate_pct,profit_factor,expectancy_rs,max_drawdown_rs,return_on_starting_capital_pct,status
+fundflow_opposite_premium_sniper,AGGRESSIVE,6,2,4,2,0,0,2,0,0,1560,206.75,-1766.75,0,0,-883.38,1766.75,-1.77,BLOCKED_INTRABAR_APPROXIMATION
+fundflow_opposite_premium_sniper,BALANCED,2,2,0,2,0,0,2,0,0,1560,206.75,-1766.75,0,0,-883.38,1766.75,-1.77,PASS_RETROSPECTIVE
+fundflow_opposite_premium_sniper,CONSERVATIVE,1,1,0,0,1,0,1,0,0,780,104.38,-884.38,0,0,-884.38,884.38,-0.88,PASS_RETROSPECTIVE
+dual_side_premium_sniper,OBSERVED_ONLY,2,0,0,0,2,0,0,0,,,,-,,-,-,-,-,BLOCKED_NO_REPLAY_LEDGER
+trend_sniper_pullback,ALL,0,0,0,0,0,0,0,0,,,,-,,-,-,-,-,BLOCKED_NOT_RUN
+vwap_orb,ALL,0,0,0,0,0,0,0,0,,,,-,,-,-,-,-,BLOCKED_NOT_RUN
+trend_aligned_order_blocks,ALL,0,0,0,0,0,0,0,0,,,,-,,-,-,-,-,BLOCKED_NOT_RUN
+candlestick_strategies,ALL,0,0,0,0,0,0,0,0,,,,-,,-,-,-,-,BLOCKED_NOT_RUN
+hlc_and_hybrid,ALL,0,0,0,0,0,0,0,0,,,,-,,-,-,-,-,BLOCKED_NOT_RUN
