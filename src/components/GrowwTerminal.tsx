@@ -1954,15 +1954,42 @@ export function GrowwTerminal({
     // Track used pill Y coordinates to keep every right-side label cleanly separated
     const usedRightYs: number[] = [];
     const reserveRightY = (rawY: number) => {
-      let y = Math.max(22, Math.min(plotHeight - 8, rawY));
-      for (let i = 0; i < 10; i++) {
-        const hit = usedRightYs.find((prev) => Math.abs(prev - y) < 20);
-        if (hit === undefined) break;
-        y = y < plotHeight / 2 ? hit + 20 : hit - 20;
-        y = Math.max(22, Math.min(plotHeight - 8, y));
+      const minY = 20;
+      const maxY = Math.max(minY, plotHeight - 6);
+      const base = Math.max(minY, Math.min(maxY, rawY));
+      const minGap = 18;
+      const isFree = (candidate: number) =>
+        candidate >= minY &&
+        candidate <= maxY &&
+        usedRightYs.every((prev) => Math.abs(prev - candidate) >= minGap);
+
+      let chosen = base;
+      if (!isFree(base)) {
+        let found = false;
+        for (let step = 1; step <= 18; step++) {
+          const offset = step * minGap;
+          const up = base - offset;
+          const down = base + offset;
+          const preferDown = base < plotHeight / 2;
+          const first = preferDown ? down : up;
+          const second = preferDown ? up : down;
+          if (isFree(first)) {
+            chosen = first;
+            found = true;
+            break;
+          }
+          if (isFree(second)) {
+            chosen = second;
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          chosen = Math.max(minY, Math.min(maxY, base));
+        }
       }
-      usedRightYs.push(y);
-      return y;
+      usedRightYs.push(chosen);
+      return chosen;
     };
 
     // Fair Value Gaps (FVG) — Subtle translucent imbalance zones
@@ -3966,15 +3993,17 @@ export function GrowwTerminal({
       <div className="flex-1 flex min-h-0 overflow-hidden max-md:flex-col">
         {/* LEFT: Primary Chart + Vertical Drawing Toolbar */}
         <div className="flex-1 min-w-0 flex flex-col border-r border-[var(--nd-border)] max-md:border-r-0">
-          {/* Chart Toolbar */}
-          <div className="min-h-10 h-auto px-2.5 py-1 border-b border-[var(--nd-border)] bg-[var(--nd-surface)] flex flex-wrap items-center justify-between gap-x-2 gap-y-1 relative z-30">
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+          {/* Chart Toolbar — Clean 2-Row Horizontal Bar */}
+          <div className="border-b border-[var(--nd-border)] bg-[var(--nd-surface)] relative z-30 flex flex-col">
+            {/* Row 1: Primary Symbol, Timeframe, View Actions & Chart Controls */}
+            <div className="h-10 px-2.5 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setWatchlistOpen((v) => !v)}
                 title={watchlistOpen ? 'Hide watchlist' : 'Show watchlist'}
                 aria-label={watchlistOpen ? 'Hide watchlist' : 'Show watchlist'}
-                className={`hidden md:inline-flex items-center justify-center h-7 w-7 rounded-md border cursor-pointer transition-colors ${
+                className={`hidden md:inline-flex items-center justify-center h-7 w-7 rounded-md border cursor-pointer transition-colors shrink-0 ${
                   watchlistOpen
                     ? 'border-[var(--nd-accent)] bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
                     : 'border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[var(--nd-body)] hover:text-[var(--nd-ink)]'
@@ -3984,7 +4013,7 @@ export function GrowwTerminal({
               </button>
               {/* Clickable Symbol Switcher Dropdown */}
               <div
-                className="relative z-[60]"
+                className="relative z-[60] shrink-0"
                 ref={symbolMenuRef}
                 onMouseDown={(event) => event.stopPropagation()}
               >
@@ -3993,7 +4022,7 @@ export function GrowwTerminal({
                   onClick={() => setSymbolMenuOpen((v) => !v)}
                   aria-haspopup="menu"
                   aria-expanded={symbolMenuOpen}
-                  className="flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] hover:bg-[var(--nd-accent-soft)] hover:border-[var(--nd-accent)]/50 text-xs font-semibold text-[var(--nd-ink)] cursor-pointer transition-colors max-w-[220px]"
+                  className="flex items-center gap-1 h-7 px-2 rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] hover:bg-[var(--nd-accent-soft)] hover:border-[var(--nd-accent)]/50 text-xs font-semibold text-[var(--nd-ink)] cursor-pointer transition-colors max-w-[210px] whitespace-nowrap"
                   title="Switch market symbol (Indices, VIX, Crude Oil, Gold, USD/INR)"
                 >
                   <span className="truncate">{activeTitle}</span>
@@ -4087,101 +4116,28 @@ export function GrowwTerminal({
                   </div>
                 )}
               </div>
-              {historySource && (
-                <span
-                  title={`Chart candle source: ${historySource.replaceAll('_', ' ')}`}
-                  className={`rounded px-1.5 py-0.5 text-[9px] font-semibold whitespace-nowrap ${
-                    historySource === 'upstox_live' || historySource === 'yahoo_live'
-                      ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
-                      : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'
-                  }`}
-                >
-                  {selectedInstrument.mode === 'option' && (!liveOptionCandles?.length || liveOptCandlesKey !== activeOptReqKey) ? 'SIMULATED option candles' : historySource === 'upstox_live'
-                    ? 'Upstox candles'
-                    : historySource === 'yahoo_live'
-                    ? 'Yahoo · may be delayed'
-                    : historySource === 'calibrated_archive'
-                    ? 'SIMULATED candles'
-                    : 'CSV candles'}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => onNavigateTab('algo')}
-                title="Open Algo Desk to review auto-execution and risk settings"
-                className={`rounded border px-1.5 py-0.5 text-[9px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                  tradingMode === 'live'
-                    ? algoArmed ? 'border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]' : 'border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[var(--nd-muted)]'
-                    : algoArmed ? 'border-[var(--nd-accent)]/40 bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[var(--nd-muted)]'
-                }`}
-              >
-                {tradingMode === 'paper' ? 'PAPER' : 'LIVE'} · {algoArmed ? 'AUTO ON' : 'AUTO OFF'}
-              </button>
-              {showSnipperOptionMark && (
-                <span className="px-2 py-0.5 text-[10px] font-semibold text-[var(--nd-accent)] bg-[var(--nd-accent-soft)] rounded whitespace-nowrap shrink-0">
-                  {snipperDateTag} SNIPPER {trackedSnipper?.sniper.toFixed(3)}
-                </span>
-              )}
-              <label className="flex items-center gap-1 rounded border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] px-1.5 py-0.5 text-[9px] text-[var(--nd-muted)] whitespace-nowrap">
-                SNIPER MODE
-                <select aria-label="Sniper strategy mode" value={sniperSettings.strategyMode} onChange={(event) => setSniperSettings((current) => ({ ...current, strategyMode: event.target.value as SniperStrategySettings['strategyMode'] }))} className="bg-transparent font-semibold text-[var(--nd-ink)] outline-none cursor-pointer">
-                  <option value="AGGRESSIVE">Aggressive</option>
-                  <option value="BALANCED">Balanced</option>
-                  <option value="CONSERVATIVE">Conservative</option>
-                </select>
-              </label>
-              <details className="relative shrink-0">
-                <summary className="cursor-pointer list-none rounded border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] hover:bg-[var(--nd-surface-hover)] px-2 py-1 text-[9px] font-semibold text-[var(--nd-body)] transition-colors">Rules ⚙</summary>
-                <div className="absolute right-0 top-7 z-40 grid w-64 grid-cols-2 gap-2 rounded-lg border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] p-3 shadow-xl text-[9px] nd-pop-in">
-                  {([
-                    ['Touch ± points', 'touchTolerancePoints', 0, 20, 0.1],
-                    ['Touch tolerance %', 'touchTolerancePercent', 0, 5, 0.01],
-                    ['Wick rejection', 'wickRejectionThreshold', 0, 1, 0.01],
-                    ['SL buffer', 'stopLossBufferPoints', 0, 50, 0.05],
-                    ['Reward / risk', 'rewardRisk', 0.5, 10, 0.1],
-                    ['Target 1 RR', 'target1RewardRisk', 0.5, 10, 0.1],
-                    ['Target 2 RR', 'target2RewardRisk', 0.5, 20, 0.1],
-                    ['Trailing buffer', 'trailingStopBufferPoints', 0, 50, 0.05],
-                    ['Max trades / day', 'maximumDailyTrades', 1, 50, 1],
-                    ['Max loss ₹', 'maximumDailyLossRs', 0, 100000, 100],
-                    ['Cooldown seconds', 'cooldownSeconds', 0, 86400, 60],
-                    ['Brokerage / order ₹', 'brokeragePerOrderRs', 0, 1000, 1],
-                    ['Slippage points', 'slippagePoints', 0, 100, 0.05],
-                  ] as const).map(([label, key, min, max, step]) => <label key={key} className="grid gap-0.5 text-[var(--nd-muted)]">{label}<input type="number" min={min} max={max} step={step} value={sniperSettings[key]} onChange={(event) => {
-                    const next = Number(event.target.value);
-                    try { setSniperSettings((current) => resolveSniperStrategySettings({ ...current, [key]: next })); } catch { /* keep last valid saved setting */ }
-                  }} className="nd-input w-full rounded px-1.5 py-1 text-[10px]" /></label>)}
-                  <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.wickBasedTouch} onChange={(event) => setSniperSettings((current) => ({ ...current, wickBasedTouch: event.target.checked }))} /> Require wick rejection</label>
-                  <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.candleCloseConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, candleCloseConfirmation: event.target.checked }))} /> Require candle close confirmation</label>
-                  <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.reclaimRequiresClose} onChange={(event) => setSniperSettings((current) => ({ ...current, reclaimRequiresClose: event.target.checked }))} /> Reclaim must close above level</label>
-                  <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.momentumConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, momentumConfirmation: event.target.checked }))} /> Require directional momentum filter</label>
-                  <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" disabled={sniperSettings.strategyMode === 'CONSERVATIVE'} checked={sniperSettings.strategyMode === 'CONSERVATIVE' || sniperSettings.oppositeMomentumConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, oppositeMomentumConfirmation: event.target.checked }))} /> Confirm opposite option momentum{sniperSettings.strategyMode === 'CONSERVATIVE' ? ' · required' : ''}</label>
-                  <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.trailingStopLoss} onChange={(event) => setSniperSettings((current) => ({ ...current, trailingStopLoss: event.target.checked }))} /> Paper trailing stop</label>
-                  <label className="col-span-2 grid gap-0.5 text-[var(--nd-muted)]">Stop-loss method<select value={sniperSettings.stopLossMethod} onChange={(event) => setSniperSettings((current) => ({ ...current, stopLossMethod: event.target.value as SniperStrategySettings['stopLossMethod'] }))} className="nd-input rounded px-1.5 py-1 text-[10px]"><option value="setup_wick">Setup wick</option><option value="sniper_level">SNIPER level + buffer</option><option value="fixed_buffer">Fixed buffer</option></select></label>
-                  <p className="col-span-2 text-[8px] text-[var(--nd-muted)]">Saved on this browser. Current chart timeframe is used for confirmation.</p>
-                </div>
-              </details>
+
               {selectedInstrument.mode === 'option' && (
                 <button
                   type="button"
                   onClick={() =>
                     setSelectedInstrument({ mode: 'spot', strike: chain.atmStrike, type: 'CE' })
                   }
-                  className="px-2 py-0.5 text-[11px] font-medium text-[var(--nd-accent)] bg-[var(--nd-accent-soft)] rounded hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-2 py-1 text-[11px] font-medium text-[var(--nd-accent)] bg-[var(--nd-accent-soft)] rounded hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Spot Chart
+                  Spot
                 </button>
               )}
 
-              <span className="text-[var(--nd-border-strong)]" aria-hidden="true">|</span>
+              <span className="text-[var(--nd-border-strong)] shrink-0" aria-hidden="true">|</span>
 
-              <div className="flex items-center gap-0.5">
+              <div className="flex items-center gap-0.5 shrink-0">
                 {TIMEFRAMES.map((tf) => (
                   <button
                     key={tf}
                     type="button"
                     onClick={() => onTimeframeChange(tf)}
-                    className={`px-2 py-0.5 text-[11px] font-mono rounded cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                    className={`px-2 py-1 text-[11px] font-mono rounded cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                       timeframe === tf
                         ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] font-semibold'
                         : 'text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
@@ -4192,16 +4148,16 @@ export function GrowwTerminal({
                 ))}
               </div>
 
-              <span className="text-[var(--nd-border-strong)]" aria-hidden="true">|</span>
+              <span className="text-[var(--nd-border-strong)] shrink-0" aria-hidden="true">|</span>
 
               {/* Indicators Popover */}
-              <div className="relative" ref={indicatorsMenuRef}>
+              <div className="relative shrink-0" ref={indicatorsMenuRef}>
                 <button
                   type="button"
                   onClick={() => setIndicatorsOpen((v) => !v)}
                   title="Show or hide chart layers (I)"
                   aria-label="Show or hide chart layers (I)"
-                  className="flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)] rounded cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                  className="flex items-center gap-1 h-7 px-2 text-[11px] font-medium text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)] rounded cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   <span>Layers</span>
@@ -4209,7 +4165,7 @@ export function GrowwTerminal({
                 </button>
 
                 {indicatorsOpen && (
-                  <div className="absolute top-8 left-0 w-[min(20rem,calc(100vw-1.5rem))] p-2 bg-[var(--nd-surface)] border border-[var(--nd-border-strong)] rounded-xl shadow-xl z-50 space-y-1.5 text-xs nd-pop-in">
+                  <div className="fixed sm:absolute top-12 sm:top-8 left-2 sm:left-0 w-[min(20rem,calc(100vw-1.5rem))] p-2 bg-[var(--nd-surface)] border border-[var(--nd-border-strong)] rounded-xl shadow-xl z-[70] space-y-1.5 text-xs nd-pop-in">
                     <div className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--nd-muted)]">Quick view</div>
                     {onSetOverlays && (
                       <div className="p-1 bg-[var(--nd-surface-muted)] rounded-lg grid grid-cols-2 gap-0.5 text-[10px] font-semibold">
@@ -4234,7 +4190,7 @@ export function GrowwTerminal({
                               tradeBrackets: true,
                             });
                           }}
-                          className="py-1 rounded-md hover:bg-white text-[#1E2233] cursor-pointer transition-colors"
+                          className="py-1 rounded-md hover:bg-[var(--nd-surface)] text-[var(--nd-ink)] cursor-pointer transition-colors"
                         >
                           Clean
                         </button>
@@ -4259,7 +4215,7 @@ export function GrowwTerminal({
                               tradeBrackets: true,
                             });
                           }}
-                          className="py-1 rounded-md hover:bg-white text-[#008B68] cursor-pointer transition-colors"
+                          className="py-1 rounded-md hover:bg-[var(--nd-surface)] text-[var(--nd-accent)] cursor-pointer transition-colors"
                         >
                           Levels
                         </button>
@@ -4284,20 +4240,20 @@ export function GrowwTerminal({
                               tradeBrackets: true,
                             });
                           }}
-                          className="py-1 rounded-md hover:bg-white text-[#4338CA] cursor-pointer transition-colors"
+                          className="py-1 rounded-md hover:bg-[var(--nd-surface)] text-[var(--nd-info)] cursor-pointer transition-colors"
                         >
                           All layers
                         </button>
                         <button
                           type="button"
                           onClick={() => setPlainMode(true)}
-                          className="py-1 rounded-md hover:bg-white text-[#B91C1C] cursor-pointer transition-colors"
+                          className="py-1 rounded-md hover:bg-[var(--nd-surface)] text-[var(--nd-danger)] cursor-pointer transition-colors"
                         >
                           Hide all
                         </button>
                       </div>
                     )}
-                    <div className="space-y-0.5 pt-0.5">
+                    <div className="space-y-0.5 pt-0.5 max-h-72 overflow-y-auto">
                     {[
                       { label: SYMBOL_CATALOG[symbol].category === 'commodity' ? 'Daily pivots' : 'SNIPPER levels', checked: showSnipperLevels, toggle: () => setShowSnipperLevels((v) => !v) },
                       { label: 'High / Low', checked: overlays.dailyLevels, toggle: () => onToggleOverlay('dailyLevels') },
@@ -4317,181 +4273,60 @@ export function GrowwTerminal({
                     ].map((opt) => (
                       <label
                         key={opt.label}
-                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#F8F9FB] cursor-pointer text-[#1E2233]"
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[var(--nd-surface-hover)] cursor-pointer text-[var(--nd-ink)]"
                       >
                         <span>{opt.label}</span>
                         <input
                           type="checkbox"
                           checked={opt.checked}
                           onChange={opt.toggle}
-                          className="w-3.5 h-3.5 accent-[#00B386] cursor-pointer"
+                          className="w-3.5 h-3.5 accent-[var(--nd-accent)] cursor-pointer"
                         />
                       </label>
                     ))}
                     </div>
-                    <div className="border-t border-[#F0F1F4] pt-1.5 px-2 text-[10px] text-[#7C7E8C]">
-                      Shortcuts: <kbd className="rounded bg-[#F3F4F6] px-1 text-[#475467]">I</kbd> layers · <kbd className="rounded bg-[#F3F4F6] px-1 text-[#475467]">E</kbd> hide all · <kbd className="rounded bg-[#F3F4F6] px-1 text-[#475467]">F</kbd> full screen · <kbd className="rounded bg-[#F3F4F6] px-1 text-[#475467]">R</kbd> refresh
+                    <div className="border-t border-[var(--nd-border)] pt-1.5 px-2 text-[10px] text-[var(--nd-muted)]">
+                      Shortcuts: <kbd className="rounded bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] px-1 text-[var(--nd-body)]">I</kbd> layers · <kbd className="rounded bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] px-1 text-[var(--nd-body)]">E</kbd> hide all · <kbd className="rounded bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] px-1 text-[var(--nd-body)]">F</kbd> full · <kbd className="rounded bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] px-1 text-[var(--nd-body)]">R</kbd> refresh
                     </div>
                   </div>
                 )}
               </div>
 
-              <span className="text-[#E5E7EB] hidden lg:inline" aria-hidden="true">|</span>
-
-              {/* Quick Controls: SNIPPER, FVG, Traps, FRVP, Anchor */}
-              <div className="hidden lg:flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlainMode(false);
-                    setShowSnipperLevels((v) => !v);
-                  }}
-                  title="Toggle SNIPPER Fundflow markings (H1, H2, Pivot, L2, L1)"
-                  className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer whitespace-nowrap transition-colors ${
-                    showSnipperLevels && !plainMode
-                      ? 'bg-[#EEF2FF] text-[#4338CA] border border-[#C7D2FE]'
-                      : 'text-[#667085] hover:bg-[#F3F4F6]'
-                  }`}
-                >
-                  SNIPPER
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlainMode(false);
-                    onToggleOverlay('fvg');
-                  }}
-                  title="Toggle Fair Value Gaps (FVG+ / FVG-)"
-                  className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer whitespace-nowrap transition-colors ${
-                    overlays.fvg && !plainMode
-                      ? 'bg-[#EBFCF7] text-[#008B68] border border-[#00B386]/40'
-                      : 'text-[#667085] hover:bg-[#F3F4F6]'
-                  }`}
-                >
-                  FVG
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlainMode(false);
-                    setShowTraps((v) => !v);
-                  }}
-                  title="Toggle Bull Trap & Bear Trap candle markers"
-                  className={`flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded cursor-pointer whitespace-nowrap transition-colors ${
-                    showTraps && !plainMode
-                      ? 'bg-[#FEF2F0] text-[#C94126] border border-[#F8B4AA]'
-                      : 'text-[#667085] hover:bg-[#F3F4F6]'
-                  }`}
-                >
-                  <AlertTriangle className="w-3 h-3" />
-                  <span>Traps</span>
-                  {detectedTraps.length > 0 && (
-                    <span className="font-mono text-[9px] px-1 rounded bg-white/80">
-                      {detectedTraps.length}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlainMode(false);
-                    if (!showFrvp) setShowFiveDayProfile(false);
-                    setShowFrvp(!showFrvp);
-                  }}
-                  title="Toggle Fixed Range Volume Profile (FRVP)"
-                  className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer whitespace-nowrap ${
-                    showFrvp && !plainMode ? 'bg-[#E0E7FF] text-[#4338CA]' : 'text-[#667085] hover:bg-[#F3F4F6]'
-                  }`}
-                >
-                  FRVP
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlainMode(false);
-                    if (!showFiveDayProfile) setShowFrvp(false);
-                    setShowFiveDayProfile(!showFiveDayProfile);
-                  }}
-                  title={fiveDayProfileTitle}
-                  className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer whitespace-nowrap ${
-                    showFiveDayProfile && !plainMode ? 'bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4]' : 'text-[#667085] hover:bg-[#F3F4F6]'
-                  }`}
-                >
-                  5D VP
-                </button>
-                {showFiveDayProfile && selectedInstrument.mode === 'spot' && (
-                  <span className={`hidden lg:inline px-1.5 py-1 text-[9px] font-semibold tabular-nums rounded ${fiveDayProfile ? 'bg-[#F0FDFA] text-[#0F766E]' : 'bg-[#FFF8E8] text-[#8A6500]'}`} title={fiveDayProfileTitle}>
-                    {fiveDayProfile ? `5× POC ${fiveDayProfile.poc.toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : '5D unavailable'}
-                  </span>
-                )}
-                {showFrvp && !plainMode && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (frvpRange) {
-                        setFrvpRange(null);
-                        setFrvpAnchorStart(null);
-                        setFrvpPicking(false);
-                      } else {
-                        setFrvpPicking((v) => !v);
-                        setFrvpAnchorStart(null);
-                      }
-                    }}
-                    title="Click 2 candles to anchor Fixed Range Volume Profile"
-                    className={`px-1.5 py-1 text-[10px] font-medium rounded border cursor-pointer whitespace-nowrap ${
-                      frvpPicking
-                        ? 'bg-[#4F46E5] text-white border-[#4F46E5]'
-                        : frvpRange
-                        ? 'bg-[#EEF2FF] text-[#4338CA] border-[#A5B4FC]'
-                        : 'text-[#667085] border-[#ECEDF0] hover:bg-[#F3F4F6]'
-                    }`}
-                  >
-                    {frvpPicking
-                      ? frvpAnchorStart === null
-                        ? 'Click Start'
-                        : 'Click End'
-                      : frvpRange
-                      ? 'Clear'
-                      : 'Anchor'}
-                  </button>
-                )}
+              <button
+                type="button"
+                onClick={() => onNavigateTab('algo')}
+                title="Open Algo Desk to review auto-execution and risk settings"
+                className={`hidden sm:inline-flex items-center rounded border px-1.5 py-1 text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  tradingMode === 'live'
+                    ? algoArmed ? 'border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]' : 'border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[var(--nd-muted)]'
+                    : algoArmed ? 'border-[var(--nd-accent)]/40 bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[var(--nd-muted)]'
+                }`}
+              >
+                {tradingMode === 'paper' ? 'PAPER' : 'LIVE'} · {algoArmed ? 'AUTO ON' : 'AUTO OFF'}
+              </button>
               </div>
-            </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
-              {ffOppDisplay && selectedInstrument.mode === 'spot' && (
-                <button
-                  type="button"
-                  onClick={() => setStrategyDrawerOpen((v) => !v)}
-                  title={`${FUNDFLOW_OPPOSITE_STRATEGY_ID} (${ffOppDisplay.formulaLabel}) · Session ${ffOppDisplay.sessionDate}${ffOppDisplay.expiry ? ` · Expiry ${ffOppDisplay.expiry}` : ''} · Spot FF ${ffOppDisplay.fundFlow} · Prem SNIPPER ${ffOppDisplay.premiumSnipper.toFixed(3)} · Opposite threshold ${ffOppDisplay.oppositeThreshold?.toFixed(3)}`}
-                  className="hidden xl:flex items-center gap-1.5 rounded-md border border-[var(--nd-border)] bg-[var(--nd-amber-soft)] px-2 py-1 text-[10px] font-medium text-[var(--nd-amber)] whitespace-nowrap cursor-pointer hover:opacity-90"
-                >
-                  <span className="font-semibold">FF OPP · snipper_2611</span>
-                  <span className="font-mono tabular-nums">FF {ffOppDisplay.fundFlow.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
-                  <span className="font-mono tabular-nums">H2 {ffOppDisplay.h2.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
-                  <span className="font-mono tabular-nums">L2 {ffOppDisplay.l2.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
-                  <span className="font-mono tabular-nums opacity-85">SN {ffOppDisplay.premiumSnipper.toFixed(2)} (+8)</span>
-                </button>
-              )}
+              {/* Right Cluster of Row 1: Layout, News, Hide All & Chart Tools */}
+              <div className="flex items-center gap-1 shrink-0">
               {/* One-Click Fund Flow 3-Layout Explorer (Top: Index, Bottom: CE & PE) */}
-              <div className="relative" ref={fundFlowMenuRef}>
+              <div className="relative shrink-0" ref={fundFlowMenuRef}>
                 <button
                   type="button"
                   onClick={() => setFundFlowMenuOpen((v) => !v)}
                   title="One-click Fund Flow 3-layout: Index Spot + Call (CE) + Put (PE)"
-                  className={`flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                  className={`flex items-center gap-1 h-7 px-2 text-[11px] font-semibold rounded-md border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                     fundFlowLayoutActive
-                      ? 'bg-[#EEF2FF] text-[#3730A3] border-[#A5B4FC]'
-                      : 'bg-white text-[#1E2233] border-[#D0D5DD] hover:bg-[#F5F7FF]'
+                      ? 'bg-[var(--nd-info-soft)] text-[var(--nd-info)] border-[var(--nd-info)]/40'
+                      : 'bg-[var(--nd-surface)] text-[var(--nd-ink)] border-[var(--nd-border-strong)] hover:bg-[var(--nd-surface-hover)]'
                   }`}
                 >
-                  <Compass className="w-3.5 h-3.5 text-[#4F46E5]" />
+                  <Compass className="w-3.5 h-3.5 text-[var(--nd-info)]" />
                   <span>Fund Flow</span>
-                  <ChevronDown className="w-3 h-3 text-[#667085]" />
+                  <ChevronDown className="w-3 h-3 text-[var(--nd-muted)]" />
                 </button>
                 {fundFlowMenuOpen && (
-                  <div className="absolute top-9 right-0 w-60 p-1.5 bg-white border border-[#ECEDF0] rounded-xl shadow-xl z-50 space-y-1 text-xs">
-                    <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#7C7E8C]">
+                  <div className="fixed sm:absolute top-12 sm:top-9 right-2 sm:right-0 w-60 p-1.5 bg-[var(--nd-surface)] border border-[var(--nd-border-strong)] rounded-xl shadow-xl z-[70] space-y-1 text-xs nd-pop-in">
+                    <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--nd-muted)]">
                       3-Chart Fund Flow (Spot + CE + PE)
                     </div>
                     {OPTION_SYMBOL_IDS.map((sid) => {
@@ -4504,29 +4339,29 @@ export function GrowwTerminal({
                           key={sid}
                           type="button"
                           onClick={() => handleOpenFundFlowLayout(sid)}
-                          className="w-full px-2.5 py-2 rounded-lg text-left hover:bg-[#EEF2FF] flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                          className="w-full px-2.5 py-2 rounded-lg text-left hover:bg-[var(--nd-info-soft)] flex items-center justify-between gap-2 cursor-pointer transition-colors"
                         >
                           <div>
-                            <div className="font-semibold text-[#1E2233]">{SYMBOL_CATALOG[sid].shortName}</div>
-                            <div className="text-[10px] text-[#667085]">
+                            <div className="font-semibold text-[var(--nd-ink)]">{SYMBOL_CATALOG[sid].shortName}</div>
+                            <div className="text-[10px] text-[var(--nd-muted)]">
                               {rec ? `FF ${rec.fundFlow.toLocaleString('en-IN')} · ${rec.date.slice(5)}` : 'Uses ATM strike'}
                             </div>
                           </div>
-                          <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#4338CA]">
+                          <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-[var(--nd-info-soft)] text-[var(--nd-info)]">
                             Open 3
                           </span>
                         </button>
                       );
                     })}
                     {chartCount > 1 && (
-                      <div className="border-t border-[#ECEDF0] pt-1 mt-1">
+                      <div className="border-t border-[var(--nd-border)] pt-1 mt-1">
                         <button
                           type="button"
                           onClick={() => {
                             handleRemovePane((chartCount - 1) as 1 | 2 | 3);
                             setFundFlowMenuOpen(false);
                           }}
-                          className="w-full px-2.5 py-1.5 rounded-lg text-left text-[11px] font-medium text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                          className="w-full px-2.5 py-1.5 rounded-lg text-left text-[11px] font-medium text-[var(--nd-danger)] hover:bg-[var(--nd-danger-soft)] cursor-pointer"
                         >
                           Remove 1 Layout ({chartCount} → {chartCount - 1})
                         </button>
@@ -4542,12 +4377,12 @@ export function GrowwTerminal({
                   type="button"
                   onClick={() => onNavigateTab('news')}
                   title={`${newsPulse.verdict} across ${newsPulse.totalArticles} headlines — click to open News`}
-                  className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-semibold rounded-md border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                  className={`hidden md:inline-flex items-center gap-1 h-7 px-2 text-[10.5px] font-semibold rounded-md border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                     newsPulse.verdict.toLowerCase().includes('bull')
-                      ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0] hover:bg-[#D1FAE5]'
+                      ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] border-[var(--nd-accent)]/35 hover:opacity-90'
                       : newsPulse.verdict.toLowerCase().includes('bear')
-                      ? 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA] hover:bg-[#FEE2E2]'
-                      : 'bg-[#F8F9FB] text-[#44475B] border-[#D0D5DD] hover:bg-[#EEF2F6]'
+                      ? 'bg-[var(--nd-danger-soft)] text-[var(--nd-danger)] border-[var(--nd-danger)]/35 hover:opacity-90'
+                      : 'bg-[var(--nd-surface-muted)] text-[var(--nd-body)] border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)]'
                   }`}
                 >
                   <Newspaper className="w-3 h-3" />
@@ -4556,7 +4391,7 @@ export function GrowwTerminal({
                       ? `Bull ${newsPulse.bullishPct}%`
                       : newsPulse.verdict.toLowerCase().includes('bear')
                       ? `Bear ${newsPulse.bearishPct}%`
-                      : 'News Neutral'}
+                      : 'Neutral'}
                   </span>
                 </button>
               )}
@@ -4568,7 +4403,7 @@ export function GrowwTerminal({
                     onClearFocus();
                     setHighlightedDayKey(null);
                   }}
-                  className="px-2 py-1 text-[11px] font-medium text-[#44475B] bg-[#F3F4F6] rounded hover:bg-[#E5E7EB] cursor-pointer"
+                  className="h-7 px-2 text-[11px] font-medium text-[var(--nd-body)] bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded hover:bg-[var(--nd-surface-hover)] cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Reset Focus
                 </button>
@@ -4580,40 +4415,40 @@ export function GrowwTerminal({
                 onClick={() => setPlainMode((v) => !v)}
                 title={plainMode ? 'Show Indicators & Markings (E)' : 'Plain Clean Chart — Hide All Markings (E)'}
                 aria-label={plainMode ? 'Show markings' : 'Hide all markings'}
-                className={`flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                className={`flex items-center gap-1 h-7 px-2 text-[11px] font-semibold rounded-md border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                   plainMode
-                    ? 'bg-[#1E2233] text-white border-[#1E2233] shadow-xs'
-                    : 'bg-white text-[#1E2233] border-[#D0D5DD] hover:bg-[#F8F9FB]'
+                    ? 'bg-[var(--nd-ink)] text-[var(--nd-surface)] border-[var(--nd-ink)]'
+                    : 'bg-[var(--nd-surface)] text-[var(--nd-ink)] border-[var(--nd-border-strong)] hover:bg-[var(--nd-surface-hover)]'
                 }`}
               >
                 {plainMode ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{plainMode ? 'Show all' : 'Hide all'}</span>
+                <span className="hidden lg:inline">{plainMode ? 'Show all' : 'Hide all'}</span>
               </button>
 
               {/* Clean Multi-Chart Layout Dropdown */}
-              <div className="relative" ref={layoutMenuRef}>
+              <div className="relative shrink-0" ref={layoutMenuRef}>
                 <button
                   type="button"
                   onClick={() => setLayoutMenuOpen((v) => !v)}
-                  className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-[#D0D5DD] bg-white text-[#1E2233] hover:bg-[#F8F9FB] cursor-pointer whitespace-nowrap shrink-0"
+                  className="flex items-center gap-1 h-7 px-2 text-[11px] font-semibold rounded-md border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)] cursor-pointer whitespace-nowrap shrink-0"
                   title="Choose chart layout (1, 2 Side, 3 Grid, 4 Quad)"
                 >
                   {chartCount === 1 ? (
-                    <Square className="w-3.5 h-3.5 text-[#008B68]" />
+                    <Square className="w-3.5 h-3.5 text-[var(--nd-accent)]" />
                   ) : chartCount === 2 ? (
-                    <Columns2 className="w-3.5 h-3.5 text-[#008B68]" />
+                    <Columns2 className="w-3.5 h-3.5 text-[var(--nd-accent)]" />
                   ) : (
-                    <LayoutGrid className="w-3.5 h-3.5 text-[#008B68]" />
+                    <LayoutGrid className="w-3.5 h-3.5 text-[var(--nd-accent)]" />
                   )}
-                  <span>
+                  <span className="hidden sm:inline">
                     {chartCount === 1 ? '1 Chart' : chartCount === 2 ? '2 Side' : chartCount === 3 ? '3 Grid' : '4 Quad'}
                   </span>
-                  <ChevronDown className="w-3 h-3 text-[#667085]" />
+                  <ChevronDown className="w-3 h-3 text-[var(--nd-muted)]" />
                 </button>
 
                 {layoutMenuOpen && (
-                  <div className="absolute top-9 right-0 w-56 p-1.5 bg-white border border-[#ECEDF0] rounded-xl shadow-xl z-50 space-y-1 text-xs">
-                    <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#7C7E8C]">
+                  <div className="fixed sm:absolute top-12 sm:top-9 right-2 sm:right-0 w-56 p-1.5 bg-[var(--nd-surface)] border border-[var(--nd-border-strong)] rounded-xl shadow-xl z-[70] space-y-1 text-xs nd-pop-in">
+                    <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--nd-muted)]">
                       Chart Layout
                     </div>
                     {([
@@ -4640,15 +4475,15 @@ export function GrowwTerminal({
                         }}
                         className={`w-full px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
                           chartCount === opt.cnt
-                            ? 'bg-[#EBFCF7] text-[#008B68] font-semibold'
-                            : 'text-[#1E2233] hover:bg-[#F8F9FB]'
+                            ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] font-semibold'
+                            : 'text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)]'
                         }`}
                       >
                         <div>{opt.label}</div>
-                        <div className="text-[10px] font-normal text-[#7C7E8C]">{opt.desc}</div>
+                        <div className="text-[10px] font-normal text-[var(--nd-muted)]">{opt.desc}</div>
                       </button>
                     ))}
-                    <div className="border-t border-[#ECEDF0] pt-1 mt-1">
+                    <div className="border-t border-[var(--nd-border)] pt-1 mt-1">
                       <button
                         type="button"
                         onClick={() => {
@@ -4661,7 +4496,7 @@ export function GrowwTerminal({
                           }
                           setLayoutMenuOpen(false);
                         }}
-                        className="w-full px-2.5 py-1.5 rounded-lg text-left text-[#44475B] hover:bg-[#F8F9FB] cursor-pointer"
+                        className="w-full px-2.5 py-1.5 rounded-lg text-left text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)] cursor-pointer"
                       >
                         {rightPanel === null ? 'Show Right Dock Panel' : 'Hide Right Dock Panel'}
                       </button>
@@ -4675,7 +4510,7 @@ export function GrowwTerminal({
                   type="button"
                   onClick={() => setRightPanel('chain')}
                   title="Open Option Chain / Signals / Positions panel"
-                  className="flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#008B68] bg-[#EBFCF7] hover:bg-[#D4F6EC] rounded border border-[#A7F3D0] cursor-pointer whitespace-nowrap shrink-0"
+                  className="flex items-center gap-1 h-7 px-2 text-[11px] font-semibold text-[var(--nd-accent)] bg-[var(--nd-accent-soft)] hover:opacity-90 rounded border border-[var(--nd-accent)]/35 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <PanelRightOpen className="w-3.5 h-3.5" />
                   <span>Chain</span>
@@ -4685,22 +4520,25 @@ export function GrowwTerminal({
               <button
                 type="button"
                 onClick={() => setChartMode(chartMode === 'engine' ? 'tradingview' : 'engine')}
-                className={`hidden xl:flex items-center gap-1 px-2 py-1 text-xs font-medium rounded border cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`hidden xl:flex items-center gap-1 h-7 px-2 text-[11px] font-medium rounded border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                   chartMode === 'tradingview'
-                    ? 'bg-[#EBFCF7] text-[#008B68] border-[#00D09C]/60'
-                    : 'text-[#44475B] border-[#ECEDF0] hover:bg-[#F8F9FB]'
+                    ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] border-[var(--nd-accent)]/40'
+                    : 'text-[var(--nd-body)] border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
                 }`}
               >
                 <ExternalLink className="w-3 h-3" />
                 {chartMode === 'tradingview' ? 'Engine' : 'TV'}
               </button>
+
+              <span className="hidden lg:inline text-[var(--nd-border-strong)] shrink-0" aria-hidden="true">|</span>
+
               {chartMode === 'engine' && (
                 <button
                   type="button"
                   onClick={handleTakeSnapshot}
                   title="Download PNG chart snapshot"
                   aria-label="Download chart snapshot"
-                  className="hidden sm:flex p-1.5 text-[#667085] hover:text-[#1E2233] rounded hover:bg-[#F3F4F6] cursor-pointer"
+                  className="hidden lg:flex h-7 w-7 items-center justify-center text-[var(--nd-muted)] hover:text-[var(--nd-ink)] rounded hover:bg-[var(--nd-surface-hover)] cursor-pointer shrink-0"
                 >
                   <Camera className="w-3.5 h-3.5" />
                 </button>
@@ -4711,10 +4549,9 @@ export function GrowwTerminal({
                 disabled={!canUndoDrawing}
                 title="Undo chart drawing (Ctrl/Cmd+Z)"
                 aria-label="Undo chart drawing"
-                className="inline-flex shrink-0 items-center gap-1 px-1.5 py-1 text-[10px] font-medium text-[#596579] hover:text-[#1E2233] disabled:opacity-35 disabled:cursor-not-allowed rounded hover:bg-[#F3F4F6] cursor-pointer"
+                className="hidden md:inline-flex shrink-0 h-7 w-7 items-center justify-center text-[var(--nd-muted)] hover:text-[var(--nd-ink)] disabled:opacity-35 disabled:cursor-not-allowed rounded hover:bg-[var(--nd-surface-hover)] cursor-pointer"
               >
                 <Undo2 className="w-3.5 h-3.5" />
-                <span className="hidden 2xl:inline">Undo</span>
               </button>
               <button
                 type="button"
@@ -4722,52 +4559,52 @@ export function GrowwTerminal({
                 disabled={!canRedoDrawing}
                 title="Redo chart drawing (Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z)"
                 aria-label="Redo chart drawing"
-                className="inline-flex shrink-0 items-center gap-1 px-1.5 py-1 text-[10px] font-medium text-[#596579] hover:text-[#1E2233] disabled:opacity-35 disabled:cursor-not-allowed rounded hover:bg-[#F3F4F6] cursor-pointer"
+                className="hidden md:inline-flex shrink-0 h-7 w-7 items-center justify-center text-[var(--nd-muted)] hover:text-[var(--nd-ink)] disabled:opacity-35 disabled:cursor-not-allowed rounded hover:bg-[var(--nd-surface-hover)] cursor-pointer"
               >
                 <Redo2 className="w-3.5 h-3.5" />
-                <span className="hidden 2xl:inline">Redo</span>
               </button>
               <button
                 type="button"
                 onClick={onRefresh}
                 title="Refresh candles (R)"
                 aria-label="Refresh candles"
-                className="inline-flex shrink-0 items-center gap-1 px-1.5 py-1 text-[10px] font-semibold text-[#344054] hover:text-[#008B68] rounded hover:bg-[#F3F4F6] cursor-pointer"
+                className="inline-flex shrink-0 h-7 w-7 items-center justify-center text-[var(--nd-body)] hover:text-[var(--nd-accent)] rounded hover:bg-[var(--nd-surface-hover)] cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                <span>Refresh</span>
               </button>
-              <button
-                type="button"
-                onClick={() => adjustChartZoom('out')}
-                title="Zoom chart out"
-                aria-label="Zoom chart out"
-                className="h-6 min-w-6 px-1.5 text-[13px] font-semibold leading-none text-[#344054] hover:text-[#1E2233] rounded hover:bg-[#F3F4F6] cursor-pointer"
-              >
-                −
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  lastViewportKeyRef.current = `${symbol}:${timeframe}:${range}:${selectedInstrument.mode}:${selectedInstrument.strike}:${selectedInstrument.type}`;
-                  chartRef.current?.timeScale().fitContent();
-                  requestAnimationFrame(drawOverlays);
-                }}
-                title="Fit / reset chart zoom"
-                aria-label="Fit chart"
-                className="px-1.5 py-1 text-[10px] font-medium text-[#44475B] hover:text-[#1E2233] rounded hover:bg-[#F3F4F6] cursor-pointer"
+              <div className="hidden xl:flex items-center rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] overflow-hidden shrink-0">
+                <button
+                  type="button"
+                  onClick={() => adjustChartZoom('out')}
+                  title="Zoom chart out"
+                  aria-label="Zoom chart out"
+                  className="h-6.5 w-6 text-[13px] font-semibold leading-none text-[var(--nd-body)] hover:text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)] cursor-pointer"
                 >
-                Fit
-              </button>
-              <button
-                type="button"
-                onClick={() => adjustChartZoom('in')}
-                title="Zoom chart in"
-                aria-label="Zoom chart in"
-                className="h-6 min-w-6 px-1.5 text-[13px] font-semibold leading-none text-[#344054] hover:text-[#1E2233] rounded hover:bg-[#F3F4F6] cursor-pointer"
-              >
-                +
-              </button>
+                  −
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    lastViewportKeyRef.current = `${symbol}:${timeframe}:${range}:${selectedInstrument.mode}:${selectedInstrument.strike}:${selectedInstrument.type}`;
+                    chartRef.current?.timeScale().fitContent();
+                    requestAnimationFrame(drawOverlays);
+                  }}
+                  title="Fit / reset chart zoom"
+                  aria-label="Fit chart"
+                  className="h-6.5 px-1.5 text-[10px] font-medium text-[var(--nd-body)] hover:text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)] border-x border-[var(--nd-border)] cursor-pointer"
+                >
+                  Fit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => adjustChartZoom('in')}
+                  title="Zoom chart in"
+                  aria-label="Zoom chart in"
+                  className="h-6.5 w-6 text-[13px] font-semibold leading-none text-[var(--nd-body)] hover:text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)] cursor-pointer"
+                >
+                  +
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -4782,18 +4619,250 @@ export function GrowwTerminal({
                 }}
                 title={fullscreen ? 'Exit Full Screen (F or Esc)' : 'Full Screen Hide All (F)'}
                 aria-label={fullscreen ? 'Exit Full Screen' : 'Full Screen Hide All'}
-                className={`flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md border cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`flex items-center gap-1 h-7 px-2 text-[11px] font-semibold rounded-md border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                   fullscreen
-                    ? 'bg-[#1E2233] text-white border-[#1E2233]'
-                    : 'text-[#1E2233] border-[#D0D5DD] hover:bg-[#F3F4F6]'
+                    ? 'bg-[var(--nd-ink)] text-[var(--nd-surface)] border-[var(--nd-ink)]'
+                    : 'text-[var(--nd-ink)] border-[var(--nd-border-strong)] bg-[var(--nd-surface)] hover:bg-[var(--nd-surface-hover)]'
                 }`}
               >
                 {fullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                 <span>{fullscreen ? 'Exit' : 'Full'}</span>
-                <kbd className={`text-[9px] font-mono px-1 rounded ${fullscreen ? 'bg-white/20 text-white' : 'bg-[#F3F4F6] text-[#667085]'}`}>
+                <kbd className={`text-[9px] font-mono px-1 rounded ${fullscreen ? 'bg-[var(--nd-surface)]/20 text-[var(--nd-surface)]' : 'bg-[var(--nd-surface-muted)] text-[var(--nd-muted)] border border-[var(--nd-border)]'}`}>
                   F
                 </kbd>
               </button>
+              </div>
+            </div>
+
+            {/* Row 2: Compact Strategy Mode, Source & Quick Overlay Strip */}
+            <div className="h-8 px-2.5 border-t border-[var(--nd-border)] bg-[var(--nd-surface-muted)]/60 flex items-center justify-between gap-2 relative z-20">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {historySource && (
+                  <span
+                    title={`Chart candle source: ${historySource.replaceAll('_', ' ')}`}
+                    className={`hidden sm:inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap shrink-0 ${
+                      historySource === 'upstox_live' || historySource === 'yahoo_live'
+                        ? 'text-[var(--nd-accent)] bg-[var(--nd-accent-soft)]'
+                        : 'text-[var(--nd-amber)] bg-[var(--nd-amber-soft)]'
+                    }`}
+                  >
+                    {selectedInstrument.mode === 'option' && (!liveOptionCandles?.length || liveOptCandlesKey !== activeOptReqKey)
+                      ? 'Simulated option candles'
+                      : historySource === 'upstox_live'
+                      ? 'Upstox'
+                      : historySource === 'yahoo_live'
+                      ? 'Yahoo · delayed'
+                      : historySource === 'calibrated_archive'
+                      ? 'Simulated'
+                      : 'CSV'}
+                  </span>
+                )}
+
+                <label className="flex items-center gap-1 rounded border border-[var(--nd-border)] bg-[var(--nd-surface)] px-1.5 py-0.5 text-[10px] text-[var(--nd-muted)] whitespace-nowrap shrink-0">
+                  <span className="hidden md:inline">Mode</span>
+                  <select
+                    aria-label="Sniper strategy mode"
+                    value={sniperSettings.strategyMode}
+                    onChange={(event) => setSniperSettings((current) => ({ ...current, strategyMode: event.target.value as SniperStrategySettings['strategyMode'] }))}
+                    className="bg-transparent font-semibold text-[var(--nd-ink)] outline-none cursor-pointer"
+                  >
+                    <option value="AGGRESSIVE">Aggressive</option>
+                    <option value="BALANCED">Balanced</option>
+                    <option value="CONSERVATIVE">Conservative</option>
+                  </select>
+                </label>
+
+                <details className="relative shrink-0">
+                  <summary className="cursor-pointer list-none rounded border border-[var(--nd-border)] bg-[var(--nd-surface)] hover:bg-[var(--nd-surface-hover)] px-2 py-0.5 text-[10px] font-semibold text-[var(--nd-body)] transition-colors whitespace-nowrap">
+                    Rules
+                  </summary>
+                  <div className="fixed sm:absolute left-2 sm:left-0 top-20 sm:top-7 z-[80] grid w-64 grid-cols-2 gap-2 rounded-lg border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] p-3 shadow-xl text-[10px] nd-pop-in">
+                    {([
+                      ['Touch ± points', 'touchTolerancePoints', 0, 20, 0.1],
+                      ['Touch tolerance %', 'touchTolerancePercent', 0, 5, 0.01],
+                      ['Wick rejection', 'wickRejectionThreshold', 0, 1, 0.01],
+                      ['SL buffer', 'stopLossBufferPoints', 0, 50, 0.05],
+                      ['Reward / risk', 'rewardRisk', 0.5, 10, 0.1],
+                      ['Target 1 RR', 'target1RewardRisk', 0.5, 10, 0.1],
+                      ['Target 2 RR', 'target2RewardRisk', 0.5, 20, 0.1],
+                      ['Trailing buffer', 'trailingStopBufferPoints', 0, 50, 0.05],
+                      ['Max trades / day', 'maximumDailyTrades', 1, 50, 1],
+                      ['Max loss ₹', 'maximumDailyLossRs', 0, 100000, 100],
+                      ['Cooldown seconds', 'cooldownSeconds', 0, 86400, 60],
+                      ['Brokerage / order ₹', 'brokeragePerOrderRs', 0, 1000, 1],
+                      ['Slippage points', 'slippagePoints', 0, 100, 0.05],
+                    ] as const).map(([label, key, min, max, step]) => (
+                      <label key={key} className="grid gap-0.5 text-[var(--nd-muted)]">
+                        {label}
+                        <input
+                          type="number"
+                          min={min}
+                          max={max}
+                          step={step}
+                          value={sniperSettings[key]}
+                          onChange={(event) => {
+                            const next = Number(event.target.value);
+                            try { setSniperSettings((current) => resolveSniperStrategySettings({ ...current, [key]: next })); } catch { /* keep last valid saved setting */ }
+                          }}
+                          className="nd-input w-full rounded px-1.5 py-1 text-[10px]"
+                        />
+                      </label>
+                    ))}
+                    <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.wickBasedTouch} onChange={(event) => setSniperSettings((current) => ({ ...current, wickBasedTouch: event.target.checked }))} /> Require wick rejection</label>
+                    <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.candleCloseConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, candleCloseConfirmation: event.target.checked }))} /> Require candle close confirmation</label>
+                    <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.reclaimRequiresClose} onChange={(event) => setSniperSettings((current) => ({ ...current, reclaimRequiresClose: event.target.checked }))} /> Reclaim must close above level</label>
+                    <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.momentumConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, momentumConfirmation: event.target.checked }))} /> Require directional momentum filter</label>
+                    <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" disabled={sniperSettings.strategyMode === 'CONSERVATIVE'} checked={sniperSettings.strategyMode === 'CONSERVATIVE' || sniperSettings.oppositeMomentumConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, oppositeMomentumConfirmation: event.target.checked }))} /> Confirm opposite option momentum{sniperSettings.strategyMode === 'CONSERVATIVE' ? ' · required' : ''}</label>
+                    <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.trailingStopLoss} onChange={(event) => setSniperSettings((current) => ({ ...current, trailingStopLoss: event.target.checked }))} /> Paper trailing stop</label>
+                    <label className="col-span-2 grid gap-0.5 text-[var(--nd-muted)]">Stop-loss method<select value={sniperSettings.stopLossMethod} onChange={(event) => setSniperSettings((current) => ({ ...current, stopLossMethod: event.target.value as SniperStrategySettings['stopLossMethod'] }))} className="nd-input rounded px-1.5 py-1 text-[10px]"><option value="setup_wick">Setup wick</option><option value="sniper_level">SNIPPER level + buffer</option><option value="fixed_buffer">Fixed buffer</option></select></label>
+                    <p className="col-span-2 text-[9px] text-[var(--nd-muted)]">Saved on this browser. Current chart timeframe is used for confirmation.</p>
+                  </div>
+                </details>
+
+                <span className="text-[var(--nd-border-strong)] shrink-0" aria-hidden="true">|</span>
+
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlainMode(false);
+                      setShowSnipperLevels((v) => !v);
+                    }}
+                    title="Toggle SNIPPER Fundflow markings (H1, H2, Pivot, L2, L1)"
+                    className={`px-2 py-0.5 text-[10.5px] font-semibold rounded cursor-pointer whitespace-nowrap shrink-0 transition-colors border ${
+                      showSnipperLevels && !plainMode
+                        ? 'bg-[var(--nd-info-soft)] text-[var(--nd-info)] border-[var(--nd-info)]/35'
+                        : 'border-transparent text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
+                    }`}
+                  >
+                    SNIPPER
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlainMode(false);
+                      onToggleOverlay('fvg');
+                    }}
+                    title="Toggle Fair Value Gaps (FVG+ / FVG-)"
+                    className={`px-2 py-0.5 text-[10.5px] font-semibold rounded cursor-pointer whitespace-nowrap shrink-0 transition-colors border ${
+                      overlays.fvg && !plainMode
+                        ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] border-[var(--nd-accent)]/35'
+                        : 'border-transparent text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
+                    }`}
+                  >
+                    FVG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlainMode(false);
+                      setShowTraps((v) => !v);
+                    }}
+                    title="Toggle Bull Trap & Bear Trap candle markers"
+                    className={`flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold rounded cursor-pointer whitespace-nowrap shrink-0 transition-colors border ${
+                      showTraps && !plainMode
+                        ? 'bg-[var(--nd-danger-soft)] text-[var(--nd-danger)] border-[var(--nd-danger)]/35'
+                        : 'border-transparent text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
+                    }`}
+                  >
+                    <AlertTriangle className="w-3 h-3" />
+                    <span>Traps</span>
+                    {detectedTraps.length > 0 && (
+                      <span className="font-mono text-[9.5px] opacity-80">{detectedTraps.length}</span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlainMode(false);
+                      if (!showFrvp) setShowFiveDayProfile(false);
+                      setShowFrvp(!showFrvp);
+                    }}
+                    title="Toggle Fixed Range Volume Profile (FRVP)"
+                    className={`px-2 py-0.5 text-[10.5px] font-semibold rounded cursor-pointer whitespace-nowrap shrink-0 transition-colors border ${
+                      showFrvp && !plainMode
+                        ? 'bg-[var(--nd-info-soft)] text-[var(--nd-info)] border-[var(--nd-info)]/35'
+                        : 'border-transparent text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
+                    }`}
+                  >
+                    FRVP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlainMode(false);
+                      if (!showFiveDayProfile) setShowFrvp(false);
+                      setShowFiveDayProfile(!showFiveDayProfile);
+                    }}
+                    title={fiveDayProfileTitle}
+                    className={`px-2 py-0.5 text-[10.5px] font-semibold rounded cursor-pointer whitespace-nowrap shrink-0 transition-colors border ${
+                      showFiveDayProfile && !plainMode
+                        ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] border-[var(--nd-accent)]/35'
+                        : 'border-transparent text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
+                    }`}
+                  >
+                    5D VP
+                  </button>
+                  {showFiveDayProfile && selectedInstrument.mode === 'spot' && (
+                    <span
+                      className={`hidden md:inline text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0 px-1.5 ${
+                        fiveDayProfile ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-amber)]'
+                      }`}
+                      title={fiveDayProfileTitle}
+                    >
+                      {fiveDayProfile ? `POC ${fiveDayProfile.poc.toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : '5D n/a'}
+                    </span>
+                  )}
+                  {showFrvp && !plainMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (frvpRange) {
+                          setFrvpRange(null);
+                          setFrvpAnchorStart(null);
+                          setFrvpPicking(false);
+                        } else {
+                          setFrvpPicking((v) => !v);
+                          setFrvpAnchorStart(null);
+                        }
+                      }}
+                      title="Click 2 candles to anchor Fixed Range Volume Profile"
+                      className={`px-1.5 py-0.5 text-[10px] font-medium rounded border cursor-pointer whitespace-nowrap shrink-0 ${
+                        frvpPicking
+                          ? 'bg-[var(--nd-info)] text-white border-[var(--nd-info)]'
+                          : frvpRange
+                          ? 'bg-[var(--nd-info-soft)] text-[var(--nd-info)] border-[var(--nd-info)]/35'
+                          : 'text-[var(--nd-muted)] border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)]'
+                      }`}
+                    >
+                      {frvpPicking ? (frvpAnchorStart === null ? 'Click Start' : 'Click End') : frvpRange ? 'Clear' : 'Anchor'}
+                    </button>
+                  )}
+                  {showSnipperOptionMark && (
+                    <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold text-[var(--nd-accent)] whitespace-nowrap shrink-0">
+                      {snipperDateTag} SN {trackedSnipper?.sniper.toFixed(3)}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {ffOppDisplay && selectedInstrument.mode === 'spot' && (
+                <button
+                  type="button"
+                  onClick={() => setStrategyDrawerOpen((v) => !v)}
+                  title={`${FUNDFLOW_OPPOSITE_STRATEGY_ID} (${ffOppDisplay.formulaLabel}) · Session ${ffOppDisplay.sessionDate}${ffOppDisplay.expiry ? ` · Expiry ${ffOppDisplay.expiry}` : ''} · Spot FF ${ffOppDisplay.fundFlow} · Prem SNIPPER ${ffOppDisplay.premiumSnipper.toFixed(3)} · Opposite threshold ${ffOppDisplay.oppositeThreshold?.toFixed(3)}`}
+                  className="hidden lg:inline-flex items-center gap-2 text-[10px] font-mono tabular-nums text-[var(--nd-amber)] hover:text-[var(--nd-ink)] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                >
+                  <span className="font-sans font-semibold">FF OPP</span>
+                  <span>FF {ffOppDisplay.fundFlow.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
+                  <span className="text-[var(--nd-muted)]">·</span>
+                  <span>H2 {ffOppDisplay.h2.toLocaleString('en-IN', { maximumFractionDigits: 1 })}</span>
+                  <span className="text-[var(--nd-muted)]">·</span>
+                  <span>L2 {ffOppDisplay.l2.toLocaleString('en-IN', { maximumFractionDigits: 1 })}</span>
+                  <span className="hidden xl:inline text-[var(--nd-muted)]">·</span>
+                  <span className="hidden xl:inline">SN {ffOppDisplay.premiumSnipper.toFixed(2)} (+8)</span>
+                </button>
+              )}
             </div>
           </div>
 

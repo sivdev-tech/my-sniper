@@ -394,155 +394,134 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
         <SnipperInstrumentSelector activeSymbol={activeSymbol} onSelect={setActiveSymbol} />
       </header>
 
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-4 py-3.5 sm:px-5">
-        <div className="flex items-start gap-3">
-          <div className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg ${nextSessionRecord ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'}`}>
-            {nextSessionRecord ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-          </div>
-          <div>
-            <div className="text-xs font-semibold text-[var(--nd-ink)]">
-              {nextSessionRecord ? 'Next session levels ready' : 'Next session record missing'}
-            </div>
-            <div className="mt-0.5 text-xs text-[var(--nd-muted)]">
-              {nextSessionRecord
-                ? `Inputs from ${nextSessionRecord.inputDate ? dateLabel(nextSessionRecord.inputDate) : 'the saved session'} · ${dateLabel(nextSessionRecord.date)}`
-                : `No saved verified inputs for ${dateLabel(nextSessionDate)}. Showing the latest saved session below.`}
-            </div>
-          </div>
-        </div>
-        {latest && (
-          <div className="text-left sm:text-right">
-            <div className="text-[10px] font-medium text-[var(--nd-muted)]">Latest saved</div>
-            <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--nd-ink)]">
-              {dateLabel(latest.date)} · FF {whole(latest.fundFlow)}
-            </div>
-          </div>
-        )}
-      </section>
-
-      <section className="rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] px-4 py-3.5 sm:px-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nd-ink)]">
-              <RefreshCw className={`h-3.5 w-3.5 ${automation?.running ? 'animate-spin text-[var(--nd-info)]' : 'text-[var(--nd-muted)]'}`} />
-              Automatic record generation
-              <span className={`rounded-full px-2 py-0.5 text-[10px] ${automation?.enabled ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'}`}>
-                {automation?.enabled ? 'Local scheduler enabled' : 'Hosted scheduler unavailable'}
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-[var(--nd-muted)]">
-              {automation?.schedule ?? 'Checking scheduler status…'}
-            </p>
-            <p className="mt-1 text-[11px] text-[var(--nd-muted)]">
-              Forecast status: <b>{automation?.lastStatus ?? 'waiting for 20:05 IST job'}</b>{automation?.targetDate ? ` · target ${dateLabel(automation.targetDate)}` : ''} · Telegram {automation?.telegramConfigured ? 'configured' : 'not configured'}
-            </p>
-            <p className="mt-1 text-[11px] text-[var(--nd-muted)]">
-              Fundflow = nearest 100 to prior close · CE +100 · PE −100 · SNIPER = average of verified CE/PE closing premiums.
-            </p>
-          </div>
-          <div className="max-w-xl text-right text-[11px] text-[var(--nd-muted)]">
-            {automation?.lastError ? (
-              <span className="text-[var(--nd-amber)]">Waiting for valid source data: {automation.lastError}</span>
-            ) : automation?.lastGenerated.length ? (
-              <span className="text-[var(--nd-accent)]">Generated {automation.lastGenerated.join(', ')}</span>
-            ) : automation?.lastCompletedAt ? (
-              <span>Checked {new Date(automation.lastCompletedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · no missing records</span>
-            ) : automation && !automation.tokenConfigured ? (
-              <span className="text-[var(--nd-amber)]">Connect Upstox locally to read verified option closing premiums.</span>
-            ) : null}
-          </div>
-        </div>
-      </section>
-
-      {/* Upstox connection */}
-      <section className="rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-start gap-3 min-w-0">
-          {upstoxState === 'connected' ? (
-            <CheckCircle2 className="w-5 h-5 text-[var(--nd-accent)] shrink-0 mt-0.5" />
-          ) : upstoxState === 'loading' ? (
-            <RefreshCw className="w-5 h-5 text-[var(--nd-muted)] animate-spin shrink-0 mt-0.5" />
+      {/* Unified Compact Status Bar: Readiness · Scheduler · Upstox Broker */}
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-px overflow-hidden rounded-xl border border-[var(--nd-border)] bg-[var(--nd-border)]">
+        {/* 1. Next Session Readiness */}
+        <div className="bg-[var(--nd-surface)] px-4 py-3 flex items-start gap-2.5 min-w-0">
+          {nextSessionRecord ? (
+            <CheckCircle2 className="h-4 w-4 text-[var(--nd-accent)] shrink-0 mt-0.5" />
           ) : (
-            <AlertCircle className="w-5 h-5 text-[var(--nd-amber)] shrink-0 mt-0.5" />
+            <AlertCircle className="h-4 w-4 text-[var(--nd-amber)] shrink-0 mt-0.5" />
           )}
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm">
-              <span className="font-semibold text-[var(--nd-ink)]">
-                {upstoxState === 'connected'
-                  ? `Upstox Connected${verify?.accountMask ? ` · ${verify.accountMask}` : ''}`
-                  : upstoxState === 'expired'
-                  ? 'Upstox Daily Session Expired'
-                  : upstoxState === 'loading'
-                  ? 'Checking Upstox Connection…'
-                  : 'Upstox Not Connected'}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--nd-ink)] truncate">
+                {nextSessionRecord ? 'Next session levels ready' : 'Next session record missing'}
               </span>
-              {upstoxState === 'connected' && (
-                <span className="text-xs text-[var(--nd-muted)] font-mono tabular-nums">
-                  {verify?.availableMargin !== null && verify?.availableMargin !== undefined
-                    ? `Margin ${formatInr(verify.availableMargin)}`
-                    : ''}
-                  {verify?.hasStaticIp !== undefined && (
-                    <>
-                      <span className="mx-1.5 text-[var(--nd-border-strong)]">·</span>
-                      <span className={verify.hasStaticIp ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-amber)]'}>
-                        {verify.hasStaticIp ? 'Static IP Ready' : 'Static IP Missing'}
-                      </span>
-                    </>
-                  )}
+              {latest && (
+                <span className="font-mono text-[11px] font-semibold tabular-nums text-[var(--nd-ink)] whitespace-nowrap shrink-0">
+                  FF {whole(latest.fundFlow)}
                 </span>
               )}
             </div>
-            <p className="mt-0.5 text-xs text-[var(--nd-muted)]">
-              {oauthNotice ?? verify?.message ?? 'Verifying token validity, static IP, and available margin…'}
-            </p>
-            {upstoxState !== 'connected' && verify?.redirectUriHint && (
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-[var(--nd-muted)]">
-                <span>Redirect URI:</span>
-                <code className="rounded bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] px-2 py-0.5 font-mono text-[var(--nd-ink)] break-all">
-                  {verify.redirectUriHint}
-                </code>
-                <button
-                  type="button"
-                  onClick={copyRedirectUri}
-                  className="inline-flex items-center gap-1 font-semibold text-[var(--nd-info)] hover:underline cursor-pointer"
-                >
-                  <Copy className="w-3 h-3" />
-                  {copiedUri ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-            )}
+            <div className="mt-0.5 text-[11px] text-[var(--nd-muted)] truncate">
+              {nextSessionRecord
+                ? `Inputs ${nextSessionRecord.inputDate ? dateLabel(nextSessionRecord.inputDate) : 'saved'} · Target ${dateLabel(nextSessionRecord.date)}`
+                : `No verified inputs for ${dateLabel(nextSessionDate)}`}
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => void checkUpstox(true)}
-            disabled={checking}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface)] px-3 py-2 text-xs font-medium text-[var(--nd-body)] hover:bg-[var(--nd-surface-muted)] cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
-            Check
-          </button>
+        {/* 2. Daily Forecast Scheduler */}
+        <div className="bg-[var(--nd-surface)] px-4 py-3 flex items-start gap-2.5 min-w-0">
+          <RefreshCw
+            className={`h-4 w-4 shrink-0 mt-0.5 ${automation?.running ? 'animate-spin text-[var(--nd-info)]' : 'text-[var(--nd-muted)]'}`}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--nd-ink)] truncate">
+                Daily forecast scheduler
+              </span>
+              <span className={`text-[10.5px] font-medium whitespace-nowrap shrink-0 ${automation?.enabled ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-amber)]'}`}>
+                {automation?.enabled ? 'Enabled' : 'Unavailable'}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[11px] text-[var(--nd-muted)] truncate" title={automation?.lastError ?? automation?.schedule ?? ''}>
+              {automation?.lastError
+                ? `Waiting: ${automation.lastError}`
+                : automation?.lastGenerated.length
+                ? `Generated ${automation.lastGenerated.join(', ')}`
+                : `${automation?.lastStatus ?? '20:05 IST job'}${automation?.targetDate ? ` · ${dateLabel(automation.targetDate)}` : ''} · TG ${automation?.telegramConfigured ? 'on' : 'off'}`}
+            </div>
+          </div>
+        </div>
 
-          {verify?.canConnect !== false && (
-            <a
-              href="/api/upstox/connect"
-              target="_top"
-              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-                upstoxState === 'connected'
-                  ? 'border border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-ink)] hover:bg-[var(--nd-surface-muted)]'
-                  : 'bg-[var(--nd-accent)] text-white hover:bg-[var(--nd-accent-hover)]'
-              }`}
+        {/* 3. Upstox Broker Connection */}
+        <div className="bg-[var(--nd-surface)] px-4 py-3 flex items-start justify-between gap-2.5 min-w-0">
+          <div className="flex items-start gap-2.5 min-w-0">
+            {upstoxState === 'connected' ? (
+              <CheckCircle2 className="w-4 h-4 text-[var(--nd-accent)] shrink-0 mt-0.5" />
+            ) : upstoxState === 'loading' ? (
+              <RefreshCw className="w-4 h-4 text-[var(--nd-muted)] animate-spin shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-[var(--nd-amber)] shrink-0 mt-0.5" />
+            )}
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-[var(--nd-ink)] truncate">
+                {upstoxState === 'connected'
+                  ? `Upstox${verify?.accountMask ? ` · ${verify.accountMask}` : ''}`
+                  : upstoxState === 'expired'
+                  ? 'Upstox Expired'
+                  : upstoxState === 'loading'
+                  ? 'Checking Upstox…'
+                  : 'Upstox Disconnected'}
+              </div>
+              <div className="mt-0.5 text-[11px] text-[var(--nd-muted)] font-mono tabular-nums truncate">
+                {upstoxState === 'connected' ? (
+                  <>
+                    {verify?.availableMargin !== null && verify?.availableMargin !== undefined
+                      ? `Margin ${formatInr(verify.availableMargin)}`
+                      : 'Connected'}
+                    {verify?.hasStaticIp !== undefined && (
+                      <span className={verify.hasStaticIp ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-amber)]'}>
+                        {' · '}{verify.hasStaticIp ? 'Static IP' : 'No Static IP'}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="font-sans">{oauthNotice ?? verify?.message ?? 'Session required'}</span>
+                )}
+              </div>
+              {upstoxState !== 'connected' && verify?.redirectUriHint && (
+                <button
+                  type="button"
+                  onClick={copyRedirectUri}
+                  className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-medium text-[var(--nd-info)] hover:underline cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  {copiedUri ? 'Redirect URI copied' : 'Copy redirect URI'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void checkUpstox(true)}
+              disabled={checking}
+              aria-label="Check Upstox connection"
+              title="Check Upstox connection"
+              className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)] cursor-pointer disabled:opacity-50"
             >
-              <Link2 className="w-3.5 h-3.5" />
-              {upstoxState === 'connected'
-                ? 'Reconnect'
-                : upstoxState === 'expired'
-                ? 'Reconnect Upstox'
-                : 'Connect Upstox'}
-              <ExternalLink className="w-3 h-3 opacity-75" />
-            </a>
-          )}
+              <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
+            </button>
+            {verify?.canConnect !== false && (
+              <a
+                href="/api/upstox/connect"
+                target="_top"
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 h-7 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  upstoxState === 'connected'
+                    ? 'border border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)]'
+                    : 'bg-[var(--nd-accent)] text-white hover:bg-[var(--nd-accent-hover)]'
+                }`}
+              >
+                <Link2 className="w-3 h-3" />
+                {upstoxState === 'connected' ? 'Reconnect' : 'Connect'}
+                <ExternalLink className="w-2.5 h-2.5 opacity-75" />
+              </a>
+            )}
+          </div>
         </div>
       </section>
 
