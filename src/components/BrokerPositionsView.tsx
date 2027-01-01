@@ -110,6 +110,7 @@ export function BrokerPositionsView() {
   const [exitQuantity, setExitQuantity] = useState('');
   const [exitBusy, setExitBusy] = useState(false);
   const [exitNotice, setExitNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmExitAll, setConfirmExitAll] = useState(false);
 
   const [brokerPositions, setBrokerPositions] = useState<UpstoxPositionRecord[]>([]);
   const [algoPositions, setAlgoPositions] = useState<AlgoPosition[]>([]);
@@ -492,14 +493,20 @@ export function BrokerPositionsView() {
 
   const actionHint = (group: GroupedPosition): string => {
     if (group.ledger === 'browser') return group.allLive ? 'Fresh broker quote verified' : 'Fresh broker quote required';
-    if (group.ledger === 'canonical') return 'SQLite paper only';
-    return group.ledger === 'broker' ? 'Live broker exits are disabled here' : 'Legacy algo exits are not supported here';
+    if (group.ledger === 'canonical') return 'SQLite paper exit';
+    if (group.ledger === 'algo') return 'Legacy algo paper exit (full position)';
+    return 'Exit live positions directly in Upstox';
   };
 
   const openExitDialog = (group: GroupedPosition) => {
     setExitNotice(null);
     setExitQuantity(String(group.totalQty));
     setSelectedGroupKey(group.groupKey);
+  };
+
+  const openExitForFill = (fill: NormalizedPosition) => {
+    const match = groupedPositions.find((g) => g.fills.some((f) => f.id === fill.id));
+    if (match) openExitDialog(match);
   };
 
   const executeExit = async () => {
@@ -533,6 +540,24 @@ export function BrokerPositionsView() {
         setSelectedGroupKey(null);
         return;
       }
+      if (selectedGroup.ledger === 'algo') {
+        let closedCount = 0;
+        for (const fill of selectedGroup.fills) {
+          const id = fill.id.replace(/^algo:/, '');
+          const response = await fetch('/api/algo/close-position', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id }),
+          });
+          const payload = await response.json().catch(() => ({})) as { error?: string };
+          if (!response.ok) throw new Error(payload.error ?? `Algo close returned ${response.status}`);
+          closedCount += 1;
+        }
+        setExitNotice({ ok: true, text: `Squared off ${closedCount} legacy algo paper position${closedCount === 1 ? '' : 's'}.` });
+        setSelectedGroupKey(null);
+        await load();
+        return;
+      }
       if (selectedGroup.ledger !== 'canonical') {
         throw new Error(actionHint(selectedGroup));
       }
@@ -556,12 +581,12 @@ export function BrokerPositionsView() {
 
   const exitAllBrowserPaper = () => {
     if (!openPaper.length) return;
-    if (!window.confirm(`Exit all ${openPaper.length} browser-paper position${openPaper.length === 1 ? '' : 's'}? This uses only fresh broker quotes and never sends a live order.`)) return;
+    setConfirmExitAll(false);
     try {
       const result = exitAllManualPaperOrders();
-      setExitNotice({ ok: true, text: `Exited ${result.exited.length} browser-paper position${result.exited.length === 1 ? '' : 's'}.` });
+      setExitNotice({ ok: true, text: `Squared off ${result.exited.length} browser-paper position${result.exited.length === 1 ? '' : 's'}.` });
     } catch (cause) {
-      setExitNotice({ ok: false, text: cause instanceof Error ? cause.message : 'Exit All was blocked.' });
+      setExitNotice({ ok: false, text: cause instanceof Error ? cause.message : 'Exit All was blocked — a fresh live broker quote is required.' });
     }
   };
 
@@ -593,8 +618,12 @@ export function BrokerPositionsView() {
 
         <div className="flex items-center gap-2 shrink-0">
           {openPaper.length > 0 && (
-            <button type="button" onClick={exitAllBrowserPaper} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--nd-danger)] hover:brightness-95 cursor-pointer whitespace-nowrap">
-              Exit All Paper
+            <button
+              type="button"
+              onClick={() => setConfirmExitAll((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--nd-danger)] hover:brightness-95 cursor-pointer whitespace-nowrap"
+            >
+              Square Off All Paper ({openPaper.length})
             </button>
           )}
           <a
@@ -615,6 +644,55 @@ export function BrokerPositionsView() {
           </button>
         </div>
       </header>
+
+      {confirmExitAll && openPaper.length > 0 && (
+        <div
+          role="alertdialog"
+          aria-label="Confirm exit all browser paper positions"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] px-4 py-3 text-xs"
+        >
+          <span className="text-[var(--nd-ink)]">
+            Square off all <b>{openPaper.length}</b> open Browser Paper {openPaper.length === 1 ? 'position' : 'positions'}? Uses fresh broker quotes only and never sends a live order.
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setConfirmExitAll(false)}
+              className="rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface)] px-3 py-1.5 font-medium text-[var(--nd-body)] hover:text-[var(--nd-ink)] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={exitAllBrowserPaper}
+              className="rounded-lg bg-[var(--nd-danger)] px-3 py-1.5 font-semibold text-white hover:brightness-95 cursor-pointer"
+            >
+              Confirm Square Off All
+            </button>
+          </div>
+        </div>
+      )}
+
+      {exitNotice && !selectedGroup && (
+        <div
+          role="status"
+          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${
+            exitNotice.ok
+              ? 'border-[var(--nd-accent)]/40 bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
+              : 'border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]'
+          }`}
+        >
+          <span>{exitNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setExitNotice(null)}
+            aria-label="Dismiss notice"
+            className="opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Portfolio KPI Summary Strip — Flat single-elevation hairline grid */}
       <section className="grid grid-cols-2 lg:grid-cols-5 gap-px overflow-hidden rounded-xl border border-[var(--nd-border)] bg-[var(--nd-border)]">
@@ -1019,14 +1097,18 @@ export function BrokerPositionsView() {
                               >
                                 Inspect
                               </button>
-                              {(group.ledger === 'browser' || group.ledger === 'canonical') && (
+                              {group.ledger !== 'broker' ? (
                                 <button
                                   type="button"
                                   onClick={(e) => { e.stopPropagation(); openExitDialog(group); }}
-                                  className="rounded border border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--nd-danger)] hover:brightness-95 cursor-pointer transition-colors"
+                                  className="rounded border border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--nd-danger)] hover:brightness-95 cursor-pointer transition-colors"
                                 >
-                                  Exit
+                                  Square Off
                                 </button>
+                              ) : (
+                                <span className="rounded border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-1.5 py-0.5 text-[10px] text-[var(--nd-muted)]">
+                                  Exit in Upstox
+                                </span>
                               )}
                             </div>
                           </td>
@@ -1136,8 +1218,25 @@ export function BrokerPositionsView() {
                               </div>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-right font-mono text-[10.5px] text-[var(--nd-muted)] whitespace-nowrap">
-                            {pos.freshness}
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <span className="font-mono text-[10.5px] text-[var(--nd-muted)]">
+                                {pos.freshness}
+                              </span>
+                              {pos.ledger !== 'broker' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openExitForFill(pos)}
+                                  className="rounded border border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--nd-danger)] hover:brightness-95 cursor-pointer transition-colors"
+                                >
+                                  Square Off
+                                </button>
+                              ) : (
+                                <span className="rounded border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-1.5 py-0.5 text-[10px] text-[var(--nd-muted)]">
+                                  Exit in Upstox
+                                </span>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1254,18 +1353,28 @@ export function BrokerPositionsView() {
                           {isExpanded ? 'Hide fills' : `Show ${group.fills.length} fills`}
                         </button>
                       ) : <span />}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedGroupKey(group.groupKey)}
-                        className="text-[11px] font-medium text-[var(--qa-text-secondary)] hover:text-[var(--qa-text-primary)] hover:underline cursor-pointer"
-                      >
-                        Details →
-                      </button>
-                      {(group.ledger === 'browser' || group.ledger === 'canonical') && (
-                        <button type="button" onClick={() => openExitDialog(group)} className="text-[11px] font-semibold text-[var(--nd-danger)] hover:underline cursor-pointer">
-                          Exit
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedGroupKey(group.groupKey)}
+                          className="text-[11px] font-medium text-[var(--qa-text-secondary)] hover:text-[var(--qa-text-primary)] hover:underline cursor-pointer"
+                        >
+                          Details
                         </button>
-                      )}
+                        {group.ledger !== 'broker' ? (
+                          <button
+                            type="button"
+                            onClick={() => openExitDialog(group)}
+                            className="rounded-md border border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--nd-danger)] hover:brightness-95 cursor-pointer transition-colors"
+                          >
+                            Square Off
+                          </button>
+                        ) : (
+                          <span className="rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-2 py-1 text-[10px] text-[var(--nd-muted)]">
+                            Exit in Upstox
+                          </span>
+                        )}
+                      </div>
                     </div>
                     {hasMulti && isExpanded && (
                       <div className="mt-1 divide-y divide-[var(--nd-border)] border-t border-[var(--nd-border)]">
@@ -1367,6 +1476,22 @@ export function BrokerPositionsView() {
                         <div className="font-sans text-[10px] text-[var(--nd-muted)]">Last</div>
                         <div className="font-semibold text-[var(--nd-ink)]">{pos.currentPrice != null ? formatInr(pos.currentPrice) : '—'}</div>
                       </div>
+                    </div>
+
+                    <div className="pt-1 flex items-center justify-end gap-2">
+                      {pos.ledger !== 'broker' ? (
+                        <button
+                          type="button"
+                          onClick={() => openExitForFill(pos)}
+                          className="rounded-md border border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--nd-danger)] hover:brightness-95 cursor-pointer transition-colors"
+                        >
+                          Square Off
+                        </button>
+                      ) : (
+                        <span className="rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-2 py-1 text-[10px] text-[var(--nd-muted)]">
+                          Exit in Upstox
+                        </span>
+                      )}
                     </div>
                   </article>
                 );
@@ -1544,18 +1669,32 @@ export function BrokerPositionsView() {
                   Open Terminal <ArrowUpRight className="w-3.5 h-3.5" />
                 </a>
               </div>
-              {(selectedGroup.ledger === 'browser' || selectedGroup.ledger === 'canonical') && (
+              {selectedGroup.ledger !== 'broker' ? (
                 <div className="rounded-lg border border-[var(--qa-border)] bg-[var(--qa-surface)] p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[var(--qa-text-primary)]">Paper exit</span>
+                    <span className="font-semibold text-[var(--qa-text-primary)]">
+                      {selectedGroup.ledger === 'algo' ? 'Square off legacy algo paper' : 'Square off paper position'}
+                    </span>
                     <span className="font-mono text-[10px] text-[var(--qa-text-secondary)]">PAPER ONLY</span>
                   </div>
-                  <p className="text-[10.5px] text-[var(--qa-text-secondary)]">Uses the current fresh broker quote. No live order is sent. Partial exits must use whole lots.</p>
+                  <p className="text-[10.5px] text-[var(--qa-text-secondary)]">
+                    {selectedGroup.ledger === 'algo'
+                      ? 'Closes the full open legacy algo paper position at the latest recorded mark. No live order is sent.'
+                      : 'Uses the current fresh broker quote. No live order is sent. Partial exits must use whole lots.'}
+                  </p>
                   <div className="flex gap-2">
-                    <input aria-label="Exit quantity" inputMode="numeric" value={exitQuantity} onChange={(e) => setExitQuantity(e.target.value)} className="nd-input min-w-0 flex-1 rounded-md px-2 py-1.5 text-xs" />
-                    <button type="button" disabled={exitBusy} onClick={() => void executeExit()} className="rounded-md bg-[var(--qa-brand)] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer">{exitBusy ? 'Exiting…' : 'Confirm exit'}</button>
+                    {selectedGroup.ledger !== 'algo' && (
+                      <input aria-label="Exit quantity" inputMode="numeric" value={exitQuantity} onChange={(e) => setExitQuantity(e.target.value)} className="nd-input min-w-0 flex-1 rounded-md px-2 py-1.5 text-xs" />
+                    )}
+                    <button type="button" disabled={exitBusy} onClick={() => void executeExit()} className={`rounded-md bg-[var(--nd-danger)] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer ${selectedGroup.ledger === 'algo' ? 'w-full' : ''}`}>
+                      {exitBusy ? 'Squaring off…' : 'Confirm Square Off'}
+                    </button>
                   </div>
                   {exitNotice && <div role="status" className={exitNotice.ok ? 'text-[var(--qa-bull)]' : 'text-[var(--qa-bear)]'}>{exitNotice.text}</div>}
+                </div>
+              ) : (
+                <div className="rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] p-3 text-[11px] text-[var(--nd-muted)]">
+                  Live Upstox broker exits are locked inside this app. Square off live exchange legs directly inside your Upstox app or web terminal.
                 </div>
               )}
             </div>

@@ -4003,8 +4003,8 @@ export function GrowwTerminal({
           {/* Chart Toolbar — Clean 2-Row Horizontal Bar */}
           <div className="border-b border-[var(--nd-border)] bg-[var(--nd-surface)] relative z-30 flex flex-col">
             {/* Row 1: Primary Symbol, Timeframe, View Actions & Chart Controls */}
-            <div className="h-10 px-2.5 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-              <div className="flex items-center gap-1.5 shrink-0">
+            <div className="min-h-10 px-2.5 py-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setWatchlistOpen((v) => !v)}
@@ -4172,7 +4172,7 @@ export function GrowwTerminal({
                 </button>
 
                 {indicatorsOpen && (
-                  <div className="fixed sm:absolute top-12 sm:top-8 left-2 sm:left-0 w-[min(20rem,calc(100vw-1.5rem))] p-2 bg-[var(--nd-surface)] border border-[var(--nd-border-strong)] rounded-xl shadow-xl z-[70] space-y-1.5 text-xs nd-pop-in">
+                  <div className="absolute top-[calc(100%+6px)] left-0 w-[min(20rem,calc(100vw-1.5rem))] p-2 bg-[var(--nd-surface)] border border-[var(--nd-border-strong)] rounded-xl shadow-xl z-[80] space-y-1.5 text-xs nd-pop-in">
                     <div className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--nd-muted)]">Quick view</div>
                     {onSetOverlays && (
                       <div className="p-1 bg-[var(--nd-surface-muted)] rounded-lg grid grid-cols-2 gap-0.5 text-[10px] font-semibold">
@@ -4314,7 +4314,7 @@ export function GrowwTerminal({
               </div>
 
               {/* Right Cluster of Row 1: Layout, News, Hide All & Chart Tools */}
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex flex-wrap items-center gap-1">
               {/* One-Click Fund Flow 3-Layout Explorer (Top: Index, Bottom: CE & PE) */}
               <div className="relative shrink-0" ref={fundFlowMenuRef}>
                 <button
@@ -4332,7 +4332,7 @@ export function GrowwTerminal({
                   <ChevronDown className="w-3 h-3 text-[var(--nd-muted)]" />
                 </button>
                 {fundFlowMenuOpen && (
-                  <div className="fixed sm:absolute top-12 sm:top-9 right-2 sm:right-0 w-60 p-1.5 bg-[var(--nd-surface)] border border-[var(--nd-border-strong)] rounded-xl shadow-xl z-[70] space-y-1 text-xs nd-pop-in">
+                  <div className="absolute top-[calc(100%+6px)] right-0 w-[min(15.5rem,calc(100vw-1.5rem))] p-1.5 bg-[var(--nd-surface)] border border-[var(--nd-border-strong)] rounded-xl shadow-xl z-[80] space-y-1 text-xs nd-pop-in">
                     <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--nd-muted)]">
                       3-Chart Fund Flow (Spot + CE + PE)
                     </div>
@@ -4454,7 +4454,7 @@ export function GrowwTerminal({
                 </button>
 
                 {layoutMenuOpen && (
-                  <div className="fixed sm:absolute top-12 sm:top-9 right-2 sm:right-0 w-56 p-1.5 bg-[var(--nd-surface)] border border-[var(--nd-border-strong)] rounded-xl shadow-xl z-[70] space-y-1 text-xs nd-pop-in">
+                  <div className="absolute top-[calc(100%+6px)] right-0 w-[min(14.5rem,calc(100vw-1.5rem))] p-1.5 bg-[var(--nd-surface)] border border-[var(--nd-border-strong)] rounded-xl shadow-xl z-[80] space-y-1 text-xs nd-pop-in">
                     <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--nd-muted)]">
                       Chart Layout
                     </div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -28,6 +28,66 @@ import { formatInr, formatIstDateTime, formatPrice } from '../engine/indicators'
 
 const ALL_SYMBOLS: SymbolId[] = ['NIFTY50', 'BANKNIFTY', 'SENSEX'];
 
+type NumericFieldKey =
+  | 'lots'
+  | 'maxTradesPerDay'
+  | 'maxDailyLossRs'
+  | 'dailyProfitLockRs'
+  | 'maxPremiumPerTradeRs'
+  | 'paperCapital'
+  | 'slippagePoints'
+  | 'riskPerTradePct'
+  | 'maxRiskPerTradeRs'
+  | 'maxOpenRiskRs'
+  | 'maxConcurrentPositions'
+  | 'maxConsecutiveLosses'
+  | 'slBufferPts'
+  | 'cooldownBarsAfterSl';
+
+const NUMERIC_RULES: Record<NumericFieldKey, { min: number; max: number; integer?: boolean }> = {
+  lots: { min: 1, max: 25, integer: true },
+  maxTradesPerDay: { min: 1, max: 25, integer: true },
+  maxDailyLossRs: { min: 500, max: 500000 },
+  dailyProfitLockRs: { min: 0, max: 500000 },
+  maxPremiumPerTradeRs: { min: 1000, max: 1000000 },
+  paperCapital: { min: 10000, max: 10000000 },
+  slippagePoints: { min: 0, max: 10 },
+  riskPerTradePct: { min: 0.1, max: 10 },
+  maxRiskPerTradeRs: { min: 500, max: 1000000 },
+  maxOpenRiskRs: { min: 500, max: 2000000 },
+  maxConcurrentPositions: { min: 1, max: 10, integer: true },
+  maxConsecutiveLosses: { min: 1, max: 25, integer: true },
+  slBufferPts: { min: 0, max: 40 },
+  cooldownBarsAfterSl: { min: 0, max: 12, integer: true },
+};
+
+const NUMERIC_KEYS = Object.keys(NUMERIC_RULES) as NumericFieldKey[];
+
+function clampNumericValue(key: NumericFieldKey, raw: number): number {
+  const { min, max, integer } = NUMERIC_RULES[key];
+  const clamped = Math.max(min, Math.min(max, raw));
+  return integer ? Math.round(clamped) : Math.round(clamped * 100) / 100;
+}
+
+function configToNumInputs(cfg: AlgoConfig): Record<NumericFieldKey, string> {
+  return {
+    lots: String(cfg.lots),
+    maxTradesPerDay: String(cfg.maxTradesPerDay),
+    maxDailyLossRs: String(cfg.maxDailyLossRs),
+    dailyProfitLockRs: String(cfg.dailyProfitLockRs),
+    maxPremiumPerTradeRs: String(cfg.maxPremiumPerTradeRs),
+    paperCapital: String(cfg.paperCapital),
+    slippagePoints: String(cfg.slippagePoints),
+    riskPerTradePct: String(cfg.riskPerTradePct),
+    maxRiskPerTradeRs: String(cfg.maxRiskPerTradeRs),
+    maxOpenRiskRs: String(cfg.maxOpenRiskRs),
+    maxConcurrentPositions: String(cfg.maxConcurrentPositions),
+    maxConsecutiveLosses: String(cfg.maxConsecutiveLosses),
+    slBufferPts: String(cfg.slBufferPts),
+    cooldownBarsAfterSl: String(cfg.cooldownBarsAfterSl),
+  };
+}
+
 interface AlgoDeskViewProps {
   onStatusChange?: (armed: boolean, mode: AlgoMode) => void;
   onNavigateTab: (tab: 'backtest' | 'snipper') => void;
@@ -43,24 +103,30 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [liveConsent, setLiveConsent] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
   const [evalSymbol, setEvalSymbol] = useState<SymbolId>('NIFTY50');
   const [evalTimeframe, setEvalTimeframe] = useState<'5m' | '15m'>('5m');
   const [evalBusy, setEvalBusy] = useState(false);
   const [evalResult, setEvalResult] = useState<StrategyEvalResponse | null>(null);
-  const [profitLockInput, setProfitLockInput] = useState('');
-  const applyServerStatus = useCallback(
-    (data: AlgoStatusResponse, forceDraft = false) => {
-      setStatus(data);
-      onStatusChange?.(data.config.armed, data.config.mode);
-      if (forceDraft || !dirty) {
-        setDraft(data.config);
-        setDirty(false);
-      }
-    },
-    [dirty, onStatusChange]
-  );
+  const [numInputs, setNumInputs] = useState<Record<NumericFieldKey, string> | null>(null);
+
+  // Refs keep polling callbacks stable so changing `dirty` never triggers
+  // fetchStatus(true) and overwrites the user's unsaved edits.
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+
+  const applyServerStatus = useCallback((data: AlgoStatusResponse, forceDraft = false) => {
+    setStatus(data);
+    onStatusChangeRef.current?.(data.config.armed, data.config.mode);
+    if (forceDraft || !dirtyRef.current) {
+      setDraft(data.config);
+      setNumInputs(configToNumInputs(data.config));
+      dirtyRef.current = false;
+      setDirty(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!globalMode || !draft || draft.mode === globalMode) return;
@@ -94,12 +160,6 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
     return () => window.clearInterval(id);
   }, [fetchStatus]);
 
-  useEffect(() => {
-    if (draft && !dirty) {
-      setProfitLockInput(String(draft.dailyProfitLockRs));
-    }
-  }, [draft?.dailyProfitLockRs, dirty]);
-
   const callAction = async (
     endpoint: string,
     body?: object,
@@ -130,19 +190,44 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
     }
   };
 
-  const handleSaveConfig = async () => {
-    if (!draft) return;
-    const trimmed = profitLockInput.trim();
-    if (!trimmed || !Number.isFinite(Number(trimmed))) {
-      setNotice({ tone: 'warn', text: 'Enter a Daily Profit Lock amount before saving.' });
-      return;
+  const handleNumericChange = (key: NumericFieldKey, raw: string) => {
+    dirtyRef.current = true;
+    setDirty(true);
+    setNumInputs((prev) => (prev ? { ...prev, [key]: raw } : prev));
+    const trimmed = raw.trim();
+    if (trimmed === '') return;
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) {
+      setDraft((prev) => (prev ? { ...prev, [key]: parsed } : prev));
     }
-    const nextDraft = {
-      ...draft,
-      dailyProfitLockRs: Math.max(0, Number(trimmed)),
-    };
+  };
+
+  const handleNumericBlur = (key: NumericFieldKey) => {
+    if (!draft || !numInputs) return;
+    const trimmed = (numInputs[key] ?? '').trim();
+    const parsed = Number(trimmed);
+    const resolved =
+      trimmed === '' || !Number.isFinite(parsed)
+        ? draft[key]
+        : clampNumericValue(key, parsed);
+    setDraft((prev) => (prev ? { ...prev, [key]: resolved } : prev));
+    setNumInputs((prev) => (prev ? { ...prev, [key]: String(resolved) } : prev));
+  };
+
+  const handleSaveConfig = async () => {
+    if (!draft || !numInputs) return;
+    const nextDraft: AlgoConfig = { ...draft };
+    for (const key of NUMERIC_KEYS) {
+      const trimmed = (numInputs[key] ?? '').trim();
+      const parsed = Number(trimmed);
+      nextDraft[key] =
+        trimmed === '' || !Number.isFinite(parsed)
+          ? clampNumericValue(key, draft[key])
+          : clampNumericValue(key, parsed);
+    }
     setDraft(nextDraft);
-    await callAction('config', nextDraft, 'Algo strategy & risk settings saved.', true);
+    setNumInputs(configToNumInputs(nextDraft));
+    await callAction('config', nextDraft, 'All trading & risk settings saved.', true);
   };
 
   const handleScanNow = async () => {
@@ -187,10 +272,20 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
     await callAction(
       'stop',
       {},
-      'Kill switch activated. All automated entries stopped. Existing Upstox positions stay with your broker.',
+      'Kill switch turned ON. Automated entries stopped. Existing Upstox positions stay with your broker.',
       true
     );
     setLiveConsent(false);
+  };
+
+  const handleClearKillSwitch = async () => {
+    if (!status) return;
+    await callAction(
+      'config',
+      { ...status.config, killSwitch: false },
+      'Kill switch turned OFF. You can now arm paper auto-trading.',
+      true
+    );
   };
 
   const handleRunEval = async () => {
@@ -239,6 +334,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
 
   const updateDraft = <K extends keyof AlgoConfig>(key: K, value: AlgoConfig[K]) => {
     setDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
+    dirtyRef.current = true;
     setDirty(true);
     if (key === 'mode') setLiveConsent(false);
   };
@@ -303,6 +399,8 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
   const closedPositions = positions.filter((p) => p.status === 'closed');
   const isArmed = status.config.armed;
   const isLive = status.config.mode === 'live';
+  const killSwitchOn = status.config.killSwitch;
+  const openLegacyPaper = positions.filter((p) => p.status === 'open' && p.mode === 'paper');
 
   const minutesToClock = (min: number) => {
     const total = 9 * 60 + 15 + min;
@@ -363,7 +461,8 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
             <button
               type="button"
               onClick={() => void handleArm()}
-              disabled={busy || summary.riskHalted}
+              disabled={busy || summary.riskHalted || killSwitchOn}
+              title={killSwitchOn ? 'Turn Kill Switch OFF first' : undefined}
               className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg disabled:opacity-50 cursor-pointer ${
                 draft.mode === 'live'
                   ? 'bg-[var(--nd-danger)] hover:bg-[#B3351C]'
@@ -381,11 +480,74 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--nd-danger)] hover:bg-[#D1482A] rounded-lg disabled:opacity-50 cursor-pointer"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
-              Kill Switch
+              Stop &amp; Kill Switch
             </button>
           )}
         </div>
       </div>
+
+      {/* Prominent Kill Switch Control — Always visible (never buried in Advanced Rules) */}
+      <section
+        aria-label="Kill switch control"
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3.5 ${
+          killSwitchOn
+            ? 'border-[var(--nd-danger)]/45 bg-[var(--nd-danger-soft)]'
+            : 'border-[var(--nd-accent)]/35 bg-[var(--nd-accent-soft)]'
+        }`}
+      >
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {killSwitchOn ? (
+              <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--nd-danger)]" />
+            ) : (
+              <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--nd-accent)]" />
+            )}
+            <span className={`text-sm font-semibold ${killSwitchOn ? 'text-[var(--nd-danger)]' : 'text-[var(--nd-accent)]'}`}>
+              Kill Switch: {killSwitchOn ? 'ON — All new entries blocked' : 'OFF — Ready to arm'}
+            </span>
+          </div>
+          <p className="text-xs text-[var(--nd-body)]">
+            {killSwitchOn
+              ? openLegacyPaper.length > 0
+                ? `Close ${openLegacyPaper.length} open legacy algo paper position${openLegacyPaper.length === 1 ? '' : 's'} before turning the kill switch OFF.`
+                : 'Click "Turn Kill Switch OFF" to allow manual paper trades or arm paper auto-trading.'
+              : 'Turn the kill switch ON at any time to immediately disarm automation and block all new entries.'}
+          </p>
+          <p className="text-[11px] text-[var(--nd-muted)]">
+            Live Upstox auto-execution is currently locked server-side in this release (<code className="font-mono">serverSafety.ts</code>). Paper auto-trading runs safely on real market data.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {killSwitchOn && openLegacyPaper.length > 0 && (
+            <a
+              href="#positions"
+              className="rounded-lg border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] px-3 py-2 text-xs font-medium text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)]"
+            >
+              Open Positions →
+            </a>
+          )}
+          {killSwitchOn ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleClearKillSwitch()}
+              className="rounded-lg bg-[var(--nd-accent)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--nd-accent-hover)] disabled:opacity-50 cursor-pointer"
+            >
+              {busy ? 'Updating…' : 'Turn Kill Switch OFF'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleKillSwitch()}
+              className="rounded-lg bg-[var(--nd-danger)] px-4 py-2 text-xs font-semibold text-white hover:brightness-95 disabled:opacity-50 cursor-pointer"
+            >
+              {busy ? 'Stopping…' : 'Turn Kill Switch ON'}
+            </button>
+          )}
+        </div>
+      </section>
 
       {notice && (
         <div
@@ -438,7 +600,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
       )}
 
       {summary.profitLocked && !summary.riskHalted && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] text-xs text-[#047857]">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-[var(--nd-accent)]/35 bg-[var(--nd-accent-soft)] text-xs text-[var(--nd-accent)]">
           <div className="flex items-center gap-2 font-semibold">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             Daily Profit Target ({formatInr(status.config.dailyProfitLockRs)}) locked for {summary.sessionDate}! Trading is paused to protect your gains.
@@ -446,7 +608,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           <button
             type="button"
             onClick={() => void callAction('reset-paper', {}, 'Profit lock cleared for a fresh paper run.', true)}
-            className="px-3 py-1.5 font-semibold bg-[var(--nd-surface)] border border-[#6EE7B7] rounded-lg hover:bg-[#F0FDF4] cursor-pointer"
+            className="px-3 py-1.5 font-semibold bg-[var(--nd-surface)] border border-[var(--nd-accent)]/35 rounded-lg hover:bg-[var(--nd-surface-hover)] cursor-pointer"
           >
             Reset Paper Run
           </button>
@@ -541,192 +703,61 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
         </div>
       </div>
 
-      {/* Simplified Hands-Off Algo Execution Pipeline */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {[
-          {
-            step: '1',
-            title: 'Auto Signal Scan',
-            detail: `${draft.symbols.length} index · ${draft.strategies.length} strategies · ${draft.timeframe}`,
-            active: isArmed,
-          },
-          {
-            step: '2',
-            title: 'Entry Confirmation',
-            detail: draft.acceptAllSignals
-              ? draft.candleCloseConfirm
-                ? 'Every eligible PAPER signal · candle-close ON'
-                : 'Every eligible PAPER signal · instant trigger'
-              : 'Strict filter · Manual review only',
-            active: draft.acceptAllSignals,
-          },
-          {
-            step: '3',
-            title: 'Risk & SL Guard',
-            detail: `${draft.lots} lot · Buffer ${draft.slBufferPts} pts · CD ${draft.cooldownBarsAfterSl}b`,
-            active: true,
-          },
-          {
-            step: '4',
-            title: 'Auto Exit & Lock',
-            detail: `Lock ${formatInr(draft.dailyProfitLockRs)} · Max Loss ${formatInr(draft.maxDailyLossRs)}`,
-            active: summary.profitLocked || summary.riskHalted,
-          },
-        ].map((stage) => (
-          <div
-            key={stage.step}
-            className={`rounded-xl border px-4 py-3 ${
-              stage.active
-                ? 'border-[var(--nd-accent)]/35 bg-[#F5FCF9]'
-                : 'border-[var(--nd-border)] bg-[var(--nd-surface)]'
-            }`}
-          >
-            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nd-ink)]">
-              <span
-                className={`inline-flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-bold ${
-                  stage.active ? 'bg-[var(--nd-accent)] text-white' : 'bg-[#EEF0F4] text-[var(--nd-muted)]'
-                }`}
-              >
-                {stage.step}
-              </span>
-              <span>{stage.title}</span>
+      {/* ONE Unified Trading, Risk & Strategy Settings Card — nothing hidden, nothing duplicated */}
+      <section aria-label="All trading settings" className="bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-xl divide-y divide-[var(--nd-border)]">
+        {/* Section Header & Save Bar */}
+        <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold text-[var(--nd-ink)]">All Trading Settings</h2>
+              {dirty ? (
+                <span className="rounded-md bg-[var(--nd-amber-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--nd-amber)]">
+                  Unsaved changes
+                </span>
+              ) : (
+                <span className="rounded-md bg-[var(--nd-surface-muted)] px-2 py-0.5 text-[10px] font-medium text-[var(--nd-muted)]">
+                  All saved
+                </span>
+              )}
             </div>
-            <div className="mt-1 text-[11px] font-mono tabular-nums text-[#5A6272]">
-              {stage.detail}
-            </div>
-          </div>
-        ))}
-      </section>
-
-      {/* Simple Algo Discipline Controls: the only place for quick paper settings */}
-      <section className="bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-xl p-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-[var(--nd-ink)]">Paper trading controls</h2>
-              <span className="rounded-full bg-[var(--nd-accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--nd-accent)]">SAFE MODE</span>
-            </div>
-            <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-[var(--nd-muted)]">
-              Choose whether signals wait for your review or automatically open a PAPER position. The kill switch, fresh-data check, entry window, risk limits and duplicate-position guard still apply.
+            <p className="mt-0.5 text-[11px] text-[var(--nd-muted)]">
+              Every mode, risk limit, protection rule, and strategy setting in one place.
             </p>
           </div>
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:min-w-[340px]">
-            <span className="text-[11px] font-medium text-[var(--nd-muted)]">When a qualifying signal appears</span>
-            <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] p-1">
-              <button
-                type="button"
-                onClick={() => handlePaperExecutionPolicy(false)}
-                disabled={busy}
-                className={`rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                  !draft.acceptAllSignals ? 'bg-[var(--nd-surface)] text-[var(--nd-ink)] shadow-sm' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
-                }`}
-              >
-                Review first
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePaperExecutionPolicy(true)}
-                disabled={busy || draft.mode !== 'paper'}
-                className={`rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                  draft.acceptAllSignals ? 'bg-[var(--nd-accent)] text-white shadow-sm' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
-                }`}
-              >
-                Execute every PAPER signal
-              </button>
-            </div>
-            <span className="text-[10px] text-[var(--nd-muted)]">
-              {draft.acceptAllSignals ? 'ON · eligible signals create paper positions automatically' : 'OFF · no automatic paper entries'}
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void callAction('reset-paper', {}, 'Paper ledger cleared for a fresh run.', true)}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[var(--nd-body)] bg-[var(--nd-surface)] border border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)] rounded-lg cursor-pointer disabled:opacity-50"
+              title="Clear paper positions and daily loss halt"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset Paper
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSaveConfig()}
+              disabled={busy || !dirty}
+              className={`px-4 py-2 text-xs font-semibold text-white rounded-lg cursor-pointer disabled:opacity-40 ${
+                dirty ? 'bg-[var(--nd-accent)] hover:bg-[var(--nd-accent-hover)]' : 'bg-[var(--nd-ink)]'
+              }`}
+            >
+              {busy ? 'Saving…' : dirty ? 'Save Settings' : 'Saved'}
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-3 py-2.5">
-          <div>
-            <div className="text-xs font-semibold text-[var(--nd-ink)]">Manual paper entries</div>
-            <div className="text-[10px] text-[var(--nd-muted)]">Independent permission for reviewed CE/PE tickets. It does not arm automatic strategy execution.</div>
+        {/* 1. Execution, Mode & Market */}
+        <div className="p-5 space-y-4">
+          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--nd-muted)]">
+            1. Mode &amp; Order Execution
           </div>
-          <label className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--nd-ink)]">
-            <input
-              type="checkbox"
-              checked={draft.manualPaperEnabled}
-              onChange={(event) => updateDraft('manualPaperEnabled', event.target.checked)}
-              disabled={busy || draft.mode !== 'paper'}
-            />
-            {draft.manualPaperEnabled ? 'Enabled' : 'Disabled'}
-          </label>
-        </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Trading permission readiness">
-          {[
-            ['Observation', true, 'Monitoring only'],
-            ['Manual paper', draft.manualPaperEnabled && !draft.killSwitch && draft.mode === 'paper', 'Reviewed entries'],
-            ['Automatic paper', draft.armed && draft.acceptAllSignals && !draft.killSwitch && draft.mode === 'paper', 'Strategy entries'],
-            ['Live broker', false, 'Disabled in release'],
-          ].map(([label, ready, detail]) => (
-            <div key={String(label)} className={`rounded-lg border px-2.5 py-2 ${ready ? 'border-[var(--nd-accent)]/40 bg-[var(--nd-accent-soft)]' : 'border-[var(--nd-border)] bg-[var(--nd-surface)]'}`}>
-              <div className="text-[10px] font-semibold text-[var(--nd-ink)]">{String(label)}</div>
-              <div className={`mt-0.5 text-[10px] font-medium ${ready ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-muted)]'}`}>{ready ? 'READY' : 'BLOCKED'} · {String(detail)}</div>
-            </div>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-end justify-between gap-4 border-t border-[var(--nd-border)] pt-4">
-          <div className="flex flex-wrap items-end gap-3.5">
-            <label className="block space-y-1">
-              <span className="text-[11px] font-medium text-[var(--nd-muted)]">Max Daily Loss (₹)</span>
-              <input
-                type="number"
-                min={500}
-                step={500}
-                value={draft.maxDailyLossRs}
-                onChange={(e) =>
-                  updateDraft('maxDailyLossRs', Math.max(500, Number(e.target.value) || 500))
-                }
-                className="w-32 px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded-lg text-[var(--nd-ink)] focus:outline-none focus:border-[var(--nd-accent)]"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-[11px] font-medium text-[#047857]">Daily Profit Lock (₹)</span>
-              <input
-                type="number"
-                min={0}
-                step={500}
-                value={profitLockInput}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  setProfitLockInput(raw);
-                  if (raw.trim() === '') {
-                    setDirty(true);
-                    return;
-                  }
-                  const value = Number(raw);
-                  if (Number.isFinite(value)) updateDraft('dailyProfitLockRs', Math.max(0, value));
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void handleSaveConfig();
-                }}
-                aria-label="Daily Profit Lock in rupees"
-                className="w-32 px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg text-[#047857] focus:outline-none focus:border-[var(--nd-accent)]"
-              />
-              <span className="block text-[10px] text-[var(--nd-muted)]">Press Enter or Save Settings</span>
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-[11px] font-medium text-[var(--nd-muted)]">Lots / Trade</span>
-              <input
-                type="number"
-                min={1}
-                max={25}
-                value={draft.lots}
-                onChange={(e) => updateDraft('lots', Math.max(1, Math.min(25, Number(e.target.value) || 1)))}
-                className="w-20 px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded-lg text-[var(--nd-ink)] focus:outline-none focus:border-[var(--nd-accent)]"
-              />
-            </label>
-
-            <div className="space-y-1">
-              <span className="text-[11px] font-medium text-[var(--nd-muted)] block">Mode</span>
-              <div className="inline-flex p-0.5 bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-medium text-[var(--nd-muted)] block">Trading Mode</span>
+              <div className="grid grid-cols-2 p-0.5 bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg">
                 {(['paper', 'live'] as const).map((m) => (
                   <button
                     key={m}
@@ -748,37 +779,298 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 ))}
               </div>
             </div>
+
+            <div className="space-y-1.5 md:col-span-2 lg:col-span-1">
+              <span className="text-[11px] font-medium text-[var(--nd-muted)] block">When signal arrives</span>
+              <div className="grid grid-cols-2 p-0.5 bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => handlePaperExecutionPolicy(false)}
+                  disabled={busy}
+                  className={`rounded-md px-2 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                    !draft.acceptAllSignals ? 'bg-[var(--nd-surface)] text-[var(--nd-ink)] shadow-xs' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
+                  }`}
+                >
+                  Review first
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePaperExecutionPolicy(true)}
+                  disabled={busy || draft.mode !== 'paper'}
+                  className={`rounded-md px-2 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                    draft.acceptAllSignals ? 'bg-[var(--nd-accent)] text-white shadow-xs' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
+                  }`}
+                >
+                  Auto PAPER
+                </button>
+              </div>
+            </div>
+
+            <label className="space-y-1.5 block">
+              <span className="text-[11px] font-medium text-[var(--nd-muted)]">Lots / Trade</span>
+              <input
+                type="number"
+                min={1}
+                max={25}
+                value={numInputs?.lots ?? String(draft.lots)}
+                onChange={(e) => handleNumericChange('lots', e.target.value)}
+                onBlur={() => handleNumericBlur('lots')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-full px-3 py-1.5 text-sm font-mono font-semibold tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded-lg text-[var(--nd-ink)] focus:outline-none focus:border-[var(--nd-accent)]"
+              />
+            </label>
+
+            <label className="space-y-1.5 block">
+              <span className="text-[11px] font-medium text-[var(--nd-muted)]">Timeframe</span>
+              <select
+                value={draft.timeframe}
+                onChange={(e) => updateDraft('timeframe', e.target.value as '5m' | '15m')}
+                className="w-full px-3 py-1.5 text-sm bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded-lg text-[var(--nd-ink)]"
+              >
+                <option value="5m">5 min</option>
+                <option value="15m">15 min</option>
+              </select>
+            </label>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowAdvanced((v) => !v)}
-              className="px-3.5 py-2 text-xs font-medium text-[var(--nd-body)] bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] hover:bg-[#EEF0F4] rounded-lg cursor-pointer"
-            >
-              {showAdvanced ? 'Hide Advanced' : 'Advanced Rules'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleSaveConfig()}
-              disabled={busy || !dirty}
-              className={`px-4 py-2 text-xs font-semibold text-white rounded-lg cursor-pointer disabled:opacity-40 ${
-                dirty ? 'bg-[var(--nd-accent)] hover:bg-[var(--nd-accent-hover)]' : 'bg-[#1E2233]'
-              }`}
-            >
-              {dirty ? 'Save Settings' : 'Saved'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-medium text-[var(--nd-muted)] mr-1">Indices:</span>
+              {ALL_SYMBOLS.map((sym) => {
+                const active = draft.symbols.includes(sym);
+                return (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => toggleSymbol(sym)}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--nd-accent-soft)] border-[var(--nd-accent)] text-[var(--nd-accent)]'
+                        : 'bg-[var(--nd-surface)] border-[var(--nd-border)] text-[var(--nd-muted)] hover:border-[var(--nd-border-strong)]'
+                    }`}
+                  >
+                    {SYMBOL_CATALOG[sym].shortName}
+                    <span className="ml-1.5 font-mono text-[10px] opacity-75">
+                      L{SYMBOL_CATALOG[sym].lotSize}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--nd-ink)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draft.manualPaperEnabled}
+                onChange={(event) => updateDraft('manualPaperEnabled', event.target.checked)}
+                disabled={busy || draft.mode !== 'paper'}
+                className="w-4 h-4 accent-[var(--nd-accent)] cursor-pointer"
+              />
+              <span>Allow manual paper tickets</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" aria-label="Trading permission readiness">
+            {[
+              ['Observation', true, 'Live monitoring'],
+              ['Manual paper', draft.manualPaperEnabled && !draft.killSwitch && draft.mode === 'paper', 'Reviewed tickets'],
+              ['Auto paper', draft.armed && draft.acceptAllSignals && !draft.killSwitch && draft.mode === 'paper', 'Strategy entries'],
+              ['Live Upstox', false, 'Locked in serverSafety.ts'],
+            ].map(([label, ready, detail]) => (
+              <div key={String(label)} className={`rounded-lg border px-2.5 py-1.5 ${ready ? 'border-[var(--nd-accent)]/40 bg-[var(--nd-accent-soft)]' : 'border-[var(--nd-border)] bg-[var(--nd-surface-muted)]'}`}>
+                <div className="text-[10.5px] font-semibold text-[var(--nd-ink)]">{String(label)}</div>
+                <div className={`text-[10px] font-medium ${ready ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-muted)]'}`}>{ready ? 'READY' : 'BLOCKED'} · {String(detail)}</div>
+              </div>
+            ))}
           </div>
         </div>
 
-        {/* Anti-Stop-Loss Hunting Protection Strip */}
-        <div className="pt-3 border-t border-[var(--nd-border)] flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="font-semibold text-[var(--nd-ink)] flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-[var(--nd-accent)]" />
-              Anti-SL-Hunting:
+        {/* 2. Capital, Risk Limits & Position Sizing */}
+        <div className="p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-[var(--nd-muted)]">
+              2. Risk &amp; Capital Limits
             </span>
-            <label className="flex items-center gap-1.5 cursor-pointer text-[var(--nd-body)]">
+            <span className="text-[11px] font-mono text-[var(--nd-muted)]">
+              Window: {minutesToClock(draft.entryStartMinutes)} – {minutesToClock(draft.entryCutoffMinutes)} IST · Sq-Off {minutesToClock(draft.autoSquareOffMinutes)}
+            </span>
+          </div>
+          {isArmed && (
+            <p className="text-[11px] text-[var(--nd-amber)]">
+              Automation is currently armed. Tightening limits works immediately; turn automation OFF first before loosening risk limits.
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[var(--nd-muted)]">Max Daily Loss (₹)</span>
+              <input
+                type="number"
+                min={500}
+                step={500}
+                value={numInputs?.maxDailyLossRs ?? String(draft.maxDailyLossRs)}
+                onChange={(e) => handleNumericChange('maxDailyLossRs', e.target.value)}
+                onBlur={() => handleNumericBlur('maxDailyLossRs')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded-lg text-[var(--nd-ink)]"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] font-medium text-[var(--nd-accent)]">Daily Profit Lock (₹)</span>
+              <input
+                type="number"
+                min={0}
+                step={500}
+                value={numInputs?.dailyProfitLockRs ?? String(draft.dailyProfitLockRs)}
+                onChange={(e) => handleNumericChange('dailyProfitLockRs', e.target.value)}
+                onBlur={() => handleNumericBlur('dailyProfitLockRs')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                aria-label="Daily Profit Lock in rupees"
+                className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold tabular-nums bg-[var(--nd-accent-soft)] border border-[var(--nd-accent)]/40 rounded-lg text-[var(--nd-accent)]"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[var(--nd-muted)]">Max Trades / Day</span>
+              <input
+                type="number"
+                min={1}
+                max={25}
+                value={numInputs?.maxTradesPerDay ?? String(draft.maxTradesPerDay)}
+                onChange={(e) => handleNumericChange('maxTradesPerDay', e.target.value)}
+                onBlur={() => handleNumericBlur('maxTradesPerDay')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[var(--nd-muted)]">Max Premium (₹)</span>
+              <input
+                type="number"
+                min={1000}
+                step={1000}
+                value={numInputs?.maxPremiumPerTradeRs ?? String(draft.maxPremiumPerTradeRs)}
+                onChange={(e) => handleNumericChange('maxPremiumPerTradeRs', e.target.value)}
+                onBlur={() => handleNumericBlur('maxPremiumPerTradeRs')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[var(--nd-muted)]">Paper Capital (₹)</span>
+              <input
+                type="number"
+                min={10000}
+                max={10000000}
+                step={10000}
+                value={numInputs?.paperCapital ?? String(draft.paperCapital)}
+                onChange={(e) => handleNumericChange('paperCapital', e.target.value)}
+                onBlur={() => handleNumericBlur('paperCapital')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[var(--nd-muted)]">Slippage (pts)</span>
+              <input
+                type="number"
+                min={0}
+                max={10}
+                step={0.5}
+                value={numInputs?.slippagePoints ?? String(draft.slippagePoints)}
+                onChange={(e) => handleNumericChange('slippagePoints', e.target.value)}
+                onBlur={() => handleNumericBlur('slippagePoints')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[var(--nd-muted)]">Risk Sizing</span>
+              <select
+                value={draft.riskSizingMode}
+                onChange={(e) => updateDraft('riskSizingMode', e.target.value as AlgoConfig['riskSizingMode'])}
+                className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
+              >
+                <option value="fixed_lot">Fixed lots</option>
+                <option value="risk_percent">Risk %</option>
+              </select>
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[var(--nd-muted)]">Risk / Trade (%)</span>
+              <input
+                type="number"
+                min={0.1}
+                max={10}
+                step={0.1}
+                value={numInputs?.riskPerTradePct ?? String(draft.riskPerTradePct)}
+                onChange={(e) => handleNumericChange('riskPerTradePct', e.target.value)}
+                onBlur={() => handleNumericBlur('riskPerTradePct')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[var(--nd-muted)]">Max Risk / Trade (₹)</span>
+              <input
+                type="number"
+                min={500}
+                step={500}
+                value={numInputs?.maxRiskPerTradeRs ?? String(draft.maxRiskPerTradeRs)}
+                onChange={(e) => handleNumericChange('maxRiskPerTradeRs', e.target.value)}
+                onBlur={() => handleNumericBlur('maxRiskPerTradeRs')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[var(--nd-muted)]">Max Open Risk (₹)</span>
+              <input
+                type="number"
+                min={500}
+                step={500}
+                value={numInputs?.maxOpenRiskRs ?? String(draft.maxOpenRiskRs)}
+                onChange={(e) => handleNumericChange('maxOpenRiskRs', e.target.value)}
+                onBlur={() => handleNumericBlur('maxOpenRiskRs')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[var(--nd-muted)]">Max Open Positions</span>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={numInputs?.maxConcurrentPositions ?? String(draft.maxConcurrentPositions)}
+                onChange={(e) => handleNumericChange('maxConcurrentPositions', e.target.value)}
+                onBlur={() => handleNumericBlur('maxConcurrentPositions')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-[11px] text-[var(--nd-muted)]">Max Loss Streak</span>
+              <input
+                type="number"
+                min={1}
+                max={25}
+                value={numInputs?.maxConsecutiveLosses ?? String(draft.maxConsecutiveLosses)}
+                onChange={(e) => handleNumericChange('maxConsecutiveLosses', e.target.value)}
+                onBlur={() => handleNumericBlur('maxConsecutiveLosses')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
+              />
+            </label>
+          </div>
+        </div>
+
+        {/* 3. Stop-Loss & Entry Protection */}
+        <div className="p-5 space-y-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--nd-muted)] flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-[var(--nd-accent)]" />
+            3. Stop-Loss &amp; Entry Protection
+          </div>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-xs">
+            <label className="inline-flex items-center gap-2 cursor-pointer text-[var(--nd-ink)]">
               <input
                 type="checkbox"
                 checked={draft.candleCloseConfirm}
@@ -792,402 +1084,173 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                       : 'Candle-Close Confirm OFF and saved.'
                   )
                 }
-                className="accent-[var(--nd-accent)] cursor-pointer"
+                className="w-4 h-4 accent-[var(--nd-accent)] cursor-pointer"
               />
               <span>Candle-Close Confirm</span>
             </label>
-            <label className="flex items-center gap-1.5 text-[var(--nd-body)]">
+
+            <label className="inline-flex items-center gap-2 cursor-pointer text-[var(--nd-ink)]">
+              <input
+                type="checkbox"
+                checked={draft.breakevenAtOneR}
+                onChange={(e) => updateDraft('breakevenAtOneR', e.target.checked)}
+                className="w-4 h-4 accent-[var(--nd-accent)] cursor-pointer"
+              />
+              <span>Move SL to Breakeven at +1R</span>
+            </label>
+
+            <label className="inline-flex items-center gap-2 text-[var(--nd-body)]">
               <span>SL Buffer</span>
               <input
                 type="number"
                 min={0}
                 max={40}
                 step={1}
-                value={draft.slBufferPts}
-                onChange={(e) => updateDraft('slBufferPts', Math.max(0, Math.min(40, Number(e.target.value) || 0)))}
-                className="w-14 px-2 py-0.5 font-mono text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded text-[var(--nd-ink)]"
+                value={numInputs?.slBufferPts ?? String(draft.slBufferPts)}
+                onChange={(e) => handleNumericChange('slBufferPts', e.target.value)}
+                onBlur={() => handleNumericBlur('slBufferPts')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-16 px-2 py-1 font-mono text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded-md text-[var(--nd-ink)]"
               />
               <span className="text-[var(--nd-muted)]">pts</span>
             </label>
-            <label className="flex items-center gap-1.5 text-[var(--nd-body)]">
+
+            <label className="inline-flex items-center gap-2 text-[var(--nd-body)]">
               <span>Cooldown after SL</span>
               <input
                 type="number"
                 min={0}
                 max={12}
-                value={draft.cooldownBarsAfterSl}
-                onChange={(e) => updateDraft('cooldownBarsAfterSl', Math.max(0, Math.min(12, Number(e.target.value) || 0)))}
-                className="w-12 px-2 py-0.5 font-mono text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded text-[var(--nd-ink)]"
+                value={numInputs?.cooldownBarsAfterSl ?? String(draft.cooldownBarsAfterSl)}
+                onChange={(e) => handleNumericChange('cooldownBarsAfterSl', e.target.value)}
+                onBlur={() => handleNumericBlur('cooldownBarsAfterSl')}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveConfig(); }}
+                className="w-14 px-2 py-1 font-mono text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded-md text-[var(--nd-ink)]"
               />
               <span className="text-[var(--nd-muted)]">bars</span>
             </label>
           </div>
-          <span className="text-[11px] text-[var(--nd-muted)]">
-            Active: {draft.strategies.length} strategies · {draft.enabledPatterns.length} patterns · {draft.timeframe} · Sq-Off {minutesToClock(draft.autoSquareOffMinutes)} IST
-          </span>
         </div>
-      </section>
 
-      {/* Main 2-column Desk */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Left: Advanced Strategy & Risk Settings (collapsible for clean focus) */}
-        {showAdvanced && (
-        <section className="xl:col-span-4 bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-xl p-5 space-y-5">
-          <div className="flex items-center justify-between border-b border-[var(--nd-border)] pb-3">
-            <h2 className="text-sm font-semibold text-[var(--nd-ink)]">Strategy &amp; Risk Rules</h2>
-            {dirty && (
-              <span className="text-[11px] font-medium text-[var(--nd-amber)]">Unsaved</span>
-            )}
+        {/* 4. Strategies & Sniper Exit Policy */}
+        <div className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-[var(--nd-muted)]">
+              4. Active Strategies ({draft.strategies.length}) &amp; Sniper Rules
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('backtest')}
+              className="text-xs font-semibold text-[var(--nd-info)] hover:underline cursor-pointer"
+            >
+              Tune in Backtest →
+            </button>
           </div>
 
-          {/* Execution Mode */}
-          <div className="space-y-2">
-            <div className="text-xs font-medium text-[var(--nd-body)]">Execution Mode</div>
-            <div className="grid grid-cols-2 gap-1 p-1 bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg">
-              {(['paper', 'live'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => updateDraft('mode', m)}
-                  className={`py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                    draft.mode === m
-                      ? m === 'live'
-                        ? 'bg-[var(--nd-danger)] text-white'
-                        : 'bg-[var(--nd-surface)] text-[var(--nd-accent)] shadow-sm border border-[var(--nd-border)]'
-                      : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+            {ALL_ALGO_STRATEGY_IDS.map((id) => {
+              const meta = ALGO_STRATEGY_CATALOG[id];
+              const checked = draft.strategies.includes(id);
+              return (
+                <label
+                  key={id}
+                  className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                    checked
+                      ? 'bg-[var(--nd-accent-soft)] border-[var(--nd-accent)]/40'
+                      : 'bg-[var(--nd-surface)] border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)]'
                   }`}
                 >
-                  {m === 'paper' ? 'Paper (Dry-Run)' : 'Live (Upstox GTT)'}
-                </button>
-              ))}
-            </div>
-            <p className="text-[11px] text-[var(--nd-muted)]">
-              {draft.mode === 'paper'
-                ? 'Simulates fills, SL, target, and brokerage using real market data with zero capital risk.'
-                : 'Sends real multi-leg intraday GTT bracket orders via Upstox v3 when guards pass.'}
-            </p>
-          </div>
-
-          {/* Indices */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[var(--nd-body)]">Indices</span>
-              <span className="text-[11px] text-[var(--nd-muted)]">Multi-index scan</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {ALL_SYMBOLS.map((sym) => {
-                const active = draft.symbols.includes(sym);
-                return (
-                  <button
-                    key={sym}
-                    type="button"
-                    onClick={() => toggleSymbol(sym)}
-                    className={`px-3 py-2 text-xs font-semibold rounded-lg border text-left transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[var(--nd-accent-soft)] border-[var(--nd-accent)] text-[var(--nd-accent)]'
-                        : 'bg-[var(--nd-surface)] border-[var(--nd-border)] text-[var(--nd-muted)] hover:border-[#CBD0D8]'
-                    }`}
-                  >
-                    {SYMBOL_CATALOG[sym].shortName}
-                    <span className="ml-1.5 font-mono text-[10px] opacity-75">
-                      L{SYMBOL_CATALOG[sym].lotSize}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Strategies */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[var(--nd-body)]">Active Strategies</span>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('backtest')}
-                className="text-[11px] font-semibold text-[var(--nd-info)] hover:underline cursor-pointer"
-              >
-                Tune in Backtest
-              </button>
-            </div>
-            <div className="space-y-1.5">
-              {ALL_ALGO_STRATEGY_IDS.map((id) => {
-                const meta = ALGO_STRATEGY_CATALOG[id];
-                const checked = draft.strategies.includes(id);
-                return (
-                  <label
-                    key={id}
-                    className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
-                      checked
-                        ? 'bg-[#F8FCFA] border-[var(--nd-accent)]/35'
-                        : 'bg-[var(--nd-surface)] border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)]'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleStrategy(id)}
-                      className="mt-0.5 accent-[var(--nd-accent)] cursor-pointer"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nd-ink)]">
-                        <span>{meta.shortName}</span>
-                        <span className="rounded bg-[var(--nd-surface-muted)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--nd-muted)]">{meta.version}</span>
-                        <span className="text-[9px] font-normal uppercase tracking-wide text-[var(--nd-amber)]">{meta.validation}</span>
-                        <span className="text-[10px] font-normal text-[var(--nd-muted)]">
-                          {meta.timeframes}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[var(--nd-muted)] leading-snug mt-0.5">
-                        {meta.summary}
-                      </p>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleStrategy(id)}
+                    className="mt-0.5 accent-[var(--nd-accent)] cursor-pointer shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[var(--nd-ink)]">
+                      <span>{meta.shortName}</span>
+                      <span className="rounded bg-[var(--nd-surface-muted)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--nd-muted)]">
+                        {meta.timeframes}
+                      </span>
                     </div>
-                  </label>
-                );
-              })}
-            </div>
-            {draft.strategies.includes('fundflow_opposite_premium_sniper') && (
-              <div className="mt-3 rounded-xl border border-[#F3D5A6] bg-[#FFFBF3] p-3.5">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-semibold text-[#7A4B00]">Fund Flow Opposite Premium Sniper · v1.0.0</div>
-                    <p className="mt-1 text-[11px] leading-snug text-[var(--nd-amber)]">Previous close → nearest 100 Fund Flow → exact reference CE/PE premiums → H2/L2. A CE setup needs rising monitored CE plus falling monitored PE at or below Snipper + 8; PE is symmetric.</p>
+                    <p className="text-[11px] text-[var(--nd-muted)] leading-snug mt-0.5">
+                      {meta.summary}
+                    </p>
                   </div>
-                  <span className="shrink-0 rounded-full bg-[#FFF0C2] px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-[var(--nd-amber)]">Research only</span>
-                </div>
-                <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] text-[#6B5A3B] sm:grid-cols-4">
-                  <span><b className="text-[#7A4B00]">H1</b> FF + Snipper</span>
-                  <span><b className="text-[#7A4B00]">H2</b> FF + 26.11%</span>
-                  <span><b className="text-[#7A4B00]">L2</b> FF − 26.11%</span>
-                  <span><b className="text-[#7A4B00]">L1</b> FF − Snipper</span>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#F3D5A6] pt-3">
-                  <label className="text-[11px] font-medium text-[#7A4B00]">Confirmation</label>
-                  <select value={draft.sniperStrategyMode} onChange={(event) => updateDraft('sniperStrategyMode', event.target.value as AlgoConfig['sniperStrategyMode'])} className="rounded-lg border border-[#EBCB93] bg-[var(--nd-surface)] px-2.5 py-1.5 text-[11px] text-[#5E4300]">
-                    <option value="AGGRESSIVE">Aggressive · provisional</option>
-                    <option value="BALANCED">Balanced · completed 5m</option>
-                    <option value="CONSERVATIVE">Conservative · next close</option>
-                  </select>
-                  <span className="text-[10px] text-[var(--nd-amber)]">No auto orders, paper fills, or Telegram trading alerts in Phase 1.</span>
-                </div>
-              </div>
-            )}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3 pt-3 border-t border-[var(--nd-border)]">
-              <label className="space-y-1 block">
-                <span className="text-[11px] text-[var(--nd-muted)]">Dual Sniper confirmation</span>
-                <select value={draft.sniperStrategyMode} onChange={(event) => updateDraft('sniperStrategyMode', event.target.value as AlgoConfig['sniperStrategyMode'])} className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]">
-                  <option value="AGGRESSIVE">Aggressive warnings (no auto-entry)</option>
-                  <option value="BALANCED">Balanced candle confirmation</option>
-                  <option value="CONSERVATIVE">Conservative high-break confirmation</option>
-                </select>
-              </label>
-              <label className="space-y-1 block">
-                <span className="text-[11px] text-[var(--nd-muted)]">Dual Sniper exit policy</span>
-                <select value={draft.sniperExitPolicy} onChange={(event) => updateDraft('sniperExitPolicy', event.target.value as AlgoConfig['sniperExitPolicy'])} className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]">
-                  <option value="ORIGINAL_FIXED">Original fixed stop / target</option>
-                  <option value="BREAK_EVEN">Cost-adjusted break-even</option>
-                  <option value="TARGET_TRAIL">Target trailing stop</option>
-                  <option value="ATR_TRAIL">ATR trailing stop</option>
-                  <option value="SWING_LOW_TRAIL">Completed swing-low trail</option>
-                  <option value="REVERSAL_EXIT">Momentum deterioration exit</option>
-                </select>
-              </label>
-              <label className="space-y-1 block">
-                <span className="text-[11px] text-[var(--nd-muted)]">Opposite-side policy</span>
-                <select value={draft.sniperReversalPolicy} onChange={(event) => updateDraft('sniperReversalPolicy', event.target.value as AlgoConfig['sniperReversalPolicy'])} className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]">
-                  <option value="HOLD_EXISTING">Hold existing</option>
-                  <option value="EXIT_ON_CONFIRMED_REVERSAL">Exit on confirmed reversal</option>
-                  <option value="EXIT_AND_REEVALUATE">Exit and reevaluate opposite entry</option>
-                  <option value="EXIT_ON_OWN_INVALIDATION">Exit on own invalidation</option>
-                </select>
-              </label>
-            </div>
+                </label>
+              );
+            })}
           </div>
 
-          {/* Numeric Risk Limits */}
-          <div className="grid grid-cols-2 gap-3 pt-1 border-t border-[var(--nd-border)]">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[var(--nd-muted)]">Risk sizing</span>
-              <select value={draft.riskSizingMode} onChange={(e) => updateDraft('riskSizingMode', e.target.value as AlgoConfig['riskSizingMode'])} className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"><option value="fixed_lot">Fixed lots, risk capped</option><option value="risk_percent">Risk percentage</option></select>
-            </label>
-            <label className="space-y-1 block">
-              <span className="text-[11px] text-[var(--nd-muted)]">Risk per trade (%)</span>
-              <input type="number" min={0.1} max={10} step={0.1} value={draft.riskPerTradePct} onChange={(e) => updateDraft('riskPerTradePct', Math.max(0.1, Number(e.target.value) || 0.1))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]" />
-            </label>
-            <label className="space-y-1 block">
-              <span className="text-[11px] text-[var(--nd-muted)]">Maximum risk / trade (₹)</span>
-              <input type="number" min={500} step={500} value={draft.maxRiskPerTradeRs} onChange={(e) => updateDraft('maxRiskPerTradeRs', Math.max(500, Number(e.target.value) || 500))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]" />
-            </label>
-            <label className="space-y-1 block">
-              <span className="text-[11px] text-[var(--nd-muted)]">Maximum open risk (₹)</span>
-              <input type="number" min={500} step={500} value={draft.maxOpenRiskRs} onChange={(e) => updateDraft('maxOpenRiskRs', Math.max(500, Number(e.target.value) || 500))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]" />
-            </label>
-            <label className="space-y-1 block">
-              <span className="text-[11px] text-[var(--nd-muted)]">Max concurrent positions</span>
-              <input type="number" min={1} max={10} value={draft.maxConcurrentPositions} onChange={(e) => updateDraft('maxConcurrentPositions', Math.max(1, Number(e.target.value) || 1))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]" />
-            </label>
-            <label className="space-y-1 block">
-              <span className="text-[11px] text-[var(--nd-muted)]">Max consecutive losses</span>
-              <input type="number" min={1} max={25} value={draft.maxConsecutiveLosses} onChange={(e) => updateDraft('maxConsecutiveLosses', Math.max(1, Number(e.target.value) || 1))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]" />
-            </label>
-            <label className="col-span-2 flex items-center gap-2 text-[11px] font-semibold text-[var(--nd-danger)]">
-              <input type="checkbox" checked={draft.killSwitch} onChange={(e) => updateDraft('killSwitch', e.target.checked)} className="accent-[#C94126]" />
-              Kill switch — blocks all new PAPER entries until explicitly cleared while disarmed.
-            </label>
-            <label className="space-y-1 block">
-              <span className="text-[11px] text-[var(--nd-muted)]">Timeframe</span>
+              <span className="text-[11px] text-[var(--nd-muted)]">Sniper Confirmation</span>
               <select
-                value={draft.timeframe}
-                onChange={(e) => updateDraft('timeframe', e.target.value as '5m' | '15m')}
+                value={draft.sniperStrategyMode}
+                onChange={(event) => updateDraft('sniperStrategyMode', event.target.value as AlgoConfig['sniperStrategyMode'])}
                 className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
               >
-                <option value="5m">5 min</option>
-                <option value="15m">15 min</option>
+                <option value="AGGRESSIVE">Aggressive (warning only)</option>
+                <option value="BALANCED">Balanced (completed candle)</option>
+                <option value="CONSERVATIVE">Conservative (high break)</option>
               </select>
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[var(--nd-muted)]">Lots / Trade</span>
-              <input
-                type="number"
-                min={1}
-                max={25}
-                value={draft.lots}
-                onChange={(e) => updateDraft('lots', Math.max(1, Number(e.target.value) || 1))}
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
-              />
+              <span className="text-[11px] text-[var(--nd-muted)]">Sniper Exit Policy</span>
+              <select
+                value={draft.sniperExitPolicy}
+                onChange={(event) => updateDraft('sniperExitPolicy', event.target.value as AlgoConfig['sniperExitPolicy'])}
+                className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
+              >
+                <option value="ORIGINAL_FIXED">Fixed stop / target</option>
+                <option value="BREAK_EVEN">Cost-adjusted break-even</option>
+                <option value="TARGET_TRAIL">Target trailing stop</option>
+                <option value="ATR_TRAIL">ATR trailing stop</option>
+                <option value="SWING_LOW_TRAIL">Swing-low trail</option>
+                <option value="REVERSAL_EXIT">Momentum exit</option>
+              </select>
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[var(--nd-muted)]">Max Trades / Day</span>
-              <input
-                type="number"
-                min={1}
-                max={25}
-                value={draft.maxTradesPerDay}
-                onChange={(e) =>
-                  updateDraft('maxTradesPerDay', Math.max(1, Number(e.target.value) || 1))
-                }
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
-              />
-            </label>
-            <label className="space-y-1 block">
-              <span className="text-[11px] text-[var(--nd-muted)]">Max Daily Loss (₹)</span>
-              <input
-                type="number"
-                min={500}
-                step={500}
-                value={draft.maxDailyLossRs}
-                onChange={(e) =>
-                  updateDraft('maxDailyLossRs', Math.max(500, Number(e.target.value) || 500))
-                }
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
-              />
-            </label>
-            <label className="space-y-1 block">
-              <span className="text-[11px] text-[var(--nd-muted)]">Max Premium (₹)</span>
-              <input
-                type="number"
-                min={1000}
-                step={1000}
-                value={draft.maxPremiumPerTradeRs}
-                onChange={(e) =>
-                  updateDraft('maxPremiumPerTradeRs', Math.max(1000, Number(e.target.value) || 1000))
-                }
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
-              />
-            </label>
-            <label className="space-y-1 block">
-              <span className="text-[11px] text-[var(--nd-muted)]">Slippage (pts)</span>
-              <input
-                type="number"
-                min={0}
-                max={10}
-                step={0.5}
-                value={draft.slippagePoints}
-                onChange={(e) =>
-                  updateDraft('slippagePoints', Math.max(0, Number(e.target.value) || 0))
-                }
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
-              />
-            </label>
-            <label className="space-y-1 block col-span-2">
-              <span className="text-[11px] text-[var(--nd-muted)]">Paper Virtual Capital (₹)</span>
-              <input
-                type="number"
-                min={10000}
-                max={10000000}
-                step={10000}
-                value={draft.paperCapital}
-                onChange={(e) =>
-                  updateDraft('paperCapital', Math.max(10000, Number(e.target.value) || 100000))
-                }
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
-              />
+              <span className="text-[11px] text-[var(--nd-muted)]">Opposite-Side Policy</span>
+              <select
+                value={draft.sniperReversalPolicy}
+                onChange={(event) => updateDraft('sniperReversalPolicy', event.target.value as AlgoConfig['sniperReversalPolicy'])}
+                className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
+              >
+                <option value="HOLD_EXISTING">Hold existing</option>
+                <option value="EXIT_ON_CONFIRMED_REVERSAL">Exit on reversal</option>
+                <option value="EXIT_AND_REEVALUATE">Exit &amp; re-evaluate</option>
+                <option value="EXIT_ON_OWN_INVALIDATION">Exit on invalidation</option>
+              </select>
             </label>
           </div>
-
-          <div className="flex items-center justify-between text-[11px] text-[var(--nd-muted)] bg-[var(--nd-surface-muted)] px-3 py-2 rounded-lg border border-[var(--nd-border)]">
-            <span>Entry window (IST)</span>
-            <span className="font-mono text-[var(--nd-ink)]">
-              {minutesToClock(draft.entryStartMinutes)} – {minutesToClock(draft.entryCutoffMinutes)} · SqOff {minutesToClock(draft.autoSquareOffMinutes)}
-            </span>
-          </div>
-
-          <label className="flex items-center justify-between text-xs text-[var(--nd-body)] cursor-pointer">
-            <span>Move SL to Breakeven at +1R</span>
-            <input
-              type="checkbox"
-              checked={draft.breakevenAtOneR}
-              onChange={(e) => updateDraft('breakevenAtOneR', e.target.checked)}
-              className="w-4 h-4 accent-[var(--nd-accent)] cursor-pointer"
-            />
-          </label>
 
           {draft.mode === 'live' && !isArmed && (
-            <div className="p-3 rounded-lg border border-[#F6C8BF] bg-[var(--nd-danger-soft)] space-y-2 text-[11px] text-[#7A271A]">
+            <div className="p-3.5 rounded-lg border border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] space-y-2 text-[11px] text-[var(--nd-danger)]">
               <div className="font-semibold flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Live Broker Authorization Required
+                Live Broker Authorization (currently locked server-side)
               </div>
-              <p>
-                Orders place real Upstox multi-leg GTT brackets (`ENTRY`, `STOPLOSS`, `TARGET`). Stops can slip in fast markets and the full option premium is at risk.
+              <p className="text-[var(--nd-body)]">
+                Live Upstox orders are hard-blocked by <code className="font-mono">serverSafety.ts</code> in this release. When unlocked in a controlled deployment, real multi-leg GTT brackets will follow these exact risk caps.
               </p>
-              <label className="flex items-start gap-2 cursor-pointer pt-1">
+              <label className="flex items-start gap-2 cursor-pointer pt-0.5 text-[var(--nd-ink)]">
                 <input
                   type="checkbox"
                   checked={liveConsent}
                   onChange={(e) => setLiveConsent(e.target.checked)}
-                  className="mt-0.5 accent-[#C94126] cursor-pointer"
+                  className="mt-0.5 accent-[var(--nd-danger)] cursor-pointer"
                 />
-                <span>I authorize automatic live Upstox orders within these exact daily risk caps.</span>
+                <span>I understand live orders carry real capital risk and respect these daily limits.</span>
               </label>
             </div>
           )}
+        </div>
+      </section>
 
-          <div className="flex items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => void handleSaveConfig()}
-              disabled={busy || !dirty}
-              className="flex-1 py-2 text-xs font-semibold text-white bg-[#1E2233] hover:bg-[#2F354D] rounded-lg disabled:opacity-40 cursor-pointer"
-            >
-              Save Rules
-            </button>
-            <button
-              type="button"
-              onClick={() => void callAction('reset-paper', {}, 'Paper ledger cleared for a fresh run.', true)}
-              disabled={busy}
-              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-[var(--nd-muted)] bg-[var(--nd-surface)] border border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)] rounded-lg cursor-pointer"
-              title="Clear paper positions and daily loss halt"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Reset Paper
-            </button>
-          </div>
-        </section>
-        )}
-
-        {/* Right: Positions + Signals + Past Win-Rate Tester */}
-        <div className={`${showAdvanced ? 'xl:col-span-8' : 'xl:col-span-12'} space-y-5`}>
+      {/* Activity, Backtest Check & Logs */}
+      <div className="space-y-5">
+        <div className="space-y-5">
           {/* Past Data Strategy Win-Rate Tester */}
           <section className="bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[var(--nd-border)] flex flex-wrap items-center justify-between gap-3">
