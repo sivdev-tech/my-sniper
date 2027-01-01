@@ -7,7 +7,7 @@ import type { HlcTicket, HlcWatch } from '../types/hlc';
 import { SYMBOL_CATALOG, type SymbolId } from '../types/trading';
 
 const action = 'rounded-lg bg-[#1E2233] px-3 py-2 font-semibold text-white hover:bg-[#353B52] disabled:opacity-50';
-const secondary = 'rounded-lg border border-[#DDE0E6] bg-white px-3 py-2 font-medium hover:border-[#008C6A] disabled:opacity-50';
+const secondary = 'rounded-lg border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] px-3 py-2 font-medium hover:border-[#008C6A] disabled:opacity-50';
 const time = (stamp: number) => formatIstDateTime(stamp).slice(-5);
 const setup = (signal: HlcSignal) => signal.setup === 'fundflow-break' ? 'Fundflow break' : 'Prior high / low rejection';
 
@@ -123,7 +123,7 @@ export function HlcWatchPanel({ symbol, savePlan, saved }: {
   const order = watch?.submitted;
   const previous = saved.find(r => r.date === record?.date);
 
-  return <section className="overflow-hidden rounded-xl border border-[#D9DEE8] bg-white text-xs text-[#1E2233] print:hidden">
+  return <section className="overflow-hidden rounded-xl border border-[#D9DEE8] bg-[var(--nd-surface)] text-xs text-[var(--nd-ink)] print:hidden">
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
       <div>
         <h2 className="text-sm font-semibold">{SYMBOL_CATALOG[symbol].shortName} · Upstox setup watch</h2>
@@ -194,7 +194,7 @@ export function HlcWatchPanel({ symbol, savePlan, saved }: {
       <p className="text-sm">1 lot × {ticket.quantity} units at a limit of {formatInr(ticket.limit, 2)} · <b>Up to {formatInr(ticket.total, 2)} before fees</b></p>
       <label className="flex flex-wrap items-center gap-2">Maximum premium budget (₹)
         <input type="number" min={ticket.total} step="0.01" value={cap} disabled={busy} onChange={e => setCap(e.target.value)}
-          className="w-36 rounded-md border border-amber-300 bg-white p-2" />
+          className="w-36 rounded-md border border-amber-300 bg-[var(--nd-surface)] p-2" />
       </label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={manual} disabled={busy} onChange={e => setManual(e.target.checked)} />
         I’ll manage exits in Upstox. This buy sends no stop or target orders. The full premium is at risk.</label>

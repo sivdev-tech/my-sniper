@@ -1,13 +1,69 @@
-import { useEffect, useState } from 'react';
-import { AlertCircle, RefreshCw } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { AlertCircle, ChevronDown, ChevronRight, RefreshCw, Search } from 'lucide-react';
 import { formatInr, formatIstDateTime, formatPrice } from '../engine/indicators';
 import type { UpstoxOrderRecord } from '../types/trading';
 import type { AlgoStatusResponse } from '../types/algo';
 
-type SignalRevision = { revision: number; recordedAt: string; detectedAt: number; status: string; entryPrice: number | null; stopLoss: number | null; targetPrice: number | null; changedFields: string[] };
-type LedgerSignal = { id: string; symbol?: string; optionType?: string; strike?: number; expiry?: string; instrumentKey?: string; direction?: 'long' | 'short'; strategyId?: string; strategyName?: string; time?: number; timestamp?: number; source?: string; reason?: string; confirmationReason?: string; confirmationStatus?: string; ledgerStatus: string; ledgerSource: string; updatedAt?: string; entryPrice?: number | null; stopLoss?: number | null; targetPrice?: number | null; outcome?: { status?: string; points?: number | null; optionPoints?: number | null; optionPnlRs?: number | null; pointBasis?: string; exitPrice?: number | null; exitAt?: number | null; source?: string; reason?: string }; revisions?: SignalRevision[] };
+type SignalRevision = {
+  revision: number;
+  recordedAt: string;
+  detectedAt: number;
+  status: string;
+  entryPrice: number | null;
+  stopLoss: number | null;
+  targetPrice: number | null;
+  changedFields: string[];
+};
 
-type BrokerRealizedTrade = { symbol: string; quantity: number; entryPrice: number; exitPrice: number; points: number; grossPnl: number; entryTime: string; exitTime: string };
+type LedgerSignal = {
+  id: string;
+  symbol?: string;
+  optionType?: string;
+  strike?: number;
+  expiry?: string;
+  instrumentKey?: string;
+  direction?: 'long' | 'short';
+  strategyId?: string;
+  strategyName?: string;
+  time?: number;
+  timestamp?: number;
+  source?: string;
+  reason?: string;
+  confirmationReason?: string;
+  confirmationStatus?: string;
+  ledgerStatus: string;
+  ledgerSource: string;
+  updatedAt?: string;
+  entryPrice?: number | null;
+  stopLoss?: number | null;
+  targetPrice?: number | null;
+  outcome?: {
+    status?: string;
+    points?: number | null;
+    optionPoints?: number | null;
+    optionPnlRs?: number | null;
+    pointBasis?: string;
+    exitPrice?: number | null;
+    exitAt?: number | null;
+    source?: string;
+    reason?: string;
+  };
+  revisions?: SignalRevision[];
+};
+
+type BrokerRealizedTrade = {
+  symbol: string;
+  quantity: number;
+  entryPrice: number;
+  exitPrice: number;
+  points: number;
+  grossPnl: number;
+  entryTime: string;
+  exitTime: string;
+};
+
+type SignalFilter = 'all' | 'current' | 'historical' | 'active' | 'confirmed' | 'rejected' | 'expired' | 'completed';
+
 const brokerOrderIsComplete = (order: UpstoxOrderRecord) => /complete|filled|executed/i.test(order.status);
 const brokerOrderTime = (order: UpstoxOrderRecord) => order.exchangeTimestamp || order.orderTimestamp;
 
@@ -34,7 +90,16 @@ export function pairBrokerFills(orders: UpstoxOrderRecord[]): BrokerRealizedTrad
       const entry = queue[0];
       const matched = Math.min(remaining, entry.quantity);
       const points = Number((price - entry.price).toFixed(2));
-      result.push({ symbol, quantity: matched, entryPrice: entry.price, exitPrice: price, points, grossPnl: Number((points * matched).toFixed(2)), entryTime: entry.time, exitTime: brokerOrderTime(order) });
+      result.push({
+        symbol,
+        quantity: matched,
+        entryPrice: entry.price,
+        exitPrice: price,
+        points,
+        grossPnl: Number((points * matched).toFixed(2)),
+        entryTime: entry.time,
+        exitTime: brokerOrderTime(order),
+      });
       remaining -= matched;
       entry.quantity -= matched;
       if (entry.quantity <= 0) queue.shift();
@@ -44,6 +109,16 @@ export function pairBrokerFills(orders: UpstoxOrderRecord[]): BrokerRealizedTrad
   return result;
 }
 
+function toIstDate(epochOrMs: number | undefined): string {
+  if (!epochOrMs || !Number.isFinite(epochOrMs)) return '';
+  const ms = epochOrMs > 1e12 ? epochOrMs : epochOrMs * 1000;
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(ms));
+  } catch {
+    return '';
+  }
+}
+
 export function SignalOutcomesView() {
   const [status, setStatus] = useState<AlgoStatusResponse | null>(null);
   const [error, setError] = useState('');
@@ -51,6 +126,9 @@ export function SignalOutcomesView() {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [ledgerSignals, setLedgerSignals] = useState<LedgerSignal[]>([]);
+  const [filter, setFilter] = useState<SignalFilter>('all');
+  const [query, setQuery] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -83,106 +161,313 @@ export function SignalOutcomesView() {
     return () => { active = false; window.clearInterval(timer); request?.abort(); };
   }, [refreshTick]);
 
-  const signalWins = ledgerSignals.filter((signal) => signal.outcome?.status === 'WIN').length;
-  const signalLosses = ledgerSignals.filter((signal) => signal.outcome?.status === 'LOSS').length;
-  const signalTracking = ledgerSignals.filter((signal) => !signal.outcome || ['OPEN', 'TRACKING'].includes(signal.outcome.status ?? 'TRACKING')).length;
-  const signalPoints = ledgerSignals.reduce((sum, signal) => sum + Number(signal.outcome?.optionPoints ?? signal.outcome?.points ?? 0), 0);
-  const formatLevel = (value: number | null | undefined) => value == null ? '—' : formatPrice(value);
-  const signalOutcomeLabel = (signal: LedgerSignal) => {
-    const status = signal.outcome?.status ?? 'TRACKING';
-    const points = signal.outcome?.optionPoints ?? signal.outcome?.points;
-    const basis = signal.outcome?.optionPoints != null ? 'option pts' : 'spot pts';
-    if (status === 'WIN') return `Win · +${formatLevel(points)} ${basis}`;
-    if (status === 'LOSS') return `Loss · ${formatLevel(points)} ${basis}`;
-    if (status === 'BREAKEVEN') return 'Breakeven · 0 pts';
-    if (status === 'OPEN') return 'Open · tracking';
-    if (status === 'AMBIGUOUS') return 'Ambiguous · review';
-    return 'Tracking · no exit yet';
-  };
-  const signalOutcomeTone = (signal: LedgerSignal) => {
-    const status = signal.outcome?.status;
-    return status === 'WIN' ? 'bg-[#EBFCF7] text-[#007457]' : status === 'LOSS' ? 'bg-[#FEF2F0] text-[#B42318]' : status === 'BREAKEVEN' ? 'bg-[#FFF8E8] text-[#8A6500]' : status === 'AMBIGUOUS' ? 'bg-[#F3F4F6] text-[#475467]' : 'bg-[#F8F9FB] text-[#667085]';
-  };
+  const todayIst = useMemo(
+    () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()),
+    [],
+  );
 
-  return <main className="mx-auto w-full max-w-[1500px] space-y-5 px-4 py-5 lg:px-6">
-    <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[#E6E9EF] pb-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-[#1E2233]">Signals</h1>
-        <p className="mt-1 text-sm text-[#667085]">One source of truth for generated levels, revisions and observed outcomes.</p>
-      </div>
-      <div className="flex items-center gap-2 text-xs text-[#667085]">
-        <span className={`rounded-md border px-2 py-1 font-semibold ${status?.config.mode === 'live' ? 'border-[#F6C8BF] bg-[#FEF2F0] text-[#C94126]' : 'border-[#BFECE0] bg-[#EBFCF7] text-[#008B68]'}`}>
-          {status?.config.mode === 'live' ? 'LIVE' : 'PAPER'} {status?.config.armed ? '· AUTO ON' : '· AUTO OFF'}
-        </span>
-        <button type="button" onClick={() => setRefreshTick((tick) => tick + 1)} aria-label="Refresh signal outcomes" className="rounded p-1 hover:bg-[#F3F4F6]">
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-        </button>
-        <span>{status?.istLabel ?? (loading ? 'Loading…' : '—')}</span>
-      </div>
-    </header>
+  const enriched = useMemo(() => ledgerSignals.map((signal) => {
+    const ts = signal.time ?? signal.timestamp ?? 0;
+    const sessionDate = toIstDate(ts);
+    const isHistorical = Boolean(sessionDate && sessionDate < todayIst);
+    const outcomeStatus = (signal.outcome?.status ?? 'TRACKING').toUpperCase();
+    const isUnresolved = ['OPEN', 'TRACKING', ''].includes(outcomeStatus);
+    const sessionEndedNoExit = isHistorical && isUnresolved;
+    const confirmStatus = (signal.confirmationStatus ?? signal.ledgerStatus ?? '').toUpperCase();
+    const isConfirmed = /CONFIRM/.test(confirmStatus);
+    const isRejected = /REJECT|INVALID/.test(confirmStatus) || outcomeStatus === 'REJECTED';
+    const isExpired = /EXPIRE/.test(confirmStatus) || outcomeStatus === 'EXPIRED';
+    const isCompleted = ['WIN', 'LOSS', 'BREAKEVEN', 'AMBIGUOUS'].includes(outcomeStatus);
+    return {
+      signal,
+      ts,
+      sessionDate,
+      isHistorical,
+      outcomeStatus,
+      isUnresolved,
+      sessionEndedNoExit,
+      isConfirmed,
+      isRejected,
+      isExpired,
+      isCompleted,
+    };
+  }), [ledgerSignals, todayIst]);
 
-    {error && <div role="alert" className="flex items-center gap-2 rounded-lg border border-[#F6C8BF] bg-[#FEF2F0] px-4 py-3 text-xs text-[#C94126]"><AlertCircle className="h-4 w-4" />{error}</div>}
-    {status?.backgroundExecution === false && <div role="status" className="flex items-start gap-2 rounded-lg border border-[#F6D98A] bg-[#FFF8E8] px-4 py-3 text-xs text-[#765800]"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>Hosted Vercel does not keep a durable paper-trade ledger or run an always-on scanner. For automatic paper entries, use the persistent local server and arm Paper Algo once; it scans through the market session and keeps this outcome history there.</span></div>}
+  const wins = enriched.filter((e) => e.outcomeStatus === 'WIN').length;
+  const losses = enriched.filter((e) => e.outcomeStatus === 'LOSS').length;
+  const tracking = enriched.filter((e) => e.isUnresolved).length;
+  const staleExitCount = enriched.filter((e) => e.sessionEndedNoExit).length;
+  const decisiveCount = wins + losses;
+  const allOutcomeRate = enriched.length > 0 ? (wins / enriched.length) * 100 : 0;
+  const decisiveWinRate = decisiveCount > 0 ? (wins / decisiveCount) * 100 : null;
+  const totalOptionPoints = enriched.reduce((sum, e) => sum + (e.signal.outcome?.optionPoints != null ? Number(e.signal.outcome.optionPoints) : 0), 0);
+  const totalSpotPoints = enriched.reduce((sum, e) => sum + (e.signal.outcome?.optionPoints == null && e.signal.outcome?.points != null ? Number(e.signal.outcome.points) : 0), 0);
 
-    <section className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[#E6E9EF] bg-[#E6E9EF] md:grid-cols-4">
-      {[
-        { label: 'Signals', value: String(ledgerSignals.length), sub: 'Persisted records' },
-        { label: 'Wins', value: String(signalWins), sub: `${ledgerSignals.length ? (signalWins / ledgerSignals.length * 100).toFixed(1) : '0.0'}% of all signals` },
-        { label: 'Losses', value: String(signalLosses), sub: `${signalTracking} still tracking` },
-        { label: 'Observed points', value: `${signalPoints >= 0 ? '+' : ''}${formatPrice(signalPoints)}`, sub: 'Recorded spot / option points' },
-      ].map(({ label, value, sub }) => <div key={label} className="bg-white px-4 py-4">
-        <div className="text-xs text-[#667085]">{label}</div>
-        <div className={`mt-2 font-mono text-xl font-semibold tabular-nums ${label === 'Observed points' ? signalPoints > 0 ? 'text-[#008B68]' : signalPoints < 0 ? 'text-[#C94126]' : 'text-[#1E2233]' : 'text-[#1E2233]'}`}>{value}</div>
-        <div className="mt-1 text-[11px] text-[#8A93A2]">{sub}</div>
-      </div>)}
-    </section>
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return enriched.filter((e) => {
+      if (filter === 'current' && e.isHistorical) return false;
+      if (filter === 'historical' && !e.isHistorical) return false;
+      if (filter === 'active' && !e.isUnresolved) return false;
+      if (filter === 'confirmed' && !e.isConfirmed) return false;
+      if (filter === 'rejected' && !e.isRejected) return false;
+      if (filter === 'expired' && !e.isExpired) return false;
+      if (filter === 'completed' && !e.isCompleted) return false;
+      if (q) {
+        const hay = `${e.signal.symbol ?? ''} ${e.signal.optionType ?? ''} ${e.signal.strategyName ?? ''} ${e.signal.strategyId ?? ''} ${e.signal.id} ${e.outcomeStatus}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [enriched, filter, query]);
 
-    <section className="overflow-hidden rounded-xl border border-[#DCE7E4] bg-white shadow-[0_12px_30px_-24px_rgba(15,118,110,0.4)]">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#ECEDF0] bg-[#F7FCFA] px-4 py-4">
-        <div><p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#008B68]">One source of truth</p><h2 className="mt-1 text-base font-semibold text-[#1E2233]">Option buyer signal board</h2><p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-[#667085]">Every generated alert keeps its original levels, later revisions, and observed result. Spot trigger levels guide the setup; option-premium profit appears only when the exact CE/PE contract and premium prices are persisted.</p></div>
-        <div className="rounded-lg border border-[#CFE9E0] bg-white px-3 py-2 text-right text-[10px] text-[#667085]"><span className="font-semibold text-[#344054]">How to read it</span><br />BUY CE/PE → spot trigger → premium result</div>
-      </div>
-      {ledgerSignals.length ? <>
-        <div className="hidden overflow-x-auto md:block">
-          <table className="w-full min-w-[980px] text-left text-xs">
-            <thead className="border-b border-[#E6E9EF] bg-[#FBFCFD] text-[10px] font-semibold uppercase tracking-[0.08em] text-[#667085]"><tr><th className="px-4 py-3">Record / time</th><th className="px-3 py-3">Action / contract</th><th className="px-3 py-3">Spot plan</th><th className="px-3 py-3">Premium result</th><th className="px-3 py-3">Outcome</th><th className="px-4 py-3 text-right">Record details</th></tr></thead>
-            <tbody className="divide-y divide-[#EEF0F3]">
-              {ledgerSignals.map((signal, index) => {
-                const revisions = signal.revisions ?? [];
-                const hasExactContract = signal.strike != null && Boolean(signal.expiry) && Boolean(signal.optionType);
-                const contractLabel = hasExactContract ? `${signal.symbol ?? 'Index'} ${signal.strike} ${signal.optionType} · ${signal.expiry}` : 'Strike / expiry unavailable';
-                const optionPoints = signal.outcome?.optionPoints;
-                const optionPnl = signal.outcome?.optionPnlRs;
-                return <tr key={signal.id} className="align-top transition-colors hover:bg-[#FCFEFD]">
-                  <td className="w-[150px] px-4 py-3"><div className="font-mono text-[10px] font-semibold text-[#008B68]">#{String(index + 1).padStart(2, '0')}</div><div className="mt-1 font-medium text-[#344054]">{formatIstDateTime(signal.time ?? signal.timestamp ?? 0)}</div><div className="mt-1 text-[10px] text-[#7C8796]">{signal.strategyName ?? signal.strategyId ?? 'Strategy'} · {signal.ledgerSource}</div></td>
-                  <td className="w-[210px] px-3 py-3"><div className="font-semibold text-[#1E2233]">{signal.optionType ? `BUY ${signal.optionType}` : 'Directional signal'} <span className="font-normal text-[#667085]">· {signal.symbol ?? 'Index'}</span></div><div className="mt-1 text-[10px] text-[#667085]">{contractLabel}</div><div className={`mt-2 inline-flex rounded-full px-2 py-1 text-[10px] font-semibold ${hasExactContract ? 'bg-[#EBFCF7] text-[#007457]' : 'bg-[#FFF8E8] text-[#8A6500]'}`}>{hasExactContract ? 'Contract ready' : 'Select contract'}</div></td>
-                  <td className="w-[255px] px-3 py-3"><div className="grid grid-cols-3 gap-1 text-[10px]"><div className="rounded border border-[#DCE7E4] bg-[#F7FCFA] px-2 py-1.5"><div className="text-[#667085]">Entry</div><div className="mt-1 font-mono font-semibold tabular-nums text-[#1E2233]">{formatLevel(signal.entryPrice)}</div></div><div className="rounded border border-[#F2C8C1] bg-[#FEF8F7] px-2 py-1.5"><div className="text-[#667085]">SL</div><div className="mt-1 font-mono font-semibold tabular-nums text-[#B42318]">{formatLevel(signal.stopLoss)}</div></div><div className="rounded border border-[#CFE0F6] bg-[#F8FBFF] px-2 py-1.5"><div className="text-[#667085]">Target</div><div className="mt-1 font-mono font-semibold tabular-nums text-[#1D4ED8]">{formatLevel(signal.targetPrice)}</div></div></div><div className="mt-2 text-[10px] text-[#667085]">Risk {signal.entryPrice != null && signal.stopLoss != null ? `${Math.abs(signal.entryPrice - signal.stopLoss).toFixed(2)} pts` : '—'} · Reward {signal.entryPrice != null && signal.targetPrice != null ? `${Math.abs(signal.targetPrice - signal.entryPrice).toFixed(2)} pts` : '—'}</div></td>
-                  <td className="w-[175px] px-3 py-3"><div className="font-mono font-semibold tabular-nums text-[#1E2233]">{optionPoints != null ? `${optionPoints >= 0 ? '+' : ''}${optionPoints.toFixed(2)} pts` : 'Not measured'}</div>{optionPnl != null && <div className={`mt-1 font-mono text-[11px] font-semibold tabular-nums ${optionPnl >= 0 ? 'text-[#008B68]' : 'text-[#C94126]'}`}>{formatInr(optionPnl)}</div>}<div className="mt-1 text-[10px] text-[#7C8796]">{optionPoints != null ? 'Option premium' : 'Needs option entry + exit'}</div></td>
-                  <td className="w-[150px] px-3 py-3"><span className={`inline-flex rounded-full px-2 py-1 text-[10px] font-semibold ${signalOutcomeTone(signal)}`}>{signalOutcomeLabel(signal)}</span><div className="mt-2 text-[10px] text-[#667085]">Spot exit {formatLevel(signal.outcome?.exitPrice)}</div><div className="mt-1 text-[10px] text-[#7C8796]">{signal.outcome?.source === 'PAPER_POSITION' ? 'Paper position' : signal.outcome?.source === 'HISTORICAL_CANDLES' ? 'Observed candles' : 'Awaiting exit'}</div></td>
-                  <td className="w-[130px] px-4 py-3 text-right"><details className="text-left"><summary className="cursor-pointer list-none rounded-md border border-[#D8DCE3] px-2 py-1.5 text-center text-[10px] font-semibold text-[#344054] hover:border-[#008B68] hover:text-[#008B68]">{revisions.length} revision{revisions.length === 1 ? '' : 's'} <span aria-hidden>⌄</span></summary><div className="mt-2 w-[290px] rounded-lg border border-[#EAECF0] bg-[#FAFBFC] p-2.5 text-[10px] text-[#667085]"><p className="leading-relaxed text-[#344054]">{signal.confirmationReason ?? signal.reason ?? 'No explanation persisted.'}</p>{revisions.length > 0 && <div className="mt-2 space-y-2 border-l-2 border-[#D7E5E1] pl-2">{revisions.map((revision) => <div key={`${signal.id}:${revision.revision}`}><b className="text-[#344054]">Revision {revision.revision}</b><div className="mt-0.5">{formatIstDateTime(revision.detectedAt)} · {revision.changedFields.join(', ')}</div><div className="mt-0.5 font-mono tabular-nums">{formatLevel(revision.entryPrice)} · {formatLevel(revision.stopLoss)} · {formatLevel(revision.targetPrice)}</div></div>)}</div>}</div></details></td>
-                </tr>;
-              })}
-            </tbody>
-          </table>
+  const formatLevel = (value: number | null | undefined) => (value == null ? '—' : formatPrice(value));
+
+  const filterTabs: Array<[SignalFilter, string]> = [
+    ['all', 'All'],
+    ['current', 'Current session'],
+    ['historical', 'Historical'],
+    ['active', 'Active'],
+    ['confirmed', 'Confirmed'],
+    ['rejected', 'Rejected'],
+    ['expired', 'Expired'],
+    ['completed', 'Completed'],
+  ];
+
+  return (
+    <main className="mx-auto w-full max-w-[1520px] space-y-4 px-4 py-4 lg:px-6">
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--nd-border)] pb-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--nd-ink)]">Signals</h1>
+          <p className="mt-0.5 text-xs text-[var(--nd-muted)]">
+            Observed signal ledger separating spot triggers from verified option-premium outcomes.
+          </p>
         </div>
-        <div className="divide-y divide-[#EEF0F3] md:hidden">
-          {ledgerSignals.map((signal, index) => {
-            const revisions = signal.revisions ?? [];
-            const hasExactContract = signal.strike != null && Boolean(signal.expiry) && Boolean(signal.optionType);
-            const contractLabel = hasExactContract ? `${signal.symbol ?? 'Index'} ${signal.strike} ${signal.optionType} · ${signal.expiry}` : 'Strike / expiry unavailable';
-            const optionPoints = signal.outcome?.optionPoints;
-            const optionPnl = signal.outcome?.optionPnlRs;
-            return <article key={signal.id} className="p-3">
-              <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="flex items-center gap-2"><span className="font-mono text-[10px] font-semibold text-[#008B68]">#{String(index + 1).padStart(2, '0')}</span><h3 className="truncate text-sm font-semibold text-[#1E2233]">{signal.optionType ? `BUY ${signal.optionType}` : 'Directional signal'} · {signal.symbol ?? 'Index'}</h3></div><div className="mt-1 text-[10px] text-[#667085]">{formatIstDateTime(signal.time ?? signal.timestamp ?? 0)} · {signal.strategyName ?? signal.strategyId ?? 'Strategy'}</div></div><span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${signalOutcomeTone(signal)}`}>{signalOutcomeLabel(signal)}</span></div>
-              <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-[#DCE7E4] bg-[#F7FCFA] px-2.5 py-2"><div><div className="text-[10px] font-semibold text-[#008B68]">Option contract</div><div className="mt-0.5 text-[11px] text-[#344054]">{contractLabel}</div></div><span className={`rounded-full px-2 py-1 text-[9px] font-semibold ${hasExactContract ? 'bg-[#EBFCF7] text-[#007457]' : 'bg-[#FFF8E8] text-[#8A6500]'}`}>{hasExactContract ? 'Ready' : 'Select'}</span></div>
-              <div className="mt-2 grid grid-cols-3 gap-1.5"><div className="rounded border border-[#DCE7E4] bg-[#F7FCFA] px-2 py-1.5"><div className="text-[9px] text-[#667085]">Spot entry</div><div className="mt-1 font-mono text-xs font-semibold tabular-nums">{formatLevel(signal.entryPrice)}</div></div><div className="rounded border border-[#F2C8C1] bg-[#FEF8F7] px-2 py-1.5"><div className="text-[9px] text-[#667085]">Spot SL</div><div className="mt-1 font-mono text-xs font-semibold tabular-nums text-[#B42318]">{formatLevel(signal.stopLoss)}</div></div><div className="rounded border border-[#CFE0F6] bg-[#F8FBFF] px-2 py-1.5"><div className="text-[9px] text-[#667085]">Spot target</div><div className="mt-1 font-mono text-xs font-semibold tabular-nums text-[#1D4ED8]">{formatLevel(signal.targetPrice)}</div></div></div>
-              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#D8E8FF] bg-[#F8FBFF] px-2.5 py-2"><div><div className="text-[9px] font-semibold uppercase tracking-[0.08em] text-[#486581]">Premium result</div><div className="mt-0.5 font-mono text-xs font-semibold tabular-nums">{optionPoints != null ? `${optionPoints >= 0 ? '+' : ''}${optionPoints.toFixed(2)} pts` : 'Not measured'}</div></div>{optionPnl != null ? <span className={`font-mono text-xs font-semibold ${optionPnl >= 0 ? 'text-[#008B68]' : 'text-[#C94126]'}`}>{formatInr(optionPnl)}</span> : <span className="text-[9px] text-[#7C8796]">Needs option prices</span>}</div>
-              <details className="mt-2"><summary className="cursor-pointer text-[10px] font-semibold text-[#667085]">View record details · {revisions.length} revision{revisions.length === 1 ? '' : 's'}</summary><div className="mt-2 rounded-lg border border-[#EAECF0] bg-[#FAFBFC] p-2.5 text-[10px] text-[#667085]"><p className="leading-relaxed text-[#344054]">{signal.confirmationReason ?? signal.reason ?? 'No explanation persisted.'}</p><p className="mt-1">{signal.ledgerSource} · Spot exit {formatLevel(signal.outcome?.exitPrice)}</p>{revisions.length > 0 && <div className="mt-2 space-y-2 border-l-2 border-[#D7E5E1] pl-2">{revisions.map((revision) => <div key={`${signal.id}:${revision.revision}`}><b className="text-[#344054]">Revision {revision.revision}</b><div className="mt-0.5">{formatIstDateTime(revision.detectedAt)} · {revision.changedFields.join(', ')}</div><div className="mt-0.5 font-mono tabular-nums">Entry {formatLevel(revision.entryPrice)} · SL {formatLevel(revision.stopLoss)} · Target {formatLevel(revision.targetPrice)}</div></div>)}</div>}</div></details>
-            </article>;
-          })}
+        <div className="flex items-center gap-2.5 text-[11px] text-[var(--nd-muted)]">
+          <span className={status?.config.mode === 'live' ? 'text-[var(--nd-danger)] font-semibold' : 'text-[var(--nd-accent)] font-semibold'}>
+            {status?.config.mode === 'live' ? 'LIVE' : 'PAPER'} · {status?.config.armed ? 'Armed' : 'Disarmed'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setRefreshTick((t) => t + 1)}
+            aria-label="Refresh signal outcomes"
+            className="nd-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px]"
+          >
+            <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+          <span className="font-mono">{status?.istLabel ?? (loading ? 'Loading…' : '—')}</span>
         </div>
-      </> : <div className="px-4 py-10 text-center text-xs text-[#7C7E8C]">No persistent signals recorded yet.</div>}
-    </section>
+      </header>
 
-  </main>;
+      {error && (
+        <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--nd-danger)]/30 bg-[var(--nd-danger)]/5 px-3.5 py-2.5 text-xs text-[var(--nd-danger)]">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* KPI Strip: explicitly separates all-signal outcome rate vs decisive win rate */}
+      <section className="grid grid-cols-2 lg:grid-cols-5 gap-px overflow-hidden rounded-lg border border-[var(--nd-border)] bg-[var(--nd-border)]">
+        <div className="bg-[var(--nd-surface)] px-3.5 py-3">
+          <div className="text-[11px] text-[var(--nd-muted)]">Persisted Signals</div>
+          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[var(--nd-ink)]">{enriched.length}</div>
+          <div className="text-[10px] text-[var(--nd-muted)]">{tracking} unresolved{staleExitCount ? ` · ${staleExitCount} ended` : ''}</div>
+        </div>
+        <div className="bg-[var(--nd-surface)] px-3.5 py-3">
+          <div className="text-[11px] text-[var(--nd-muted)]">All-Signal Outcome Rate</div>
+          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[var(--nd-ink)]">{allOutcomeRate.toFixed(1)}%</div>
+          <div className="text-[10px] text-[var(--nd-muted)]">{wins} wins / {enriched.length} total</div>
+        </div>
+        <div className="bg-[var(--nd-surface)] px-3.5 py-3">
+          <div className="text-[11px] text-[var(--nd-muted)]">Decisive Win Rate</div>
+          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[var(--nd-ink)]">
+            {decisiveWinRate == null ? '—' : `${decisiveWinRate.toFixed(1)}%`}
+          </div>
+          <div className="text-[10px] text-[var(--nd-muted)]">Wins / (Wins + Losses): {wins}/{decisiveCount}</div>
+        </div>
+        <div className="bg-[var(--nd-surface)] px-3.5 py-3">
+          <div className="text-[11px] text-[var(--nd-muted)]">Option Premium Pts</div>
+          <div className={`mt-1 font-mono text-lg font-semibold tabular-nums ${totalOptionPoints >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>
+            {totalOptionPoints >= 0 ? '+' : ''}{formatPrice(totalOptionPoints)}
+          </div>
+          <div className="text-[10px] text-[var(--nd-muted)]">Measured CE/PE only</div>
+        </div>
+        <div className="bg-[var(--nd-surface)] px-3.5 py-3">
+          <div className="text-[11px] text-[var(--nd-muted)]">Spot Trigger Pts</div>
+          <div className={`mt-1 font-mono text-lg font-semibold tabular-nums ${totalSpotPoints >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>
+            {totalSpotPoints >= 0 ? '+' : ''}{formatPrice(totalSpotPoints)}
+          </div>
+          <div className="text-[10px] text-[var(--nd-muted)]">Spot basis (not option P&amp;L)</div>
+        </div>
+      </section>
+
+      {/* Filter Toolbar & Compact Table */}
+      <section className="nd-panel overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Signal filters">
+            {filterTabs.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setFilter(id)}
+                className={`px-2 py-1 text-[11px] font-medium rounded cursor-pointer transition-colors ${
+                  filter === id
+                    ? 'bg-[var(--nd-surface)] text-[var(--nd-ink)] font-semibold ring-1 ring-[var(--nd-accent)]'
+                    : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="nd-input flex h-8 w-52 items-center gap-1.5 px-2">
+            <Search className="h-3.5 w-3.5 text-[var(--nd-muted)] shrink-0" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search symbol or strategy"
+              className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--nd-muted)]"
+            />
+          </label>
+        </div>
+
+        {visible.length ? (
+          <div className="overflow-x-auto max-h-[64vh]">
+            <table className="w-full min-w-[960px] text-left text-xs border-collapse">
+              <thead className="nd-table-head sticky top-0 z-10 border-b border-[var(--nd-border)]">
+                <tr>
+                  <th className="w-8 px-2 py-2.5" aria-label="Expand" />
+                  <th className="px-3 py-2.5">Time / Source</th>
+                  <th className="px-3 py-2.5">Contract / Strategy</th>
+                  <th className="px-3 py-2.5 text-right">Spot Entry / SL / Tgt</th>
+                  <th className="px-3 py-2.5 text-right">Option Premium Result</th>
+                  <th className="px-3 py-2.5 text-right">Spot Outcome</th>
+                  <th className="px-3 py-2.5 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--nd-border)]">
+                {visible.map((item) => {
+                  const { signal, sessionEndedNoExit, outcomeStatus } = item;
+                  const isOpen = expandedId === signal.id;
+                  const revisions = signal.revisions ?? [];
+                  const hasExactContract = signal.strike != null && Boolean(signal.expiry) && Boolean(signal.optionType);
+                  const optionPoints = signal.outcome?.optionPoints;
+                  const optionPnl = signal.outcome?.optionPnlRs;
+                  const spotPts = signal.outcome?.optionPoints == null ? signal.outcome?.points : null;
+                  const statusTone = outcomeStatus === 'WIN'
+                    ? 'text-[var(--nd-accent)]'
+                    : outcomeStatus === 'LOSS'
+                    ? 'text-[var(--nd-danger)]'
+                    : sessionEndedNoExit
+                    ? 'text-[var(--nd-amber)]'
+                    : 'text-[var(--nd-muted)]';
+                  return (
+                    <Fragment key={signal.id}>
+                      <tr className="nd-table-row">
+                        <td className="px-2 py-2.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedId(isOpen ? null : signal.id)}
+                            aria-expanded={isOpen}
+                            aria-label={`Toggle details for signal ${signal.id}`}
+                            className="p-0.5 text-[var(--nd-muted)] hover:text-[var(--nd-ink)] cursor-pointer"
+                          >
+                            {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <div className="font-mono text-[11px] tabular-nums text-[var(--nd-ink)]">{formatIstDateTime(item.ts)}</div>
+                          <div className="text-[10px] text-[var(--nd-muted)]">{signal.ledgerSource}</div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-[var(--nd-ink)]">
+                            {signal.optionType ? `BUY ${signal.optionType}` : 'Directional'} · {signal.symbol ?? 'Index'}
+                          </div>
+                          <div className="text-[10px] text-[var(--nd-muted)]">
+                            {hasExactContract ? `${signal.strike} ${signal.optionType} (${signal.expiry})` : 'Strike / expiry unavailable'} · {signal.strategyName ?? signal.strategyId ?? 'Strategy'}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-[11px] tabular-nums whitespace-nowrap">
+                          <span className="text-[var(--nd-ink)]">{formatLevel(signal.entryPrice)}</span>
+                          <span className="mx-1 text-[var(--nd-muted)]">/</span>
+                          <span className="text-[var(--nd-danger)]">{formatLevel(signal.stopLoss)}</span>
+                          <span className="mx-1 text-[var(--nd-muted)]">/</span>
+                          <span className="text-[var(--nd-accent)]">{formatLevel(signal.targetPrice)}</span>
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-[11px] tabular-nums">
+                          {optionPoints != null ? (
+                            <div>
+                              <span className={optionPoints >= 0 ? 'text-[var(--nd-accent)] font-semibold' : 'text-[var(--nd-danger)] font-semibold'}>
+                                {optionPoints >= 0 ? '+' : ''}{optionPoints.toFixed(2)} pts
+                              </span>
+                              {optionPnl != null && (
+                                <div className="text-[10px] text-[var(--nd-muted)]">{formatInr(optionPnl)}</div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[var(--nd-muted)]">Not measured</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-[11px] tabular-nums">
+                          {spotPts != null ? (
+                            <span className={spotPts >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}>
+                              {spotPts >= 0 ? '+' : ''}{formatPrice(spotPts)} pts
+                            </span>
+                          ) : (
+                            <span className="text-[var(--nd-muted)]">{formatLevel(signal.outcome?.exitPrice)}</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <div className={`text-[10px] font-semibold uppercase tracking-wide ${statusTone}`}>
+                            {sessionEndedNoExit ? 'Session ended — exit unavailable' : outcomeStatus}
+                          </div>
+                          {revisions.length > 0 && (
+                            <div className="text-[10px] text-[var(--nd-muted)]">{revisions.length} rev</div>
+                          )}
+                        </td>
+                      </tr>
+                      {isOpen && (
+                        <tr className="bg-[var(--nd-surface-muted)]">
+                          <td colSpan={7} className="px-6 py-3 text-[11px] space-y-2">
+                            <p className="text-[var(--nd-body)]">
+                              <strong className="text-[var(--nd-ink)]">Reason: </strong>
+                              {signal.confirmationReason ?? signal.reason ?? 'No explanation persisted.'}
+                            </p>
+                            {revisions.length > 0 && (
+                              <div className="space-y-1 border-t border-[var(--nd-border)] pt-2">
+                                <div className="text-[10px] font-semibold uppercase text-[var(--nd-muted)]">Revisions</div>
+                                {revisions.map((rev) => (
+                                  <div key={`${signal.id}:${rev.revision}`} className="font-mono text-[10px] text-[var(--nd-body)]">
+                                    Rev {rev.revision} · {formatIstDateTime(rev.detectedAt)} · {rev.changedFields.join(', ')} · Entry {formatLevel(rev.entryPrice)} / SL {formatLevel(rev.stopLoss)} / Tgt {formatLevel(rev.targetPrice)}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="px-5 py-12 text-center">
+            <p className="text-sm font-medium text-[var(--nd-ink)]">
+              {enriched.length === 0 ? 'No persisted signals recorded yet' : 'No signals match this filter'}
+            </p>
+            <p className="mt-1 text-xs text-[var(--nd-muted)]">
+              Observation signals appear here once captured by the authenticated local monitoring session.
+            </p>
+          </div>
+        )}
+        <div className="border-t border-[var(--nd-border)] px-3.5 py-2 text-[10px] text-[var(--nd-muted)] flex flex-wrap justify-between gap-2">
+          <span>Showing {visible.length} of {enriched.length} persisted signals</span>
+          <span>Spot trigger points are kept separate from measured option-premium P&amp;L.</span>
+        </div>
+      </section>
+    </main>
+  );
 }

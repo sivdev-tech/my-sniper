@@ -862,6 +862,28 @@ export async function createApp() {
   const brokerSession = () => sharedBrokerStore?.loadBrokerSessionState() ?? null;
   const verifiedAccessToken = () => brokerSession()?.status === 'AUTHENTICATED' ? process.env.UPSTOX_ACCESS_TOKEN?.trim() ?? '' : '';
 
+  // Protect mutating auth/broker/algo/automation endpoints with same-origin CSRF check while
+  // supporting both localhost and reverse-proxied preview hosts (iframe-safe).
+  app.use(['/api/upstox', '/api/snipper', '/api/algo', '/api/automation', '/api/research', '/api/auth'], (req, res, next) => {
+    const origin = req.get('origin');
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && origin) {
+      const forwardedHost = (req.get('x-forwarded-host') ?? '').split(',')[0].trim();
+      const host = forwardedHost || (req.get('host') ?? '');
+      try {
+        const originHost = new URL(origin).host;
+        if (host && originHost !== host) {
+          res.status(403).json({ error: 'Cross-origin request blocked.' });
+          return;
+        }
+      } catch {
+        res.status(403).json({ error: 'Invalid Origin header.' });
+        return;
+      }
+    }
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+
   const loginAttempts = new Map<string, { count: number; resetAt: number }>();
   app.get('/api/auth/session', (req: Request, res: Response) => {
     res.json({ configured: isAppConfigured(), authenticated: isAppAuthenticated(req) });
@@ -882,35 +904,13 @@ export async function createApp() {
       return;
     }
     loginAttempts.delete(ip);
-    setSessionCookie(res, req);
-    res.json({ authenticated: true });
+    const token = setSessionCookie(res, req);
+    res.json({ authenticated: true, token });
   });
 
   app.post('/api/auth/logout', (req: Request, res: Response) => {
     clearAuthCookies(res, req);
     res.json({ authenticated: false });
-  });
-
-  // Protect mutating broker/algo endpoints with same-origin CSRF check while
-  // supporting both localhost and reverse-proxied preview hosts (iframe-safe).
-  app.use(['/api/upstox', '/api/snipper', '/api/algo'], (req, res, next) => {
-    const origin = req.get('origin');
-    if (req.method !== 'GET' && origin) {
-      const forwardedHost = (req.get('x-forwarded-host') ?? '').split(',')[0].trim();
-      const host = forwardedHost || (req.get('host') ?? '');
-      try {
-        const originHost = new URL(origin).host;
-        if (host && originHost !== host) {
-          res.status(403).json({ error: 'Cross-origin request blocked.' });
-          return;
-        }
-      } catch {
-        res.status(403).json({ error: 'Invalid Origin header.' });
-        return;
-      }
-    }
-    res.set('Cache-Control', 'no-store');
-    next();
   });
 
   const orderDirectory = path.join(__dirname, 'data', '.hlc-orders');

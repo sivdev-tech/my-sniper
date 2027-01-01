@@ -47,15 +47,30 @@ export function isAppConfigured(): boolean {
   return Boolean(process.env.APP_PASSWORD?.trim());
 }
 
-export function isAppAuthenticated(req: Request): boolean {
-  if (!isAppConfigured()) return false;
-  const token = parseCookies(req.headers.cookie)[SESSION_COOKIE] ?? '';
+export function createSessionToken(): string {
+  const expires = Date.now() + SESSION_MAX_AGE_MS;
+  return `${expires}.${signSession(expires)}`;
+}
+
+function verifySessionToken(token: string): boolean {
+  if (!isAppConfigured() || !token) return false;
   const dot = token.indexOf('.');
   if (dot < 0) return false;
   const expires = Number(token.slice(0, dot));
   const signature = token.slice(dot + 1);
   if (!Number.isSafeInteger(expires) || expires <= Date.now()) return false;
   return safeEqual(signature, signSession(expires));
+}
+
+export function isAppAuthenticated(req: Request): boolean {
+  if (!isAppConfigured()) return false;
+  const authHeader = req.get?.('authorization') ?? (typeof req.headers?.authorization === 'string' ? req.headers.authorization : '');
+  if (authHeader.startsWith('Bearer ')) {
+    const bearerToken = authHeader.slice(7).trim();
+    if (verifySessionToken(bearerToken)) return true;
+  }
+  const cookieToken = parseCookies(req.headers?.cookie)[SESSION_COOKIE] ?? '';
+  return verifySessionToken(cookieToken);
 }
 
 /** Local development may omit APP_PASSWORD. In that case, monitoring controls
@@ -84,14 +99,17 @@ export function verifyPassword(candidate: unknown): boolean {
 }
 
 function cookieFlags(req: Request, maxAgeSec: number): string {
-  const secure = process.env.VERCEL || req.get('x-forwarded-proto') === 'https' || req.secure;
-  return `Path=/; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
+  const forwardedProto = (req.get('x-forwarded-proto') ?? '').split(',')[0].trim().toLowerCase();
+  const isHttps = forwardedProto === 'https' || req.secure;
+  if (isHttps) {
+    return `Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`;
+  }
+  return `Path=/; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax${process.env.VERCEL ? '; Secure' : ''}`;
 }
 
-export function setSessionCookie(res: Response, req: Request): void {
-  const expires = Date.now() + SESSION_MAX_AGE_MS;
-  const value = `${expires}.${signSession(expires)}`;
-  res.append('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(value)}; ${cookieFlags(req, SESSION_MAX_AGE_MS / 1000)}`);
+export function setSessionCookie(res: Response, req: Request, token = createSessionToken()): string {
+  res.append('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(token)}; ${cookieFlags(req, SESSION_MAX_AGE_MS / 1000)}`);
+  return token;
 }
 
 export function setUpstoxTokenCookie(res: Response, req: Request, token: string): void {

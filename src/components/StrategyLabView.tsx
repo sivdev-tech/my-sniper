@@ -37,28 +37,28 @@ export function StrategyLabView({
   const recentSignals = [...signals].reverse().slice(0, 10);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#ECEDF0] pb-4">
+    <div className="mx-auto w-full max-w-[1440px] space-y-3 nd-reveal">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--nd-border)] pb-2.5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#1E2233]">
-            Strategy Rules &amp; Parameters
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--nd-ink)]">
+            Strategy Lab
           </h1>
-          <p className="mt-1 text-sm text-[#7C7E8C]">
+          <p className="mt-0.5 text-xs text-[var(--nd-muted)]">
             Tune the three trend-market strategies and compare results live on your loaded candles.
           </p>
         </div>
         <button
           type="button"
           onClick={() => onParamsChange({ ...DEFAULT_STRATEGY_PARAMS })}
-          className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-[#44475B] bg-white border border-[#ECEDF0] rounded-lg hover:bg-[#F2F4F7] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="nd-btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer whitespace-nowrap shrink-0"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           Reset Defaults
         </button>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <div className="xl:col-span-8 space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
+        <div className="xl:col-span-8 space-y-3">
           {ORDERED_STRATEGIES.map((id) => {
             const meta = STRATEGY_META[id];
             const stats = backtest.byStrategy.find((s) => s.strategyId === id);
@@ -68,78 +68,78 @@ export function StrategyLabView({
             return (
               <div
                 key={id}
-                className={`p-5 rounded-xl border bg-white transition-colors ${
-                  active ? 'border-[#00D09C]/60' : 'border-[#ECEDF0]'
+                className={`nd-card-interactive p-3.5 rounded-xl ${
+                  active ? 'border-[var(--nd-accent)]/55' : ''
                 }`}
               >
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1.5 max-w-2xl">
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                      <h2 className="text-base font-semibold text-[#1E2233]">{meta.name}</h2>
-                      <span className="text-xs text-[#7C7E8C]">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1 max-w-2xl">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <h2 className="text-sm font-semibold text-[var(--nd-ink)]">{meta.name}</h2>
+                      <span className="text-[11px] text-[var(--nd-muted)]">
                         {meta.category}
                         <span className="mx-1.5" aria-hidden="true">·</span>
                         Target {meta.expectedRR}
                       </span>
                     </div>
-                    <p className="text-sm text-[#7C7E8C] leading-relaxed">{meta.summary}</p>
+                    <p className="text-xs text-[var(--nd-body)] leading-relaxed">{meta.summary}</p>
                   </div>
 
                   <button
                     type="button"
                     onClick={() => onToggleStrategy(id)}
-                    className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`px-3 py-1 text-xs font-semibold rounded-md border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-[#EBFCF7] text-[#008B68] border-[#00D09C]'
-                        : 'bg-white text-[#7C7E8C] border-[#ECEDF0] hover:text-[#1E2233]'
+                        ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] border-[var(--nd-accent)]/50'
+                        : 'nd-btn-secondary'
                     }`}
                   >
                     {active ? 'Active' : 'Enable'}
                   </button>
                 </div>
 
-                <div className="mt-4 pt-4 border-t border-[#F0F1F4] grid grid-cols-2 sm:grid-cols-5 gap-4 font-mono tabular-nums">
+                <div className="mt-3 pt-3 border-t border-[var(--nd-border)] grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono tabular-nums">
                   <div>
-                    <div className="text-[11px] font-sans text-[#7C7E8C]">Signals</div>
-                    <div className="text-sm font-semibold text-[#1E2233] mt-0.5">{count}</div>
+                    <div className="text-[10.5px] font-sans text-[var(--nd-muted)]">Signals</div>
+                    <div className="text-sm font-semibold text-[var(--nd-ink)] mt-0.5">{count}</div>
                   </div>
                   <div>
-                    <div className="text-[11px] font-sans text-[#7C7E8C]">Win Rate</div>
-                    <div className="text-sm font-semibold text-[#1E2233] mt-0.5">
+                    <div className="text-[10.5px] font-sans text-[var(--nd-muted)]">Win Rate</div>
+                    <div className="text-sm font-semibold text-[var(--nd-ink)] mt-0.5">
                       {stats && stats.trades > 0 ? `${stats.winRate.toFixed(1)}%` : '—'}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] font-sans text-[#7C7E8C]">Profit Factor</div>
+                    <div className="text-[10.5px] font-sans text-[var(--nd-muted)]">Profit Factor</div>
                     <div
                       className={`text-sm font-semibold mt-0.5 ${
                         !stats || stats.trades === 0
-                          ? 'text-[#7C7E8C]'
+                          ? 'text-[var(--nd-muted)]'
                           : stats.profitFactor >= 1.2
-                          ? 'text-[#00B386]'
-                          : 'text-[#EB5B3C]'
+                          ? 'text-[var(--nd-accent)]'
+                          : 'text-[var(--nd-danger)]'
                       }`}
                     >
                       {stats && stats.trades > 0 ? stats.profitFactor.toFixed(2) : '—'}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] font-sans text-[#7C7E8C]">Avg R</div>
-                    <div className="text-sm font-semibold text-[#44475B] mt-0.5">
+                    <div className="text-[10.5px] font-sans text-[var(--nd-muted)]">Avg R</div>
+                    <div className="text-sm font-semibold text-[var(--nd-body)] mt-0.5">
                       {stats && stats.trades > 0
                         ? `${stats.avgR >= 0 ? '+' : ''}${stats.avgR.toFixed(2)}R`
                         : '—'}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] font-sans text-[#7C7E8C]">Net P&amp;L</div>
+                    <div className="text-[10.5px] font-sans text-[var(--nd-muted)]">Net P&amp;L</div>
                     <div
                       className={`text-sm font-semibold mt-0.5 ${
                         !stats || stats.trades === 0
-                          ? 'text-[#7C7E8C]'
+                          ? 'text-[var(--nd-muted)]'
                           : stats.netPnl >= 0
-                          ? 'text-[#00B386]'
-                          : 'text-[#EB5B3C]'
+                          ? 'text-[var(--nd-accent)]'
+                          : 'text-[var(--nd-danger)]'
                       }`}
                     >
                       {stats && stats.trades > 0 ? formatInr(stats.netPnl) : '—'}
@@ -151,18 +151,18 @@ export function StrategyLabView({
           })}
         </div>
 
-        <div className="xl:col-span-4 space-y-5">
-          <div className="p-5 bg-white border border-[#ECEDF0] rounded-xl space-y-5">
-            <h2 className="text-sm font-semibold text-[#1E2233] border-b border-[#ECEDF0] pb-2.5">
+        <div className="xl:col-span-4 space-y-3">
+          <div className="nd-panel p-3.5 rounded-xl space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--nd-muted)] border-b border-[var(--nd-border)] pb-2">
               Parameters
             </h2>
 
-            <div className="space-y-3">
-              <div className="text-xs font-semibold text-[#44475B]">VWAP + Opening Range</div>
+            <div className="space-y-2.5">
+              <div className="text-xs font-semibold text-[var(--nd-ink)]">VWAP + Opening Range</div>
               <label className="block space-y-1">
-                <div className="flex justify-between text-xs text-[#7C7E8C]">
+                <div className="flex justify-between text-xs text-[var(--nd-muted)]">
                   <span>Opening Range Window</span>
-                  <span className="font-mono tabular-nums text-[#1E2233]">
+                  <span className="font-mono tabular-nums text-[var(--nd-ink)]">
                     {params.orbMinutes} min
                   </span>
                 </div>
@@ -173,13 +173,13 @@ export function StrategyLabView({
                   step={15}
                   value={params.orbMinutes}
                   onChange={(e) => update('orbMinutes', Number(e.target.value))}
-                  className="w-full accent-[#00B386] cursor-pointer"
+                  className="w-full accent-[var(--nd-accent)] cursor-pointer"
                 />
               </label>
               <label className="block space-y-1">
-                <div className="flex justify-between text-xs text-[#7C7E8C]">
+                <div className="flex justify-between text-xs text-[var(--nd-muted)]">
                   <span>Volume Spike Threshold</span>
-                  <span className="font-mono tabular-nums text-[#1E2233]">
+                  <span className="font-mono tabular-nums text-[var(--nd-ink)]">
                     {params.orbVolumeMultiplier.toFixed(2)}×
                   </span>
                 </div>
@@ -190,17 +190,17 @@ export function StrategyLabView({
                   step={0.05}
                   value={params.orbVolumeMultiplier}
                   onChange={(e) => update('orbVolumeMultiplier', Number(e.target.value))}
-                  className="w-full accent-[#00B386] cursor-pointer"
+                  className="w-full accent-[var(--nd-accent)] cursor-pointer"
                 />
               </label>
             </div>
 
-            <div className="border-t border-[#ECEDF0] pt-4 space-y-3">
-              <div className="text-xs font-semibold text-[#44475B]">Trend Order Blocks</div>
+            <div className="border-t border-[var(--nd-border)] pt-3 space-y-2.5">
+              <div className="text-xs font-semibold text-[var(--nd-ink)]">Trend Order Blocks</div>
               <label className="block space-y-1">
-                <div className="flex justify-between text-xs text-[#7C7E8C]">
+                <div className="flex justify-between text-xs text-[var(--nd-muted)]">
                   <span>Displacement (ATR)</span>
-                  <span className="font-mono tabular-nums text-[#1E2233]">
+                  <span className="font-mono tabular-nums text-[var(--nd-ink)]">
                     {params.obDisplacementAtr.toFixed(1)}×
                   </span>
                 </div>
@@ -211,17 +211,17 @@ export function StrategyLabView({
                   step={0.1}
                   value={params.obDisplacementAtr}
                   onChange={(e) => update('obDisplacementAtr', Number(e.target.value))}
-                  className="w-full accent-[#00B386] cursor-pointer"
+                  className="w-full accent-[var(--nd-accent)] cursor-pointer"
                 />
               </label>
             </div>
 
-            <div className="border-t border-[#ECEDF0] pt-4 space-y-3">
-              <div className="text-xs font-semibold text-[#44475B]">Trend Sniper Pullback</div>
+            <div className="border-t border-[var(--nd-border)] pt-3 space-y-2.5">
+              <div className="text-xs font-semibold text-[var(--nd-ink)]">Trend Sniper Pullback</div>
               <label className="block space-y-1">
-                <div className="flex justify-between text-xs text-[#7C7E8C]">
+                <div className="flex justify-between text-xs text-[var(--nd-muted)]">
                   <span>Swing Lookback</span>
-                  <span className="font-mono tabular-nums text-[#1E2233]">
+                  <span className="font-mono tabular-nums text-[var(--nd-ink)]">
                     {params.sniperSwingLength} bars
                   </span>
                 </div>
@@ -232,13 +232,13 @@ export function StrategyLabView({
                   step={1}
                   value={params.sniperSwingLength}
                   onChange={(e) => update('sniperSwingLength', Number(e.target.value))}
-                  className="w-full accent-[#00B386] cursor-pointer"
+                  className="w-full accent-[var(--nd-accent)] cursor-pointer"
                 />
               </label>
               <label className="block space-y-1">
-                <div className="flex justify-between text-xs text-[#7C7E8C]">
+                <div className="flex justify-between text-xs text-[var(--nd-muted)]">
                   <span>Target R:R</span>
-                  <span className="font-mono tabular-nums text-[#1E2233]">
+                  <span className="font-mono tabular-nums text-[var(--nd-ink)]">
                     1 : {params.sniperTargetRR.toFixed(1)}
                   </span>
                 </div>
@@ -249,51 +249,51 @@ export function StrategyLabView({
                   step={0.1}
                   value={params.sniperTargetRR}
                   onChange={(e) => update('sniperTargetRR', Number(e.target.value))}
-                  className="w-full accent-[#00B386] cursor-pointer"
+                  className="w-full accent-[var(--nd-accent)] cursor-pointer"
                 />
               </label>
-              <label className="flex items-center justify-between text-xs text-[#44475B] pt-1 cursor-pointer">
+              <label className="flex items-center justify-between text-xs text-[var(--nd-body)] pt-1 cursor-pointer">
                 <span>Require EMA 20 / 50 trend filter</span>
                 <input
                   type="checkbox"
                   checked={params.sniperRequireEmaFilter}
                   onChange={(e) => update('sniperRequireEmaFilter', e.target.checked)}
-                  className="w-4 h-4 accent-[#00B386] rounded cursor-pointer"
+                  className="w-4 h-4 accent-[var(--nd-accent)] rounded cursor-pointer"
                 />
               </label>
             </div>
           </div>
 
-          <div className="p-5 bg-white border border-[#ECEDF0] rounded-xl">
-            <h2 className="text-sm font-semibold text-[#1E2233] border-b border-[#ECEDF0] pb-2.5">
+          <div className="nd-panel p-3.5 rounded-xl">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--nd-muted)] border-b border-[var(--nd-border)] pb-2">
               Latest Signals
             </h2>
-            <div className="divide-y divide-[#F0F1F4]">
+            <div className="divide-y divide-[var(--nd-border)]">
               {recentSignals.slice(0, 6).map((sig) => (
                 <button
                   key={sig.id}
                   type="button"
                   onClick={() => onInspectSignal(sig)}
-                  className="w-full flex items-center justify-between py-2.5 text-left hover:bg-[#F8F9FB] px-1.5 -mx-1.5 rounded-lg transition-colors cursor-pointer"
+                  className="w-full flex items-center justify-between py-2 text-left hover:bg-[var(--nd-surface-hover)] px-1.5 -mx-1.5 rounded-lg transition-colors cursor-pointer"
                 >
                   <div>
                     <div className="flex items-center gap-2 text-xs">
                       <span
                         className={
                           sig.direction === 'long'
-                            ? 'font-semibold text-[#00B386]'
-                            : 'font-semibold text-[#EB5B3C]'
+                            ? 'font-semibold text-[var(--nd-accent)]'
+                            : 'font-semibold text-[var(--nd-danger)]'
                         }
                       >
                         {sig.direction === 'long' ? 'Long' : 'Short'}
                       </span>
-                      <span className="text-[#1E2233] font-medium">{sig.strategyName}</span>
+                      <span className="text-[var(--nd-ink)] font-medium">{sig.strategyName}</span>
                     </div>
-                    <div className="text-[11px] font-mono text-[#7C7E8C] tabular-nums mt-0.5">
+                    <div className="text-[11px] font-mono text-[var(--nd-muted)] tabular-nums mt-0.5">
                       {formatIstDateTime(sig.time)} · {formatPrice(sig.entryPrice)}
                     </div>
                   </div>
-                  <ArrowUpRight className="w-3.5 h-3.5 text-[#7C7E8C]" />
+                  <ArrowUpRight className="w-3.5 h-3.5 text-[var(--nd-muted)]" />
                 </button>
               ))}
             </div>

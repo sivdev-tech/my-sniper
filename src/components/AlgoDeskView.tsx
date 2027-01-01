@@ -292,7 +292,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
 
   if (loading || !status || !draft) {
     return (
-      <div className="p-10 bg-white border border-[#ECEDF0] rounded-xl text-center text-sm text-[#7C7E8C]">
+      <div className="p-10 bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-xl text-center text-sm text-[var(--nd-muted)]">
         Loading Algo Trading Desk…
       </div>
     );
@@ -314,38 +314,38 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
   return (
     <div className="space-y-5">
       {/* Header & Global Controls */}
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#ECEDF0] pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--nd-border)] pb-4">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-[#1E2233]">
+            <h1 className="text-2xl font-semibold tracking-tight text-[var(--nd-ink)]">
               Algo Trading Desk
             </h1>
             <span
               className={`px-2 py-0.5 text-[11px] font-semibold rounded border ${
                 isArmed
                   ? isLive
-                    ? 'bg-[#FEF2F0] border-[#F6C8BF] text-[#C94126]'
-                    : 'bg-[#EBFCF7] border-[#BFECE0] text-[#008B68]'
-                  : 'bg-[#F8F9FB] border-[#ECEDF0] text-[#667085]'
+                    ? 'bg-[var(--nd-danger-soft)] border-[#F6C8BF] text-[var(--nd-danger)]'
+                    : 'bg-[var(--nd-accent-soft)] border-[var(--nd-accent)]/35 text-[var(--nd-accent)]'
+                  : 'bg-[var(--nd-surface-muted)] border-[var(--nd-border)] text-[var(--nd-muted)]'
               }`}
             >
               {isArmed ? (isLive ? 'LIVE ARMED' : 'PAPER ARMED') : 'DISARMED'}
             </span>
             {status.pairAutoArmedSymbol && (
-              <span className="px-2 py-0.5 text-[11px] font-semibold rounded border bg-[#FFF8E8] border-[#F6D98A] text-[#8A6500]">
+              <span className="px-2 py-0.5 text-[11px] font-semibold rounded border bg-[var(--nd-amber-soft)] border-[var(--nd-amber)]/35 text-[var(--nd-amber)]">
                 5m Pair Armed: {status.pairAutoArmedSymbol}
               </span>
             )}
           </div>
-          <p className="mt-1 text-sm text-[#7C7E8C]">
+          <p className="mt-1 text-sm text-[var(--nd-muted)]">
             Runs backtested strategies on the server so qualifying setups are captured automatically without manual delays.
-            <span className="ml-2 font-mono text-xs text-[#667085]">{status.istLabel}</span>
-            <span className="mx-1.5 text-[#CBD0D8]">·</span>
-            <span className={status.marketOpen ? 'text-[#008B68] font-medium' : 'text-[#8A6500] font-medium'}>
+            <span className="ml-2 font-mono text-xs text-[var(--nd-muted)]">{status.istLabel}</span>
+            <span className="mx-1.5 text-[var(--nd-border-strong)]">·</span>
+            <span className={status.marketOpen ? 'text-[var(--nd-accent)] font-medium' : 'text-[var(--nd-amber)] font-medium'}>
               {status.marketOpen ? 'Strategy session open' : 'Strategy session closed'}
             </span>
           </p>
-          <p className="mt-1 text-[11px] text-[#667085]">Local worker: <b className={status.worker?.running ? 'text-[#008B68]' : 'text-[#C94126]'}>{status.worker?.running ? 'running without browser' : 'not running'}</b> · Store: <b>{status.worker?.storage ?? (status.durableStorage ? 'local' : 'unavailable')}</b> · Upstox token: <b>{status.hasUpstoxToken ? 'configured; freshness validated per scan' : 'not configured'}</b></p>
+          <p className="mt-1 text-[11px] text-[var(--nd-muted)]">Local worker: <b className={status.worker?.running ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}>{status.worker?.running ? 'running without browser' : 'not running'}</b> · Store: <b>{status.worker?.storage ?? (status.durableStorage ? 'local' : 'unavailable')}</b> · Upstox token: <b>{status.hasUpstoxToken ? 'configured; freshness validated per scan' : 'not configured'}</b></p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -353,7 +353,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
             type="button"
             onClick={() => void handleScanNow()}
             disabled={scanning || busy}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1E2233] bg-white border border-[#ECEDF0] rounded-lg hover:bg-[#F8F9FB] disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[var(--nd-ink)] bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-lg hover:bg-[var(--nd-surface-hover)] disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
             {scanning ? 'Scanning…' : 'Scan Now'}
@@ -366,8 +366,8 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
               disabled={busy || summary.riskHalted}
               className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg disabled:opacity-50 cursor-pointer ${
                 draft.mode === 'live'
-                  ? 'bg-[#C94126] hover:bg-[#B3351C]'
-                  : 'bg-[#00B386] hover:bg-[#009E76]'
+                  ? 'bg-[var(--nd-danger)] hover:bg-[#B3351C]'
+                  : 'bg-[var(--nd-accent)] hover:bg-[var(--nd-accent-hover)]'
               }`}
             >
               <Play className="w-3.5 h-3.5" />
@@ -378,7 +378,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
               type="button"
               onClick={() => void handleKillSwitch()}
               disabled={busy}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#EB5B3C] hover:bg-[#D1482A] rounded-lg disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--nd-danger)] hover:bg-[#D1482A] rounded-lg disabled:opacity-50 cursor-pointer"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
               Kill Switch
@@ -392,10 +392,10 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           role="status"
           className={`flex items-center justify-between gap-3 px-4 py-2.5 rounded-lg border text-xs ${
             notice.tone === 'ok'
-              ? 'bg-[#EBFCF7] border-[#BFECE0] text-[#008B68]'
+              ? 'bg-[var(--nd-accent-soft)] border-[var(--nd-accent)]/35 text-[var(--nd-accent)]'
               : notice.tone === 'warn'
-              ? 'bg-[#FFF8E8] border-[#F6D98A] text-[#8A6500]'
-              : 'bg-[#FEF2F0] border-[#F6C8BF] text-[#C94126]'
+              ? 'bg-[var(--nd-amber-soft)] border-[var(--nd-amber)]/35 text-[var(--nd-amber)]'
+              : 'bg-[var(--nd-danger-soft)] border-[#F6C8BF] text-[var(--nd-danger)]'
           }`}
         >
           <span className="flex items-center gap-2">
@@ -413,7 +413,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
       )}
 
       {status.backgroundExecution === false && (
-        <div role="status" className="flex items-start gap-2 rounded-lg border border-[#F6D98A] bg-[#FFF8E8] px-4 py-3 text-xs text-[#765800]">
+        <div role="status" className="flex items-start gap-2 rounded-lg border border-[var(--nd-amber)]/35 bg-[var(--nd-amber-soft)] px-4 py-3 text-xs text-[#765800]">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
             Hosted Algo automation is paused: this deployment has no durable paper state or always-on scanner. Start the project’s persistent local server for paper execution, or connect durable storage and a scheduled worker before enabling hosted automation.
@@ -422,7 +422,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
       )}
 
       {summary.riskHalted && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-[#F6C8BF] bg-[#FEF2F0] text-xs text-[#C94126]">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-[#F6C8BF] bg-[var(--nd-danger-soft)] text-xs text-[var(--nd-danger)]">
           <div className="flex items-center gap-2 font-medium">
             <ShieldAlert className="w-4 h-4 shrink-0" />
             Daily loss limit hit for {summary.sessionDate}. Auto-execution is halted to protect capital.
@@ -430,7 +430,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           <button
             type="button"
             onClick={() => void callAction('reset-paper', {}, 'Paper trades and daily halt cleared.', true)}
-            className="px-3 py-1.5 font-semibold bg-white border border-[#F6C8BF] rounded-lg hover:bg-[#FFF5F3] cursor-pointer"
+            className="px-3 py-1.5 font-semibold bg-[var(--nd-surface)] border border-[#F6C8BF] rounded-lg hover:bg-[var(--nd-danger-soft)] cursor-pointer"
           >
             Reset Paper Run
           </button>
@@ -446,7 +446,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           <button
             type="button"
             onClick={() => void callAction('reset-paper', {}, 'Profit lock cleared for a fresh paper run.', true)}
-            className="px-3 py-1.5 font-semibold bg-white border border-[#6EE7B7] rounded-lg hover:bg-[#F0FDF4] cursor-pointer"
+            className="px-3 py-1.5 font-semibold bg-[var(--nd-surface)] border border-[#6EE7B7] rounded-lg hover:bg-[#F0FDF4] cursor-pointer"
           >
             Reset Paper Run
           </button>
@@ -454,27 +454,27 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
       )}
 
       {/* KPI Strip: Account Balance & Performance */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-px bg-[#ECEDF0] border border-[#ECEDF0] rounded-xl overflow-hidden">
-        <div className="bg-white px-4 py-3.5">
-          <div className="text-[11px] text-[#7C7E8C]">Paper Balance</div>
-          <div className="mt-1 text-lg font-mono font-semibold tabular-nums text-[#1E2233]">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-px bg-[var(--nd-border)] border border-[var(--nd-border)] rounded-xl overflow-hidden">
+        <div className="bg-[var(--nd-surface)] px-4 py-3.5">
+          <div className="text-[11px] text-[var(--nd-muted)]">Paper Balance</div>
+          <div className="mt-1 text-lg font-mono font-semibold tabular-nums text-[var(--nd-ink)]">
             {formatInr(summary.paperBalanceRs)}
           </div>
-          <div className="mt-0.5 text-[11px] font-mono text-[#7C7E8C] tabular-nums">
+          <div className="mt-0.5 text-[11px] font-mono text-[var(--nd-muted)] tabular-nums">
             Base {formatInr(status.config.paperCapital)}
           </div>
         </div>
 
-        <div className="bg-white px-4 py-3.5">
-          <div className="text-[11px] text-[#7C7E8C]">Upstox Balance</div>
+        <div className="bg-[var(--nd-surface)] px-4 py-3.5">
+          <div className="text-[11px] text-[var(--nd-muted)]">Upstox Balance</div>
           <div
             className={`mt-1 text-lg font-mono font-semibold tabular-nums ${
-              status.availableMargin !== null ? 'text-[#008B68]' : 'text-[#8A6500]'
+              status.availableMargin !== null ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-amber)]'
             }`}
           >
             {status.availableMargin !== null ? formatInr(status.availableMargin) : '—'}
           </div>
-          <div className="mt-0.5 text-[11px] text-[#7C7E8C]">
+          <div className="mt-0.5 text-[11px] text-[var(--nd-muted)]">
             {status.availableMargin !== null ? (
               <span>
                 {status.hasStaticIp ? `Ready · ${status.accountMask || 'Upstox'}` : 'Static IP needed'}
@@ -483,7 +483,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
               <button
                 type="button"
                 onClick={() => onNavigateTab('snipper')}
-                className="inline-flex items-center gap-1 font-semibold text-[#5367F5] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 font-semibold text-[var(--nd-info)] hover:underline cursor-pointer"
               >
                 <Link2 className="w-3 h-3" />
                 {status.hasUpstoxToken ? 'Session expired' : 'Connect Upstox'}
@@ -492,50 +492,50 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           </div>
         </div>
 
-        <div className="bg-white px-4 py-3.5">
-          <div className="text-[11px] text-[#7C7E8C]">Daily P&amp;L</div>
+        <div className="bg-[var(--nd-surface)] px-4 py-3.5">
+          <div className="text-[11px] text-[var(--nd-muted)]">Daily P&amp;L</div>
           <div
             className={`mt-1 text-lg font-mono font-semibold tabular-nums ${
               summary.dailyPnlRs > 0
-                ? 'text-[#00B386]'
+                ? 'text-[var(--nd-accent)]'
                 : summary.dailyPnlRs < 0
-                ? 'text-[#EB5B3C]'
-                : 'text-[#1E2233]'
+                ? 'text-[var(--nd-danger)]'
+                : 'text-[var(--nd-ink)]'
             }`}
           >
             {formatInr(summary.dailyPnlRs)}
           </div>
-          <div className="mt-0.5 text-[11px] font-mono text-[#7C7E8C] tabular-nums">
+          <div className="mt-0.5 text-[11px] font-mono text-[var(--nd-muted)] tabular-nums">
             Cap {formatInr(status.config.maxDailyLossRs)}
           </div>
         </div>
 
-        <div className="bg-white px-4 py-3.5">
-          <div className="text-[11px] text-[#7C7E8C]">Trades Today</div>
-          <div className="mt-1 text-lg font-mono font-semibold tabular-nums text-[#1E2233]">
+        <div className="bg-[var(--nd-surface)] px-4 py-3.5">
+          <div className="text-[11px] text-[var(--nd-muted)]">Trades Today</div>
+          <div className="mt-1 text-lg font-mono font-semibold tabular-nums text-[var(--nd-ink)]">
             {summary.tradesToday} / {status.config.maxTradesPerDay}
           </div>
-          <div className="mt-0.5 text-[11px] font-mono text-[#7C7E8C] tabular-nums">
+          <div className="mt-0.5 text-[11px] font-mono text-[var(--nd-muted)] tabular-nums">
             {summary.winsToday}W · {summary.lossesToday}L closed
           </div>
         </div>
 
-        <div className="bg-white px-4 py-3.5">
-          <div className="text-[11px] text-[#7C7E8C]">Open Positions</div>
-          <div className="mt-1 text-lg font-mono font-semibold tabular-nums text-[#1E2233]">
+        <div className="bg-[var(--nd-surface)] px-4 py-3.5">
+          <div className="text-[11px] text-[var(--nd-muted)]">Open Positions</div>
+          <div className="mt-1 text-lg font-mono font-semibold tabular-nums text-[var(--nd-ink)]">
             {summary.openCount}
           </div>
-          <div className="mt-0.5 text-[11px] font-mono text-[#7C7E8C] tabular-nums">
+          <div className="mt-0.5 text-[11px] font-mono text-[var(--nd-muted)] tabular-nums">
             MTM {formatInr(summary.unrealizedPnlRs)}
           </div>
         </div>
 
-        <div className="bg-white px-4 py-3.5">
-          <div className="text-[11px] text-[#7C7E8C]">Cumulative Win Rate</div>
-          <div className="mt-1 text-lg font-mono font-semibold tabular-nums text-[#1E2233]">
+        <div className="bg-[var(--nd-surface)] px-4 py-3.5">
+          <div className="text-[11px] text-[var(--nd-muted)]">Cumulative Win Rate</div>
+          <div className="mt-1 text-lg font-mono font-semibold tabular-nums text-[var(--nd-ink)]">
             {summary.totalClosed > 0 ? `${summary.winRatePct.toFixed(1)}%` : '—'}
           </div>
-          <div className="mt-0.5 text-[11px] font-mono text-[#7C7E8C] tabular-nums">
+          <div className="mt-0.5 text-[11px] font-mono text-[var(--nd-muted)] tabular-nums">
             {summary.totalClosed} closed · {formatInr(summary.cumulativePnlRs)}
           </div>
         </div>
@@ -577,14 +577,14 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
             key={stage.step}
             className={`rounded-xl border px-4 py-3 ${
               stage.active
-                ? 'border-[#BFECE0] bg-[#F5FCF9]'
-                : 'border-[#ECEDF0] bg-white'
+                ? 'border-[var(--nd-accent)]/35 bg-[#F5FCF9]'
+                : 'border-[var(--nd-border)] bg-[var(--nd-surface)]'
             }`}
           >
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#1E2233]">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nd-ink)]">
               <span
                 className={`inline-flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-bold ${
-                  stage.active ? 'bg-[#00B386] text-white' : 'bg-[#EEF0F4] text-[#667085]'
+                  stage.active ? 'bg-[var(--nd-accent)] text-white' : 'bg-[#EEF0F4] text-[var(--nd-muted)]'
                 }`}
               >
                 {stage.step}
@@ -599,26 +599,26 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
       </section>
 
       {/* Simple Algo Discipline Controls: the only place for quick paper settings */}
-      <section className="bg-white border border-[#ECEDF0] rounded-xl p-5 space-y-4">
+      <section className="bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-[#1E2233]">Paper trading controls</h2>
-              <span className="rounded-full bg-[#EBFCF7] px-2 py-0.5 text-[10px] font-semibold text-[#008B68]">SAFE MODE</span>
+              <h2 className="text-sm font-semibold text-[var(--nd-ink)]">Paper trading controls</h2>
+              <span className="rounded-full bg-[var(--nd-accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--nd-accent)]">SAFE MODE</span>
             </div>
-            <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-[#667085]">
+            <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-[var(--nd-muted)]">
               Choose whether signals wait for your review or automatically open a PAPER position. The kill switch, fresh-data check, entry window, risk limits and duplicate-position guard still apply.
             </p>
           </div>
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:min-w-[340px]">
-            <span className="text-[11px] font-medium text-[#667085]">When a qualifying signal appears</span>
-            <div className="grid grid-cols-2 gap-1 rounded-lg border border-[#ECEDF0] bg-[#F8F9FB] p-1">
+            <span className="text-[11px] font-medium text-[var(--nd-muted)]">When a qualifying signal appears</span>
+            <div className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] p-1">
               <button
                 type="button"
                 onClick={() => handlePaperExecutionPolicy(false)}
                 disabled={busy}
                 className={`rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                  !draft.acceptAllSignals ? 'bg-white text-[#1E2233] shadow-sm' : 'text-[#667085] hover:text-[#1E2233]'
+                  !draft.acceptAllSignals ? 'bg-[var(--nd-surface)] text-[var(--nd-ink)] shadow-sm' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
                 }`}
               >
                 Review first
@@ -628,22 +628,22 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 onClick={() => handlePaperExecutionPolicy(true)}
                 disabled={busy || draft.mode !== 'paper'}
                 className={`rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                  draft.acceptAllSignals ? 'bg-[#00B386] text-white shadow-sm' : 'text-[#667085] hover:text-[#1E2233]'
+                  draft.acceptAllSignals ? 'bg-[var(--nd-accent)] text-white shadow-sm' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
                 }`}
               >
                 Execute every PAPER signal
               </button>
             </div>
-            <span className="text-[10px] text-[#7C7E8C]">
+            <span className="text-[10px] text-[var(--nd-muted)]">
               {draft.acceptAllSignals ? 'ON · eligible signals create paper positions automatically' : 'OFF · no automatic paper entries'}
             </span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-end justify-between gap-4 border-t border-[#F0F1F4] pt-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-t border-[var(--nd-border)] pt-4">
           <div className="flex flex-wrap items-end gap-3.5">
             <label className="block space-y-1">
-              <span className="text-[11px] font-medium text-[#667085]">Max Daily Loss (₹)</span>
+              <span className="text-[11px] font-medium text-[var(--nd-muted)]">Max Daily Loss (₹)</span>
               <input
                 type="number"
                 min={500}
@@ -652,7 +652,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 onChange={(e) =>
                   updateDraft('maxDailyLossRs', Math.max(500, Number(e.target.value) || 500))
                 }
-                className="w-32 px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-[#F8F9FB] border border-[#DDE0E6] rounded-lg text-[#1E2233] focus:outline-none focus:border-[#00B386]"
+                className="w-32 px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded-lg text-[var(--nd-ink)] focus:outline-none focus:border-[var(--nd-accent)]"
               />
             </label>
 
@@ -677,26 +677,26 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                   if (e.key === 'Enter') void handleSaveConfig();
                 }}
                 aria-label="Daily Profit Lock in rupees"
-                className="w-32 px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg text-[#047857] focus:outline-none focus:border-[#00B386]"
+                className="w-32 px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg text-[#047857] focus:outline-none focus:border-[var(--nd-accent)]"
               />
-              <span className="block text-[10px] text-[#7C7E8C]">Press Enter or Save Settings</span>
+              <span className="block text-[10px] text-[var(--nd-muted)]">Press Enter or Save Settings</span>
             </label>
 
             <label className="block space-y-1">
-              <span className="text-[11px] font-medium text-[#667085]">Lots / Trade</span>
+              <span className="text-[11px] font-medium text-[var(--nd-muted)]">Lots / Trade</span>
               <input
                 type="number"
                 min={1}
                 max={25}
                 value={draft.lots}
                 onChange={(e) => updateDraft('lots', Math.max(1, Math.min(25, Number(e.target.value) || 1)))}
-                className="w-20 px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-[#F8F9FB] border border-[#DDE0E6] rounded-lg text-[#1E2233] focus:outline-none focus:border-[#00B386]"
+                className="w-20 px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded-lg text-[var(--nd-ink)] focus:outline-none focus:border-[var(--nd-accent)]"
               />
             </label>
 
             <div className="space-y-1">
-              <span className="text-[11px] font-medium text-[#667085] block">Mode</span>
-              <div className="inline-flex p-0.5 bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg">
+              <span className="text-[11px] font-medium text-[var(--nd-muted)] block">Mode</span>
+              <div className="inline-flex p-0.5 bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg">
                 {(['paper', 'live'] as const).map((m) => (
                   <button
                     key={m}
@@ -708,9 +708,9 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                     className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
                       draft.mode === m
                         ? m === 'live'
-                          ? 'bg-[#C94126] text-white'
-                          : 'bg-white text-[#008B68] border border-[#ECEDF0] shadow-xs'
-                        : 'text-[#667085] hover:text-[#1E2233]'
+                          ? 'bg-[var(--nd-danger)] text-white'
+                          : 'bg-[var(--nd-surface)] text-[var(--nd-accent)] border border-[var(--nd-border)] shadow-xs'
+                        : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
                     }`}
                   >
                     {m === 'paper' ? 'Paper' : 'Live Upstox'}
@@ -724,7 +724,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
             <button
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
-              className="px-3.5 py-2 text-xs font-medium text-[#44475B] bg-[#F8F9FB] border border-[#ECEDF0] hover:bg-[#EEF0F4] rounded-lg cursor-pointer"
+              className="px-3.5 py-2 text-xs font-medium text-[var(--nd-body)] bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] hover:bg-[#EEF0F4] rounded-lg cursor-pointer"
             >
               {showAdvanced ? 'Hide Advanced' : 'Advanced Rules'}
             </button>
@@ -733,7 +733,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
               onClick={() => void handleSaveConfig()}
               disabled={busy || !dirty}
               className={`px-4 py-2 text-xs font-semibold text-white rounded-lg cursor-pointer disabled:opacity-40 ${
-                dirty ? 'bg-[#00B386] hover:bg-[#009E76]' : 'bg-[#1E2233]'
+                dirty ? 'bg-[var(--nd-accent)] hover:bg-[var(--nd-accent-hover)]' : 'bg-[#1E2233]'
               }`}
             >
               {dirty ? 'Save Settings' : 'Saved'}
@@ -742,13 +742,13 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
         </div>
 
         {/* Anti-Stop-Loss Hunting Protection Strip */}
-        <div className="pt-3 border-t border-[#F0F1F4] flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="pt-3 border-t border-[var(--nd-border)] flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-4">
-            <span className="font-semibold text-[#1E2233] flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-[#008B68]" />
+            <span className="font-semibold text-[var(--nd-ink)] flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-[var(--nd-accent)]" />
               Anti-SL-Hunting:
             </span>
-            <label className="flex items-center gap-1.5 cursor-pointer text-[#44475B]">
+            <label className="flex items-center gap-1.5 cursor-pointer text-[var(--nd-body)]">
               <input
                 type="checkbox"
                 checked={draft.candleCloseConfirm}
@@ -762,11 +762,11 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                       : 'Candle-Close Confirm OFF and saved.'
                   )
                 }
-                className="accent-[#00B386] cursor-pointer"
+                className="accent-[var(--nd-accent)] cursor-pointer"
               />
               <span>Candle-Close Confirm</span>
             </label>
-            <label className="flex items-center gap-1.5 text-[#44475B]">
+            <label className="flex items-center gap-1.5 text-[var(--nd-body)]">
               <span>SL Buffer</span>
               <input
                 type="number"
@@ -775,11 +775,11 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 step={1}
                 value={draft.slBufferPts}
                 onChange={(e) => updateDraft('slBufferPts', Math.max(0, Math.min(40, Number(e.target.value) || 0)))}
-                className="w-14 px-2 py-0.5 font-mono text-xs bg-[#F8F9FB] border border-[#DDE0E6] rounded text-[#1E2233]"
+                className="w-14 px-2 py-0.5 font-mono text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded text-[var(--nd-ink)]"
               />
-              <span className="text-[#7C7E8C]">pts</span>
+              <span className="text-[var(--nd-muted)]">pts</span>
             </label>
-            <label className="flex items-center gap-1.5 text-[#44475B]">
+            <label className="flex items-center gap-1.5 text-[var(--nd-body)]">
               <span>Cooldown after SL</span>
               <input
                 type="number"
@@ -787,12 +787,12 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 max={12}
                 value={draft.cooldownBarsAfterSl}
                 onChange={(e) => updateDraft('cooldownBarsAfterSl', Math.max(0, Math.min(12, Number(e.target.value) || 0)))}
-                className="w-12 px-2 py-0.5 font-mono text-xs bg-[#F8F9FB] border border-[#DDE0E6] rounded text-[#1E2233]"
+                className="w-12 px-2 py-0.5 font-mono text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border-strong)] rounded text-[var(--nd-ink)]"
               />
-              <span className="text-[#7C7E8C]">bars</span>
+              <span className="text-[var(--nd-muted)]">bars</span>
             </label>
           </div>
-          <span className="text-[11px] text-[#7C7E8C]">
+          <span className="text-[11px] text-[var(--nd-muted)]">
             Active: {draft.strategies.length} strategies · {draft.enabledPatterns.length} patterns · {draft.timeframe} · Sq-Off {minutesToClock(draft.autoSquareOffMinutes)} IST
           </span>
         </div>
@@ -802,18 +802,18 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Left: Advanced Strategy & Risk Settings (collapsible for clean focus) */}
         {showAdvanced && (
-        <section className="xl:col-span-4 bg-white border border-[#ECEDF0] rounded-xl p-5 space-y-5">
-          <div className="flex items-center justify-between border-b border-[#ECEDF0] pb-3">
-            <h2 className="text-sm font-semibold text-[#1E2233]">Strategy &amp; Risk Rules</h2>
+        <section className="xl:col-span-4 bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-xl p-5 space-y-5">
+          <div className="flex items-center justify-between border-b border-[var(--nd-border)] pb-3">
+            <h2 className="text-sm font-semibold text-[var(--nd-ink)]">Strategy &amp; Risk Rules</h2>
             {dirty && (
-              <span className="text-[11px] font-medium text-[#8A6500]">Unsaved</span>
+              <span className="text-[11px] font-medium text-[var(--nd-amber)]">Unsaved</span>
             )}
           </div>
 
           {/* Execution Mode */}
           <div className="space-y-2">
-            <div className="text-xs font-medium text-[#44475B]">Execution Mode</div>
-            <div className="grid grid-cols-2 gap-1 p-1 bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg">
+            <div className="text-xs font-medium text-[var(--nd-body)]">Execution Mode</div>
+            <div className="grid grid-cols-2 gap-1 p-1 bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg">
               {(['paper', 'live'] as const).map((m) => (
                 <button
                   key={m}
@@ -822,16 +822,16 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                   className={`py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                     draft.mode === m
                       ? m === 'live'
-                        ? 'bg-[#C94126] text-white'
-                        : 'bg-white text-[#008B68] shadow-sm border border-[#ECEDF0]'
-                      : 'text-[#667085] hover:text-[#1E2233]'
+                        ? 'bg-[var(--nd-danger)] text-white'
+                        : 'bg-[var(--nd-surface)] text-[var(--nd-accent)] shadow-sm border border-[var(--nd-border)]'
+                      : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
                   }`}
                 >
                   {m === 'paper' ? 'Paper (Dry-Run)' : 'Live (Upstox GTT)'}
                 </button>
               ))}
             </div>
-            <p className="text-[11px] text-[#7C7E8C]">
+            <p className="text-[11px] text-[var(--nd-muted)]">
               {draft.mode === 'paper'
                 ? 'Simulates fills, SL, target, and brokerage using real market data with zero capital risk.'
                 : 'Sends real multi-leg intraday GTT bracket orders via Upstox v3 when guards pass.'}
@@ -841,8 +841,8 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           {/* Indices */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[#44475B]">Indices</span>
-              <span className="text-[11px] text-[#7C7E8C]">Multi-index scan</span>
+              <span className="text-xs font-medium text-[var(--nd-body)]">Indices</span>
+              <span className="text-[11px] text-[var(--nd-muted)]">Multi-index scan</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               {ALL_SYMBOLS.map((sym) => {
@@ -854,8 +854,8 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                     onClick={() => toggleSymbol(sym)}
                     className={`px-3 py-2 text-xs font-semibold rounded-lg border text-left transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#EBFCF7] border-[#00B386] text-[#008B68]'
-                        : 'bg-white border-[#ECEDF0] text-[#667085] hover:border-[#CBD0D8]'
+                        ? 'bg-[var(--nd-accent-soft)] border-[var(--nd-accent)] text-[var(--nd-accent)]'
+                        : 'bg-[var(--nd-surface)] border-[var(--nd-border)] text-[var(--nd-muted)] hover:border-[#CBD0D8]'
                     }`}
                   >
                     {SYMBOL_CATALOG[sym].shortName}
@@ -871,11 +871,11 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           {/* Strategies */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[#44475B]">Active Strategies</span>
+              <span className="text-xs font-medium text-[var(--nd-body)]">Active Strategies</span>
               <button
                 type="button"
                 onClick={() => onNavigateTab('backtest')}
-                className="text-[11px] font-semibold text-[#5367F5] hover:underline cursor-pointer"
+                className="text-[11px] font-semibold text-[var(--nd-info)] hover:underline cursor-pointer"
               >
                 Tune in Backtest
               </button>
@@ -889,26 +889,26 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                     key={id}
                     className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
                       checked
-                        ? 'bg-[#F8FCFA] border-[#BFECE0]'
-                        : 'bg-white border-[#ECEDF0] hover:bg-[#F8F9FB]'
+                        ? 'bg-[#F8FCFA] border-[var(--nd-accent)]/35'
+                        : 'bg-[var(--nd-surface)] border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)]'
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleStrategy(id)}
-                      className="mt-0.5 accent-[#00B386] cursor-pointer"
+                      className="mt-0.5 accent-[var(--nd-accent)] cursor-pointer"
                     />
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-[#1E2233]">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nd-ink)]">
                         <span>{meta.shortName}</span>
-                        <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5 font-mono text-[9px] text-[#667085]">{meta.version}</span>
-                        <span className="text-[9px] font-normal uppercase tracking-wide text-[#8A6500]">{meta.validation}</span>
-                        <span className="text-[10px] font-normal text-[#7C7E8C]">
+                        <span className="rounded bg-[var(--nd-surface-muted)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--nd-muted)]">{meta.version}</span>
+                        <span className="text-[9px] font-normal uppercase tracking-wide text-[var(--nd-amber)]">{meta.validation}</span>
+                        <span className="text-[10px] font-normal text-[var(--nd-muted)]">
                           {meta.timeframes}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#7C7E8C] leading-snug mt-0.5">
+                      <p className="text-[11px] text-[var(--nd-muted)] leading-snug mt-0.5">
                         {meta.summary}
                       </p>
                     </div>
@@ -921,9 +921,9 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-xs font-semibold text-[#7A4B00]">Fund Flow Opposite Premium Sniper · v1.0.0</div>
-                    <p className="mt-1 text-[11px] leading-snug text-[#8A6500]">Previous close → nearest 100 Fund Flow → exact reference CE/PE premiums → H2/L2. A CE setup needs rising monitored CE plus falling monitored PE at or below Snipper + 8; PE is symmetric.</p>
+                    <p className="mt-1 text-[11px] leading-snug text-[var(--nd-amber)]">Previous close → nearest 100 Fund Flow → exact reference CE/PE premiums → H2/L2. A CE setup needs rising monitored CE plus falling monitored PE at or below Snipper + 8; PE is symmetric.</p>
                   </div>
-                  <span className="shrink-0 rounded-full bg-[#FFF0C2] px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-[#8A6500]">Research only</span>
+                  <span className="shrink-0 rounded-full bg-[#FFF0C2] px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-[var(--nd-amber)]">Research only</span>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] text-[#6B5A3B] sm:grid-cols-4">
                   <span><b className="text-[#7A4B00]">H1</b> FF + Snipper</span>
@@ -933,27 +933,27 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#F3D5A6] pt-3">
                   <label className="text-[11px] font-medium text-[#7A4B00]">Confirmation</label>
-                  <select value={draft.sniperStrategyMode} onChange={(event) => updateDraft('sniperStrategyMode', event.target.value as AlgoConfig['sniperStrategyMode'])} className="rounded-lg border border-[#EBCB93] bg-white px-2.5 py-1.5 text-[11px] text-[#5E4300]">
+                  <select value={draft.sniperStrategyMode} onChange={(event) => updateDraft('sniperStrategyMode', event.target.value as AlgoConfig['sniperStrategyMode'])} className="rounded-lg border border-[#EBCB93] bg-[var(--nd-surface)] px-2.5 py-1.5 text-[11px] text-[#5E4300]">
                     <option value="AGGRESSIVE">Aggressive · provisional</option>
                     <option value="BALANCED">Balanced · completed 5m</option>
                     <option value="CONSERVATIVE">Conservative · next close</option>
                   </select>
-                  <span className="text-[10px] text-[#8A6500]">No auto orders, paper fills, or Telegram trading alerts in Phase 1.</span>
+                  <span className="text-[10px] text-[var(--nd-amber)]">No auto orders, paper fills, or Telegram trading alerts in Phase 1.</span>
                 </div>
               </div>
             )}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3 pt-3 border-t border-[#ECEDF0]">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3 pt-3 border-t border-[var(--nd-border)]">
               <label className="space-y-1 block">
-                <span className="text-[11px] text-[#7C7E8C]">Dual Sniper confirmation</span>
-                <select value={draft.sniperStrategyMode} onChange={(event) => updateDraft('sniperStrategyMode', event.target.value as AlgoConfig['sniperStrategyMode'])} className="w-full px-2.5 py-1.5 text-xs bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]">
+                <span className="text-[11px] text-[var(--nd-muted)]">Dual Sniper confirmation</span>
+                <select value={draft.sniperStrategyMode} onChange={(event) => updateDraft('sniperStrategyMode', event.target.value as AlgoConfig['sniperStrategyMode'])} className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]">
                   <option value="AGGRESSIVE">Aggressive warnings (no auto-entry)</option>
                   <option value="BALANCED">Balanced candle confirmation</option>
                   <option value="CONSERVATIVE">Conservative high-break confirmation</option>
                 </select>
               </label>
               <label className="space-y-1 block">
-                <span className="text-[11px] text-[#7C7E8C]">Dual Sniper exit policy</span>
-                <select value={draft.sniperExitPolicy} onChange={(event) => updateDraft('sniperExitPolicy', event.target.value as AlgoConfig['sniperExitPolicy'])} className="w-full px-2.5 py-1.5 text-xs bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]">
+                <span className="text-[11px] text-[var(--nd-muted)]">Dual Sniper exit policy</span>
+                <select value={draft.sniperExitPolicy} onChange={(event) => updateDraft('sniperExitPolicy', event.target.value as AlgoConfig['sniperExitPolicy'])} className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]">
                   <option value="ORIGINAL_FIXED">Original fixed stop / target</option>
                   <option value="BREAK_EVEN">Cost-adjusted break-even</option>
                   <option value="TARGET_TRAIL">Target trailing stop</option>
@@ -963,8 +963,8 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 </select>
               </label>
               <label className="space-y-1 block">
-                <span className="text-[11px] text-[#7C7E8C]">Opposite-side policy</span>
-                <select value={draft.sniperReversalPolicy} onChange={(event) => updateDraft('sniperReversalPolicy', event.target.value as AlgoConfig['sniperReversalPolicy'])} className="w-full px-2.5 py-1.5 text-xs bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]">
+                <span className="text-[11px] text-[var(--nd-muted)]">Opposite-side policy</span>
+                <select value={draft.sniperReversalPolicy} onChange={(event) => updateDraft('sniperReversalPolicy', event.target.value as AlgoConfig['sniperReversalPolicy'])} className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]">
                   <option value="HOLD_EXISTING">Hold existing</option>
                   <option value="EXIT_ON_CONFIRMED_REVERSAL">Exit on confirmed reversal</option>
                   <option value="EXIT_AND_REEVALUATE">Exit and reevaluate opposite entry</option>
@@ -975,59 +975,59 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           </div>
 
           {/* Numeric Risk Limits */}
-          <div className="grid grid-cols-2 gap-3 pt-1 border-t border-[#ECEDF0]">
+          <div className="grid grid-cols-2 gap-3 pt-1 border-t border-[var(--nd-border)]">
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[#7C7E8C]">Risk sizing</span>
-              <select value={draft.riskSizingMode} onChange={(e) => updateDraft('riskSizingMode', e.target.value as AlgoConfig['riskSizingMode'])} className="w-full px-2.5 py-1.5 text-xs bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]"><option value="fixed_lot">Fixed lots, risk capped</option><option value="risk_percent">Risk percentage</option></select>
+              <span className="text-[11px] text-[var(--nd-muted)]">Risk sizing</span>
+              <select value={draft.riskSizingMode} onChange={(e) => updateDraft('riskSizingMode', e.target.value as AlgoConfig['riskSizingMode'])} className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"><option value="fixed_lot">Fixed lots, risk capped</option><option value="risk_percent">Risk percentage</option></select>
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[#7C7E8C]">Risk per trade (%)</span>
-              <input type="number" min={0.1} max={10} step={0.1} value={draft.riskPerTradePct} onChange={(e) => updateDraft('riskPerTradePct', Math.max(0.1, Number(e.target.value) || 0.1))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]" />
+              <span className="text-[11px] text-[var(--nd-muted)]">Risk per trade (%)</span>
+              <input type="number" min={0.1} max={10} step={0.1} value={draft.riskPerTradePct} onChange={(e) => updateDraft('riskPerTradePct', Math.max(0.1, Number(e.target.value) || 0.1))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]" />
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[#7C7E8C]">Maximum risk / trade (₹)</span>
-              <input type="number" min={500} step={500} value={draft.maxRiskPerTradeRs} onChange={(e) => updateDraft('maxRiskPerTradeRs', Math.max(500, Number(e.target.value) || 500))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]" />
+              <span className="text-[11px] text-[var(--nd-muted)]">Maximum risk / trade (₹)</span>
+              <input type="number" min={500} step={500} value={draft.maxRiskPerTradeRs} onChange={(e) => updateDraft('maxRiskPerTradeRs', Math.max(500, Number(e.target.value) || 500))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]" />
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[#7C7E8C]">Maximum open risk (₹)</span>
-              <input type="number" min={500} step={500} value={draft.maxOpenRiskRs} onChange={(e) => updateDraft('maxOpenRiskRs', Math.max(500, Number(e.target.value) || 500))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]" />
+              <span className="text-[11px] text-[var(--nd-muted)]">Maximum open risk (₹)</span>
+              <input type="number" min={500} step={500} value={draft.maxOpenRiskRs} onChange={(e) => updateDraft('maxOpenRiskRs', Math.max(500, Number(e.target.value) || 500))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]" />
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[#7C7E8C]">Max concurrent positions</span>
-              <input type="number" min={1} max={10} value={draft.maxConcurrentPositions} onChange={(e) => updateDraft('maxConcurrentPositions', Math.max(1, Number(e.target.value) || 1))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]" />
+              <span className="text-[11px] text-[var(--nd-muted)]">Max concurrent positions</span>
+              <input type="number" min={1} max={10} value={draft.maxConcurrentPositions} onChange={(e) => updateDraft('maxConcurrentPositions', Math.max(1, Number(e.target.value) || 1))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]" />
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[#7C7E8C]">Max consecutive losses</span>
-              <input type="number" min={1} max={25} value={draft.maxConsecutiveLosses} onChange={(e) => updateDraft('maxConsecutiveLosses', Math.max(1, Number(e.target.value) || 1))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]" />
+              <span className="text-[11px] text-[var(--nd-muted)]">Max consecutive losses</span>
+              <input type="number" min={1} max={25} value={draft.maxConsecutiveLosses} onChange={(e) => updateDraft('maxConsecutiveLosses', Math.max(1, Number(e.target.value) || 1))} className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]" />
             </label>
-            <label className="col-span-2 flex items-center gap-2 text-[11px] font-semibold text-[#C94126]">
+            <label className="col-span-2 flex items-center gap-2 text-[11px] font-semibold text-[var(--nd-danger)]">
               <input type="checkbox" checked={draft.killSwitch} onChange={(e) => updateDraft('killSwitch', e.target.checked)} className="accent-[#C94126]" />
               Kill switch — blocks all new PAPER entries until explicitly cleared while disarmed.
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[#7C7E8C]">Timeframe</span>
+              <span className="text-[11px] text-[var(--nd-muted)]">Timeframe</span>
               <select
                 value={draft.timeframe}
                 onChange={(e) => updateDraft('timeframe', e.target.value as '5m' | '15m')}
-                className="w-full px-2.5 py-1.5 text-xs bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]"
+                className="w-full px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
               >
                 <option value="5m">5 min</option>
                 <option value="15m">15 min</option>
               </select>
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[#7C7E8C]">Lots / Trade</span>
+              <span className="text-[11px] text-[var(--nd-muted)]">Lots / Trade</span>
               <input
                 type="number"
                 min={1}
                 max={25}
                 value={draft.lots}
                 onChange={(e) => updateDraft('lots', Math.max(1, Number(e.target.value) || 1))}
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]"
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
               />
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[#7C7E8C]">Max Trades / Day</span>
+              <span className="text-[11px] text-[var(--nd-muted)]">Max Trades / Day</span>
               <input
                 type="number"
                 min={1}
@@ -1036,11 +1036,11 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 onChange={(e) =>
                   updateDraft('maxTradesPerDay', Math.max(1, Number(e.target.value) || 1))
                 }
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]"
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
               />
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[#7C7E8C]">Max Daily Loss (₹)</span>
+              <span className="text-[11px] text-[var(--nd-muted)]">Max Daily Loss (₹)</span>
               <input
                 type="number"
                 min={500}
@@ -1049,11 +1049,11 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 onChange={(e) =>
                   updateDraft('maxDailyLossRs', Math.max(500, Number(e.target.value) || 500))
                 }
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]"
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
               />
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[#7C7E8C]">Max Premium (₹)</span>
+              <span className="text-[11px] text-[var(--nd-muted)]">Max Premium (₹)</span>
               <input
                 type="number"
                 min={1000}
@@ -1062,11 +1062,11 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 onChange={(e) =>
                   updateDraft('maxPremiumPerTradeRs', Math.max(1000, Number(e.target.value) || 1000))
                 }
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]"
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
               />
             </label>
             <label className="space-y-1 block">
-              <span className="text-[11px] text-[#7C7E8C]">Slippage (pts)</span>
+              <span className="text-[11px] text-[var(--nd-muted)]">Slippage (pts)</span>
               <input
                 type="number"
                 min={0}
@@ -1076,11 +1076,11 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 onChange={(e) =>
                   updateDraft('slippagePoints', Math.max(0, Number(e.target.value) || 0))
                 }
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]"
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
               />
             </label>
             <label className="space-y-1 block col-span-2">
-              <span className="text-[11px] text-[#7C7E8C]">Paper Virtual Capital (₹)</span>
+              <span className="text-[11px] text-[var(--nd-muted)]">Paper Virtual Capital (₹)</span>
               <input
                 type="number"
                 min={10000}
@@ -1090,30 +1090,30 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 onChange={(e) =>
                   updateDraft('paperCapital', Math.max(10000, Number(e.target.value) || 100000))
                 }
-                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]"
+                className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
               />
             </label>
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-[#7C7E8C] bg-[#F8F9FB] px-3 py-2 rounded-lg border border-[#ECEDF0]">
+          <div className="flex items-center justify-between text-[11px] text-[var(--nd-muted)] bg-[var(--nd-surface-muted)] px-3 py-2 rounded-lg border border-[var(--nd-border)]">
             <span>Entry window (IST)</span>
-            <span className="font-mono text-[#1E2233]">
+            <span className="font-mono text-[var(--nd-ink)]">
               {minutesToClock(draft.entryStartMinutes)} – {minutesToClock(draft.entryCutoffMinutes)} · SqOff {minutesToClock(draft.autoSquareOffMinutes)}
             </span>
           </div>
 
-          <label className="flex items-center justify-between text-xs text-[#44475B] cursor-pointer">
+          <label className="flex items-center justify-between text-xs text-[var(--nd-body)] cursor-pointer">
             <span>Move SL to Breakeven at +1R</span>
             <input
               type="checkbox"
               checked={draft.breakevenAtOneR}
               onChange={(e) => updateDraft('breakevenAtOneR', e.target.checked)}
-              className="w-4 h-4 accent-[#00B386] cursor-pointer"
+              className="w-4 h-4 accent-[var(--nd-accent)] cursor-pointer"
             />
           </label>
 
           {draft.mode === 'live' && !isArmed && (
-            <div className="p-3 rounded-lg border border-[#F6C8BF] bg-[#FEF2F0] space-y-2 text-[11px] text-[#7A271A]">
+            <div className="p-3 rounded-lg border border-[#F6C8BF] bg-[var(--nd-danger-soft)] space-y-2 text-[11px] text-[#7A271A]">
               <div className="font-semibold flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5" />
                 Live Broker Authorization Required
@@ -1146,7 +1146,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
               type="button"
               onClick={() => void callAction('reset-paper', {}, 'Paper ledger cleared for a fresh run.', true)}
               disabled={busy}
-              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-[#667085] bg-white border border-[#ECEDF0] hover:bg-[#F8F9FB] rounded-lg cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-[var(--nd-muted)] bg-[var(--nd-surface)] border border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)] rounded-lg cursor-pointer"
               title="Clear paper positions and daily loss halt"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -1159,13 +1159,13 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
         {/* Right: Positions + Signals + Past Win-Rate Tester */}
         <div className={`${showAdvanced ? 'xl:col-span-8' : 'xl:col-span-12'} space-y-5`}>
           {/* Past Data Strategy Win-Rate Tester */}
-          <section className="bg-white border border-[#ECEDF0] rounded-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#ECEDF0] flex flex-wrap items-center justify-between gap-3">
+          <section className="bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--nd-border)] flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <FlaskConical className="w-4 h-4 text-[#5367F5]" />
+                <FlaskConical className="w-4 h-4 text-[var(--nd-info)]" />
                 <div>
-                  <h2 className="text-sm font-semibold text-[#1E2233]">Test Strategies on Past Data</h2>
-                  <p className="text-[11px] text-[#7C7E8C]">
+                  <h2 className="text-sm font-semibold text-[var(--nd-ink)]">Test Strategies on Past Data</h2>
+                  <p className="text-[11px] text-[var(--nd-muted)]">
                     Ranks strategies by 1-month win rate and net P&amp;L so you can drop losing rules. Past results do not guarantee future profits.
                   </p>
                 </div>
@@ -1175,7 +1175,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                   value={evalSymbol}
                   onChange={(e) => setEvalSymbol(e.target.value as SymbolId)}
                   aria-label="Test index"
-                  className="px-2.5 py-1.5 text-xs bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]"
+                  className="px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
                 >
                   {ALL_SYMBOLS.map((sym) => (
                     <option key={sym} value={sym}>
@@ -1187,7 +1187,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                   value={evalTimeframe}
                   onChange={(e) => setEvalTimeframe(e.target.value as '5m' | '15m')}
                   aria-label="Test timeframe"
-                  className="px-2.5 py-1.5 text-xs bg-[#F8F9FB] border border-[#ECEDF0] rounded-lg text-[#1E2233]"
+                  className="px-2.5 py-1.5 text-xs bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg text-[var(--nd-ink)]"
                 >
                   <option value="5m">5m</option>
                   <option value="15m">15m</option>
@@ -1206,7 +1206,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                     type="button"
                     onClick={() => void handleKeepWinning()}
                     disabled={busy}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#C94126] bg-[#FEF2F0] border border-[#F6C8BF] hover:bg-[#FCE5E0] rounded-lg disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[var(--nd-danger)] bg-[var(--nd-danger-soft)] border border-[#F6C8BF] hover:bg-[#FCE5E0] rounded-lg disabled:opacity-50 cursor-pointer whitespace-nowrap"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Keep Winning Only
@@ -1216,15 +1216,15 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
             </div>
 
             {!evalResult ? (
-              <div className="px-5 py-6 text-center text-xs text-[#7C7E8C]">
-                Click <b className="text-[#1E2233]">Run Past Test</b> to see the <b>Success Ratio % Bar</b> for every strategy and candlestick pattern on 1 month of {SYMBOL_CATALOG[evalSymbol].shortName} {evalTimeframe} candles — then check only the accurate ones and click Save.
+              <div className="px-5 py-6 text-center text-xs text-[var(--nd-muted)]">
+                Click <b className="text-[var(--nd-ink)]">Run Past Test</b> to see the <b>Success Ratio % Bar</b> for every strategy and candlestick pattern on 1 month of {SYMBOL_CATALOG[evalSymbol].shortName} {evalTimeframe} candles — then check only the accurate ones and click Save.
               </div>
             ) : (
-              <div className="divide-y divide-[#ECEDF0]">
+              <div className="divide-y divide-[var(--nd-border)]">
                 {/* Strategy Accuracy % Bars with inline checkboxes */}
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
-                    <thead className="bg-[#F8F9FB] text-[#7C7E8C] border-b border-[#ECEDF0]">
+                    <thead className="bg-[var(--nd-surface-muted)] text-[var(--nd-muted)] border-b border-[var(--nd-border)]">
                       <tr>
                         <th className="px-4 py-2.5 font-medium">Run</th>
                         <th className="px-3 py-2.5 font-medium">Strategy</th>
@@ -1235,30 +1235,30 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                         <th className="px-4 py-2.5 font-medium text-right">Verdict</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#F0F1F4] font-mono tabular-nums">
+                    <tbody className="divide-y divide-[var(--nd-border)] font-mono tabular-nums">
                       {evalResult.rows.map((row) => {
                         const checked = draft.strategies.includes(row.strategyId);
                         const barColor =
                           row.trades === 0
                             ? 'bg-[#D0D5DD]'
                             : row.winRate >= 55
-                            ? 'bg-[#00B386]'
+                            ? 'bg-[var(--nd-accent)]'
                             : row.winRate >= 45
                             ? 'bg-[#D97706]'
-                            : 'bg-[#EB5B3C]';
+                            : 'bg-[var(--nd-danger)]';
                         return (
-                          <tr key={row.strategyId} className="hover:bg-[#F8F9FB]">
+                          <tr key={row.strategyId} className="hover:bg-[var(--nd-surface-hover)]">
                             <td className="px-4 py-2.5">
                               <input
                                 type="checkbox"
                                 checked={checked}
                                 onChange={() => toggleStrategy(row.strategyId)}
-                                className="w-4 h-4 accent-[#00B386] cursor-pointer"
+                                className="w-4 h-4 accent-[var(--nd-accent)] cursor-pointer"
                               />
                             </td>
                             <td className="px-3 py-2.5 font-sans">
-                              <div className="font-semibold text-[#1E2233]">{row.strategyName}</div>
-                              <div className="text-[10px] text-[#7C7E8C]">{row.note}</div>
+                              <div className="font-semibold text-[var(--nd-ink)]">{row.strategyName}</div>
+                              <div className="text-[10px] text-[var(--nd-muted)]">{row.note}</div>
                             </td>
                             <td className="px-3 py-2.5">
                               <div className="flex items-center gap-2">
@@ -1268,24 +1268,24 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                                     style={{ width: `${row.trades > 0 ? Math.max(4, Math.min(100, row.winRate)) : 0}%` }}
                                   />
                                 </div>
-                                <span className="w-11 text-right font-semibold text-[#1E2233]">
+                                <span className="w-11 text-right font-semibold text-[var(--nd-ink)]">
                                   {row.trades > 0 ? `${row.winRate.toFixed(0)}%` : '—'}
                                 </span>
                               </div>
                             </td>
-                            <td className="px-3 py-2.5 text-right text-[#44475B]">
+                            <td className="px-3 py-2.5 text-right text-[var(--nd-body)]">
                               {row.trades} <span className="text-[#9CA3AF]">({row.wins}W/{row.losses}L)</span>
                             </td>
-                            <td className="px-3 py-2.5 text-right text-[#1E2233]">
+                            <td className="px-3 py-2.5 text-right text-[var(--nd-ink)]">
                               {row.trades > 0 ? row.profitFactor.toFixed(2) : '—'}
                             </td>
                             <td
                               className={`px-3 py-2.5 text-right font-semibold ${
                                 row.trades === 0
-                                  ? 'text-[#7C7E8C]'
+                                  ? 'text-[var(--nd-muted)]'
                                   : row.netPnlRs >= 0
-                                  ? 'text-[#00B386]'
-                                  : 'text-[#EB5B3C]'
+                                  ? 'text-[var(--nd-accent)]'
+                                  : 'text-[var(--nd-danger)]'
                               }`}
                             >
                               {row.trades > 0 ? formatInr(row.netPnlRs) : '—'}
@@ -1296,8 +1296,8 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                                   row.verdict === 'keep'
                                     ? 'bg-[#D1FAE5] text-[#047857]'
                                     : row.verdict === 'drop'
-                                    ? 'bg-[#FEE2E2] text-[#B91C1C]'
-                                    : 'bg-[#FEF3C7] text-[#B45309]'
+                                    ? 'bg-[#FEE2E2] text-[var(--nd-danger)]'
+                                    : 'bg-[#FEF3C7] text-[var(--nd-amber)]'
                                 }`}
                               >
                                 {row.verdict === 'keep' ? 'Keep' : row.verdict === 'drop' ? 'Drop' : 'Watch'}
@@ -1312,13 +1312,13 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
 
                 {/* Candlestick Pattern Accuracy % Bars */}
                 {evalResult.patternStats && evalResult.patternStats.length > 0 && (
-                  <div className="p-4 bg-[#FAFBFD] space-y-3">
+                  <div className="p-4 bg-[var(--nd-surface-muted)] space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h3 className="text-xs font-semibold text-[#1E2233]">
+                        <h3 className="text-xs font-semibold text-[var(--nd-ink)]">
                           Candlestick Signal Accuracy % (with {draft.slBufferPts}pt SL Buffer{draft.candleCloseConfirm ? ' + Candle-Close SL' : ''})
                         </h3>
-                        <p className="text-[11px] text-[#7C7E8C]">
+                        <p className="text-[11px] text-[var(--nd-muted)]">
                           Check only the signals you trust, then click Save Settings above.
                         </p>
                       </div>
@@ -1330,15 +1330,15 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                           ps.trades === 0
                             ? 'bg-[#D0D5DD]'
                             : ps.winRate >= 52
-                            ? 'bg-[#00B386]'
+                            ? 'bg-[var(--nd-accent)]'
                             : ps.winRate >= 42
                             ? 'bg-[#D97706]'
-                            : 'bg-[#EB5B3C]';
+                            : 'bg-[var(--nd-danger)]';
                         return (
                           <label
                             key={ps.tag}
-                            className={`flex flex-col gap-1.5 p-3 rounded-lg border cursor-pointer bg-white ${
-                              enabled ? 'border-[#A7F3D0]' : 'border-[#ECEDF0] opacity-75'
+                            className={`flex flex-col gap-1.5 p-3 rounded-lg border cursor-pointer bg-[var(--nd-surface)] ${
+                              enabled ? 'border-[#A7F3D0]' : 'border-[var(--nd-border)] opacity-75'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
@@ -1352,22 +1352,22 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                                       : [...draft.enabledPatterns, ps.tag];
                                     updateDraft('enabledPatterns', next);
                                   }}
-                                  className="w-3.5 h-3.5 accent-[#00B386] cursor-pointer"
+                                  className="w-3.5 h-3.5 accent-[var(--nd-accent)] cursor-pointer"
                                 />
                                 <span
                                   className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
                                     ps.optionType === 'CE'
                                       ? 'bg-[#D1FAE5] text-[#047857]'
-                                      : 'bg-[#FEE2E2] text-[#B91C1C]'
+                                      : 'bg-[#FEE2E2] text-[var(--nd-danger)]'
                                   }`}
                                 >
                                   {ps.tag}
                                 </span>
-                                <span className="text-[11px] font-semibold text-[#1E2233] truncate">
+                                <span className="text-[11px] font-semibold text-[var(--nd-ink)] truncate">
                                   {ps.name}
                                 </span>
                               </div>
-                              <span className="font-mono text-xs font-bold text-[#1E2233]">
+                              <span className="font-mono text-xs font-bold text-[var(--nd-ink)]">
                                 {ps.trades > 0 ? `${ps.winRate.toFixed(0)}%` : '—'}
                               </span>
                             </div>
@@ -1377,9 +1377,9 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                                 style={{ width: `${ps.trades > 0 ? Math.max(4, Math.min(100, ps.winRate)) : 0}%` }}
                               />
                             </div>
-                            <div className="flex items-center justify-between text-[10px] font-mono text-[#667085]">
+                            <div className="flex items-center justify-between text-[10px] font-mono text-[var(--nd-muted)]">
                               <span>{ps.wins}W / {ps.losses}L ({ps.trades} trades)</span>
-                              <span className={ps.netPoints >= 0 ? 'text-[#047857] font-semibold' : 'text-[#B91C1C] font-semibold'}>
+                              <span className={ps.netPoints >= 0 ? 'text-[#047857] font-semibold' : 'text-[var(--nd-danger)] font-semibold'}>
                                 {ps.netPoints >= 0 ? '+' : ''}{ps.netPoints.toFixed(0)} pts
                               </span>
                             </div>
@@ -1394,13 +1394,13 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           </section>
 
           {/* Detected Signals */}
-          <section className="bg-white border border-[#ECEDF0] rounded-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#ECEDF0] flex flex-wrap items-center justify-between gap-2">
+          <section className="bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--nd-border)] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-[#00B386]" />
-                <h2 className="text-sm font-semibold text-[#1E2233]">Detected Strategy Signals</h2>
+                <Activity className="w-4 h-4 text-[var(--nd-accent)]" />
+                <h2 className="text-sm font-semibold text-[var(--nd-ink)]">Detected Strategy Signals</h2>
               </div>
-              <span className="text-[11px] text-[#7C7E8C]">
+              <span className="text-[11px] text-[var(--nd-muted)]">
                 {status.lastScanAt
                   ? `Last scan ${formatIstDateTime(status.lastScanAt)}`
                   : status.lastScanNote}
@@ -1408,13 +1408,13 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
             </div>
 
             {candidates.length === 0 ? (
-              <div className="px-5 py-8 text-center text-xs text-[#7C7E8C]">
-                No signals cached yet. Click <b className="text-[#1E2233]">Scan Now</b> to evaluate your selected strategies on the latest market candles.
+              <div className="px-5 py-8 text-center text-xs text-[var(--nd-muted)]">
+                No signals cached yet. Click <b className="text-[var(--nd-ink)]">Scan Now</b> to evaluate your selected strategies on the latest market candles.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-[#F8F9FB] text-[#7C7E8C] border-b border-[#ECEDF0]">
+                  <thead className="bg-[var(--nd-surface-muted)] text-[var(--nd-muted)] border-b border-[var(--nd-border)]">
                     <tr>
                       <th className="px-4 py-2.5 font-medium">Signal (IST)</th>
                       <th className="px-3 py-2.5 font-medium">Index / Side</th>
@@ -1424,40 +1424,40 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                       <th className="px-4 py-2.5 font-medium text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#F0F1F4] font-mono tabular-nums">
+                  <tbody className="divide-y divide-[var(--nd-border)] font-mono tabular-nums">
                     {candidates.map((cand) => (
-                      <tr key={cand.id} className="hover:bg-[#F8F9FB]">
-                        <td className="px-4 py-2.5 text-[#7C7E8C] whitespace-nowrap">
+                      <tr key={cand.id} className="hover:bg-[var(--nd-surface-hover)]">
+                        <td className="px-4 py-2.5 text-[var(--nd-muted)] whitespace-nowrap">
                           {formatIstDateTime(cand.time)}
                           {cand.isFresh && (
-                            <span className="ml-1.5 text-[10px] font-sans font-semibold text-[#008B68]">
+                            <span className="ml-1.5 text-[10px] font-sans font-semibold text-[var(--nd-accent)]">
                               Fresh
                             </span>
                           )}
                         </td>
                         <td className="px-3 py-2.5 font-sans font-semibold whitespace-nowrap">
-                          <span className="text-[#1E2233]">{SYMBOL_CATALOG[cand.symbol].shortName}</span>
+                          <span className="text-[var(--nd-ink)]">{SYMBOL_CATALOG[cand.symbol].shortName}</span>
                           <span
                             className={`ml-1.5 ${
-                              cand.optionType === 'CE' ? 'text-[#00B386]' : 'text-[#EB5B3C]'
+                              cand.optionType === 'CE' ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'
                             }`}
                           >
                             {cand.optionType}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 font-sans text-[#44475B]">
+                        <td className="px-3 py-2.5 font-sans text-[var(--nd-body)]">
                           <div>{cand.strategyName}</div>
-                          <div className="text-[10px] text-[#7C7E8C] truncate max-w-[220px]">
+                          <div className="text-[10px] text-[var(--nd-muted)] truncate max-w-[220px]">
                             {cand.reason}
                           </div>
                         </td>
-                        <td className="px-3 py-2.5 text-right text-[#1E2233]">
+                        <td className="px-3 py-2.5 text-right text-[var(--nd-ink)]">
                           {formatPrice(cand.entrySpot)}
                         </td>
                         <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                          <span className="text-[#EB5B3C]">{formatPrice(cand.stopSpot)}</span>
-                          <span className="mx-1 text-[#CBD0D8]">/</span>
-                          <span className="text-[#00B386]">{formatPrice(cand.targetSpot)}</span>
+                          <span className="text-[var(--nd-danger)]">{formatPrice(cand.stopSpot)}</span>
+                          <span className="mx-1 text-[var(--nd-border-strong)]">/</span>
+                          <span className="text-[var(--nd-accent)]">{formatPrice(cand.targetSpot)}</span>
                         </td>
                         <td className="px-4 py-2.5 text-right">
                           <button
@@ -1471,7 +1471,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                                 false
                               )
                             }
-                            className="px-2.5 py-1 text-[11px] font-sans font-semibold text-[#008B68] bg-[#EBFCF7] border border-[#BFECE0] rounded hover:bg-[#DCF7EF] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                            className="px-2.5 py-1 text-[11px] font-sans font-semibold text-[var(--nd-accent)] bg-[var(--nd-accent-soft)] border border-[var(--nd-accent)]/35 rounded hover:bg-[var(--nd-accent-soft)]/80 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                           >
                             {draft.mode !== 'paper' ? 'Paper mode only' : cand.isFresh ? 'Test Paper' : 'Stale signal'}
                           </button>
@@ -1485,28 +1485,28 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           </section>
 
           {/* Active & Closed Positions */}
-          <section className="bg-white border border-[#ECEDF0] rounded-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#ECEDF0] flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[#1E2233]">
+          <section className="bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--nd-border)] flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[var(--nd-ink)]">
                 Automated Positions ({openPositions.length} open · {closedPositions.length} closed)
               </h2>
               <button
                 type="button"
                 onClick={() => onNavigateTab('snipper')}
-                className="text-[11px] font-semibold text-[#008B68] hover:underline cursor-pointer"
+                className="text-[11px] font-semibold text-[var(--nd-accent)] hover:underline cursor-pointer"
               >
                 Open 5m Pair Watch →
               </button>
             </div>
 
             {positions.length === 0 ? (
-              <div className="px-5 py-8 text-center text-xs text-[#7C7E8C]">
-                No automated positions yet. Arm Paper Mode or click <b className="text-[#1E2233]">Test Paper</b> on any detected signal to verify execution and trailing rules.
+              <div className="px-5 py-8 text-center text-xs text-[var(--nd-muted)]">
+                No automated positions yet. Arm Paper Mode or click <b className="text-[var(--nd-ink)]">Test Paper</b> on any detected signal to verify execution and trailing rules.
               </div>
             ) : (
               <div className="overflow-x-auto max-h-[340px]">
                 <table className="w-full text-xs text-left">
-                  <thead className="sticky top-0 bg-[#F8F9FB] text-[#7C7E8C] border-b border-[#ECEDF0] z-10">
+                  <thead className="sticky top-0 bg-[var(--nd-surface-muted)] text-[var(--nd-muted)] border-b border-[var(--nd-border)] z-10">
                     <tr>
                       <th className="px-4 py-2.5 font-medium">Mode / Contract</th>
                       <th className="px-3 py-2.5 font-medium">Strategy</th>
@@ -1517,50 +1517,50 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                       <th className="px-4 py-2.5 font-medium text-right">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#F0F1F4] font-mono tabular-nums">
+                  <tbody className="divide-y divide-[var(--nd-border)] font-mono tabular-nums">
                     {positions.map((pos) => (
-                      <tr key={pos.id} className="hover:bg-[#F8F9FB]">
+                      <tr key={pos.id} className="hover:bg-[var(--nd-surface-hover)]">
                         <td className="px-4 py-2.5 font-sans">
-                          <div className="flex items-center gap-1.5 font-semibold text-[#1E2233]">
+                          <div className="flex items-center gap-1.5 font-semibold text-[var(--nd-ink)]">
                             <span
                               className={`text-[10px] px-1.5 py-0.5 rounded ${
                                 pos.mode === 'live'
-                                  ? 'bg-[#FEF2F0] text-[#C94126]'
-                                  : 'bg-[#EBFCF7] text-[#008B68]'
+                                  ? 'bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]'
+                                  : 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
                               }`}
                             >
                               {pos.mode.toUpperCase()}
                             </span>
                             <span>{pos.tradingSymbol}</span>
                           </div>
-                          <div className="text-[10px] text-[#7C7E8C] mt-0.5">
+                          <div className="text-[10px] text-[var(--nd-muted)] mt-0.5">
                             {formatIstDateTime(pos.entryTime)}
                             {pos.brokerOrderId ? ` · GTT ${pos.brokerOrderId}` : ''}
                             {pos.priceSource === 'spot_delta_sim' ? ' · Delta est.' : ''}
                           </div>
                         </td>
-                        <td className="px-3 py-2.5 font-sans text-[#44475B]">
+                        <td className="px-3 py-2.5 font-sans text-[var(--nd-body)]">
                           {pos.strategyName}
                           {pos.breakevenArmed && (
-                            <div className="text-[10px] text-[#008B68] font-medium">BE armed</div>
+                            <div className="text-[10px] text-[var(--nd-accent)] font-medium">BE armed</div>
                           )}
                         </td>
-                        <td className="px-3 py-2.5 text-right text-[#44475B]">{pos.quantity}</td>
-                        <td className="px-3 py-2.5 text-right text-[#1E2233]">
+                        <td className="px-3 py-2.5 text-right text-[var(--nd-body)]">{pos.quantity}</td>
+                        <td className="px-3 py-2.5 text-right text-[var(--nd-ink)]">
                           ₹{pos.entryOptionPrice.toFixed(1)} → ₹{pos.currentOptionPrice.toFixed(1)}
                         </td>
                         <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                          <span className="text-[#EB5B3C]">{formatPrice(pos.stopSpot)}</span>
-                          <span className="mx-1 text-[#CBD0D8]">/</span>
-                          <span className="text-[#00B386]">{formatPrice(pos.targetSpot)}</span>
+                          <span className="text-[var(--nd-danger)]">{formatPrice(pos.stopSpot)}</span>
+                          <span className="mx-1 text-[var(--nd-border-strong)]">/</span>
+                          <span className="text-[var(--nd-accent)]">{formatPrice(pos.targetSpot)}</span>
                         </td>
                         <td
                           className={`px-3 py-2.5 text-right font-semibold ${
-                            pos.netPnlRs >= 0 ? 'text-[#00B386]' : 'text-[#EB5B3C]'
+                            pos.netPnlRs >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'
                           }`}
                         >
                           {formatInr(pos.netPnlRs)}
-                          <div className="text-[10px] font-normal text-[#7C7E8C]">
+                          <div className="text-[10px] font-normal text-[var(--nd-muted)]">
                             {pos.rMultiple >= 0 ? '+' : ''}
                             {pos.rMultiple.toFixed(2)}R
                           </div>
@@ -1573,12 +1573,12 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                               onClick={() =>
                                 void callAction('close-position', { id: pos.id }, 'Paper position closed.', false)
                               }
-                              className="px-2.5 py-1 text-[11px] font-semibold text-[#C94126] bg-[#FEF2F0] border border-[#F6C8BF] rounded hover:bg-[#FCE5E0] cursor-pointer"
+                              className="px-2.5 py-1 text-[11px] font-semibold text-[var(--nd-danger)] bg-[var(--nd-danger-soft)] border border-[#F6C8BF] rounded hover:bg-[#FCE5E0] cursor-pointer"
                             >
                               Close
                             </button>
                           ) : (
-                            <span className="capitalize text-[#667085]">
+                            <span className="capitalize text-[var(--nd-muted)]">
                               {pos.status === 'open'
                                 ? 'Open (Broker)'
                                 : pos.exitReason?.replaceAll('_', ' ') ?? 'Closed'}
@@ -1594,33 +1594,33 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           </section>
 
           {/* Decision & Audit Log */}
-          <section className="bg-white border border-[#ECEDF0] rounded-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#ECEDF0] flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[#1E2233]">Execution &amp; Decision Log</h2>
-              <span className="text-[11px] text-[#7C7E8C]">
+          <section className="bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--nd-border)] flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[var(--nd-ink)]">Execution &amp; Decision Log</h2>
+              <span className="text-[11px] text-[var(--nd-muted)]">
                 Every entry, skip reason, and risk halt recorded here
               </span>
             </div>
-            <div className="max-h-[260px] overflow-y-auto divide-y divide-[#F0F1F4]">
+            <div className="max-h-[260px] overflow-y-auto divide-y divide-[var(--nd-border)]">
               {logs.map((entry) => (
                 <div key={entry.id} className="px-5 py-2.5 flex items-start gap-3 text-xs">
-                  <span className="font-mono text-[11px] text-[#7C7E8C] whitespace-nowrap shrink-0 tabular-nums pt-0.5">
+                  <span className="font-mono text-[11px] text-[var(--nd-muted)] whitespace-nowrap shrink-0 tabular-nums pt-0.5">
                     {formatIstDateTime(entry.time)}
                   </span>
                   <span
                     className={`uppercase text-[10px] font-semibold w-12 shrink-0 pt-0.5 ${
                       entry.level === 'trade'
-                        ? 'text-[#008B68]'
+                        ? 'text-[var(--nd-accent)]'
                         : entry.level === 'risk' || entry.level === 'error'
-                        ? 'text-[#C94126]'
+                        ? 'text-[var(--nd-danger)]'
                         : entry.level === 'skip'
-                        ? 'text-[#8A6500]'
-                        : 'text-[#667085]'
+                        ? 'text-[var(--nd-amber)]'
+                        : 'text-[var(--nd-muted)]'
                     }`}
                   >
                     {entry.level}
                   </span>
-                  <span className="text-[#344054] leading-relaxed">{entry.message}</span>
+                  <span className="text-[var(--nd-body)] leading-relaxed">{entry.message}</span>
                 </div>
               ))}
             </div>

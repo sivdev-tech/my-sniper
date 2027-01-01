@@ -25,6 +25,8 @@ import {
   X,
   RefreshCw,
   ChevronDown,
+  ChevronUp,
+  PanelLeft,
   Settings,
   MousePointer2,
   Minus,
@@ -104,7 +106,12 @@ import {
 } from '../engine/indicators';
 import { detectFairValueGaps } from '../engine/strategies';
 import { OrderTicketModal } from './OrderTicketModal';
-import { ChainSettingsModal } from './ChainSettingsModal';
+import {
+  ChainSettingsModal,
+  readOneClickSettings,
+  saveOneClickSettings,
+  type OneClickOrderSettings,
+} from './ChainSettingsModal';
 import { MiniChartPane, type AssignedOptionContract } from './MiniChartPane';
 import { detectMarketTraps } from '../engine/traps';
 import { classicPivotLevels } from '../engine/pivots';
@@ -114,6 +121,7 @@ import {
   deriveSnipperRecord,
   readSnipperFormula,
   SNIPPER_FACTOR,
+  SNIPPER_FORMULAS,
   SNIPPER_FORMULA_EVENT,
   squareTradeLevels,
   type SnipperFormulaId,
@@ -127,6 +135,10 @@ import { computeSessionReferenceLevels } from '../engine/referenceLevels';
 import { createDurableManualPaperOrder } from '../engine/manualPaperOrders';
 import { candlePriceBounds, isDetachedPriceRange, levelsInsidePriceDomain } from '../utils/chartViewport';
 import { FundFlowPhase3Panel } from './FundFlowPhase3Panel';
+import {
+  buildFundFlowOppositeDisplay,
+  FUNDFLOW_OPPOSITE_STRATEGY_ID,
+} from '../engine/strategyDisplay';
 
 function mergeOptionChainTicks(chain: OptionChainSnapshot, ticks: UpstoxMarketTick[]): OptionChainSnapshot {
   if (!ticks.length) return chain;
@@ -193,6 +205,7 @@ interface GrowwTerminalProps {
   tradingMode?: 'paper' | 'live';
   algoArmed?: boolean;
   onRequestModeChange?: (mode: 'paper' | 'live') => void;
+  theme?: 'light' | 'dark';
 }
 
 type RightPanelMode = 'chain' | 'signals' | 'positions' | 'orders' | 'levels' | 'strategies' | null;
@@ -312,7 +325,9 @@ export function GrowwTerminal({
   tradingMode = 'paper',
   algoArmed = false,
   onRequestModeChange,
+  theme = 'light',
 }: GrowwTerminalProps) {
+  const isDark = theme === 'dark';
   const symbolMeta = SYMBOL_CATALOG[symbol];
   const activeQuote = quotes.find((q) => q.id === symbol) ?? null;
   const [snipperFormula, setSnipperFormula] = useState<SnipperFormulaId>(readSnipperFormula);
@@ -574,9 +589,37 @@ export function GrowwTerminal({
   const lastViewportKeyRef = useRef<string>('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chainExpanded, setChainExpanded] = useState(false);
+  const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const [strategyDrawerOpen, setStrategyDrawerOpen] = useState(false);
+  const [chainWidth, setChainWidth] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem('niftydesk.chainWidth'));
+      if (Number.isFinite(raw) && raw >= 320 && raw <= 820) return raw;
+    } catch { /* ignore */ }
+    return 436;
+  });
+  const handleStartChainResize = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = chainWidth;
+    const onMove = (ev: PointerEvent) => {
+      const delta = startX - ev.clientX;
+      const next = Math.max(320, Math.min(820, Math.min(window.innerWidth * 0.62, startW + delta)));
+      setChainWidth(Math.round(next));
+      try { localStorage.setItem('niftydesk.chainWidth', String(Math.round(next))); } catch { /* ignore */ }
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }, [chainWidth]);
   const [showMsr, setShowMsr] = useState(false);
   const [showGreeks, setShowGreeks] = useState(false);
   const [showOi, setShowOi] = useState(true);
+  const [chainStrikeQuery, setChainStrikeQuery] = useState('');
+  const atmRowRef = useRef<HTMLDivElement>(null);
   const [newsPulse, setNewsPulse] = useState<{
     verdict: string;
     bullishPct: number;
@@ -611,6 +654,11 @@ export function GrowwTerminal({
   const [tvEmbedError, setTvEmbedError] = useState(false);
   const [showPatternsOnChart, setShowPatternsOnChart] = useState(false);
   const [chainBuyMode, setChainBuyMode] = useState<'standard' | 'instant'>('standard');
+  const [oneClickSettings, setOneClickSettings] = useState<OneClickOrderSettings>(() => readOneClickSettings());
+  const handleChangeOneClick = useCallback((next: OneClickOrderSettings) => {
+    setOneClickSettings(next);
+    saveOneClickSettings(next);
+  }, []);
   const [priceScaleMode, setPriceScaleMode] = useState<'normal' | 'log' | 'pct'>('normal');
   const [autoScale, setAutoScale] = useState(true);
   const [highlightedDayKey, setHighlightedDayKey] = useState<string | null>(null);
@@ -1488,7 +1536,12 @@ export function GrowwTerminal({
         : '',
     [snipperRecord]
   );
-  const centerTag = trackedSnipper ? `SNIPPER ${trackedSnipper.centerLabel}` : 'SNIPPER Pivot';
+  const ffOppDisplay = useMemo(
+    () => (snipperRecord ? buildFundFlowOppositeDisplay(snipperRecord) : null),
+    [snipperRecord]
+  );
+  const selectedFormulaMeta = SNIPPER_FORMULAS[snipperFormula];
+  const centerTag = trackedSnipper ? `${selectedFormulaMeta.shortLabel} ${trackedSnipper.centerLabel}` : 'SNIPPER Pivot';
   const fundflowLines = useMemo(
     () => {
       if (selectedInstrument.mode !== 'spot') return [];
@@ -1614,6 +1667,16 @@ export function GrowwTerminal({
   const instantPaperBuy = async (strike: number, optionType: 'CE' | 'PE') => {
     const row = chain.rows.find((r) => r.strike === strike) ?? selectedRow;
     const leg = optionType === 'CE' ? row.ce : row.pe;
+    const lots = Math.max(1, Math.min(50, Math.round(oneClickSettings.lots || 1)));
+    const qty = activeLotSize * lots;
+
+    if (lots > oneClickSettings.confirmAboveLots) {
+      openOrderTicket(strike, optionType, 'BUY', {
+        signalReason: `1-Click safety cap (${lots}L > ${oneClickSettings.confirmAboveLots}L) · Review before placing`,
+      });
+      return;
+    }
+
     const tick = leg.instrumentKey ? marketTicks[leg.instrumentKey] : undefined;
     const tickTimeMs = tick?.lastTradeTime
       ? (tick.lastTradeTime > 1e12 ? tick.lastTradeTime : tick.lastTradeTime * 1000)
@@ -1644,16 +1707,21 @@ export function GrowwTerminal({
         optionType,
         expiryDate: chain.expiryDate,
         lotSize: activeLotSize,
-        lots: 1,
-        quantity: activeLotSize,
+        lots,
+        quantity: qty,
         entrySpot: spotPrice,
         delta: leg.delta,
         entryPrice: Number(price.toFixed(2)),
         priceSource: chain.source === 'upstox_live' ? 'upstox_live' : 'spot_delta_estimate',
         dataStatus: chain.source === 'upstox_live' ? 'LIVE_BROKER' : 'ESTIMATED_OPTION',
       });
-      setInstantNotice({ ok: true, text: `Paper buy placed · 1 lot ${row.strike} ${optionType} at ₹${price.toFixed(2)}.` });
-      window.setTimeout(() => setInstantNotice(null), 4_000);
+      const slTag = oneClickSettings.stopLossPts > 0 ? ` · SL -${oneClickSettings.stopLossPts}` : '';
+      const tgtTag = oneClickSettings.targetPts > 0 ? ` · TGT +${oneClickSettings.targetPts}` : '';
+      setInstantNotice({
+        ok: true,
+        text: `Paper buy · ${lots}L (${qty} qty) ${row.strike} ${optionType} @ ₹${price.toFixed(2)} (${oneClickSettings.product} ${oneClickSettings.orderType}${slTag}${tgtTag})`,
+      });
+      window.setTimeout(() => setInstantNotice(null), 4_500);
     } catch (error) {
       setInstantNotice({ ok: false, text: error instanceof Error ? error.message : 'Paper buy could not be saved.' });
       window.setTimeout(() => setInstantNotice(null), 4_000);
@@ -2995,10 +3063,15 @@ export function GrowwTerminal({
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
 
+    let fittedOnce = container.clientWidth > 0 && container.clientHeight > 0;
     const ro = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       if (rect && rect.width > 0 && rect.height > 0) {
         chart.applyOptions({ width: rect.width, height: rect.height });
+        if (!fittedOnce) {
+          fittedOnce = true;
+          chart.timeScale().fitContent();
+        }
         requestAnimationFrame(drawOverlays);
       }
     });
@@ -3017,6 +3090,28 @@ export function GrowwTerminal({
       chart.remove();
     };
   }, [chartMode]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.applyOptions({
+      layout: {
+        background: { type: ColorType.Solid, color: isDark ? '#0E1624' : '#FFFFFF' },
+        textColor: isDark ? '#C9D6E8' : '#334155',
+      },
+      grid: {
+        vertLines: { color: isDark ? '#1A263A' : '#EEF2F7' },
+        horzLines: { color: isDark ? '#1A263A' : '#EEF2F7' },
+      },
+      rightPriceScale: { borderColor: isDark ? '#22324A' : '#E2E8F0' },
+      timeScale: { borderColor: isDark ? '#22324A' : '#E2E8F0' },
+      crosshair: {
+        vertLine: { color: isDark ? '#4B6385' : '#94A3B8', labelBackgroundColor: isDark ? '#1E2D45' : '#0F172A' },
+        horzLine: { color: isDark ? '#4B6385' : '#94A3B8', labelBackgroundColor: isDark ? '#1E2D45' : '#0F172A' },
+      },
+    });
+    requestAnimationFrame(drawOverlays);
+  }, [isDark]);
 
   // Populate active candles & markers
   useEffect(() => {
@@ -3330,7 +3425,7 @@ export function GrowwTerminal({
 
   useEffect(() => {
     if (chartMode === 'engine') requestAnimationFrame(drawOverlays);
-  }, [highlightedDayKey, overlays, activeDailyLevels, focusedSignal, focusedTrade, chartMode, showMsr, drawings, selectedDrawingId, draftStart, draftCursor, curvePoints, fundflowLines, showSnipperLevels, syncedCrosshair, showFrvp, frvpRange, frvpAnchorStart, frvpHover, fairValueGaps, plainMode, fiveDayProfile, showFiveDayProfile, volumeEstimated]);
+  }, [highlightedDayKey, overlays, activeDailyLevels, focusedSignal, focusedTrade, chartMode, showMsr, drawings, selectedDrawingId, draftStart, draftCursor, curvePoints, fundflowLines, showSnipperLevels, showSessionReferences, sessionReferences, syncedCrosshair, showFrvp, frvpRange, frvpAnchorStart, frvpHover, fairValueGaps, plainMode, fiveDayProfile, showFiveDayProfile, volumeEstimated]);
 
   useEffect(() => {
     if (chartMode !== 'engine' || !chartRef.current || spotCandles.length === 0) return;
@@ -3817,13 +3912,13 @@ export function GrowwTerminal({
     <div
       className={
         fullscreen
-          ? 'fixed inset-0 z-50 flex flex-col h-screen w-screen bg-white overflow-hidden'
-          : 'flex flex-col h-[calc(100vh-60px)] min-h-[420px] sm:min-h-[580px] bg-white overflow-hidden relative'
+          ? 'fixed inset-0 z-50 flex flex-col h-screen w-screen bg-[var(--nd-surface)] text-[var(--nd-ink)] overflow-hidden'
+          : 'flex flex-col h-[calc(100vh-48px)] max-md:h-[calc(100vh-104px)] min-h-[460px] bg-[var(--nd-surface)] text-[var(--nd-ink)] overflow-hidden relative'
       }
     >
-      {/* Groww Top Live Market Ticker Strip — hidden in Fullscreen Hide-All mode */}
+      {/* Top Live Market Ticker Strip — hidden in Fullscreen Hide-All mode */}
       {!fullscreen && (
-      <div className="h-9 px-3 border-b border-[#ECEDF0] bg-white flex items-center gap-3 overflow-x-auto no-scrollbar text-xs font-mono tabular-nums">
+      <div className="h-8 px-2.5 border-b border-[var(--nd-border)] bg-[var(--nd-surface)] flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px] font-mono tabular-nums">
         {(quotes.length > 0
           ? quotes
           : ALL_SYMBOL_IDS.map((id) => ({
@@ -3843,18 +3938,20 @@ export function GrowwTerminal({
               key={q.id}
               type="button"
               onClick={() => handleSelectMarketSymbol(q.id as SymbolId)}
-              className={`flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer px-2 py-0.5 rounded transition-colors ${
-                isCurrent ? 'bg-[#EBFCF7] text-[#1E2233] font-semibold' : 'text-[#44475B] hover:bg-[#F3F4F6]'
+              className={`flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer px-2 py-0.5 rounded transition-colors ${
+                isCurrent
+                  ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-ink)] font-semibold ring-1 ring-[var(--nd-accent)]/35'
+                  : 'text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
               }`}
             >
               <span
                 aria-label={q.live ? 'Live quote' : 'Fallback price'}
                 title={q.live ? 'Live market quote' : 'Live quote unavailable; fallback price shown'}
-                className={`h-1.5 w-1.5 rounded-full ${q.live ? 'bg-[#00B386]' : 'bg-[#D97706]'}`}
+                className={`h-1.5 w-1.5 rounded-full ${q.live ? 'bg-[var(--nd-accent)]' : 'bg-[var(--nd-amber)]'}`}
               />
               <span className="font-sans font-semibold">{q.label}</span>
               <span>{formatPrice(q.price)}</span>
-              <span className={up ? 'text-[#00B386]' : 'text-[#EB5B3C]'}>
+              <span className={up ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}>
                 {up ? '+' : ''}
                 {q.change.toFixed(2)} ({up ? '+' : ''}
                 {q.changePct.toFixed(2)}%)
@@ -3865,13 +3962,26 @@ export function GrowwTerminal({
       </div>
       )}
 
-      {/* Main Groww Split Terminal Body */}
+      {/* Main Split Terminal Body */}
       <div className="flex-1 flex min-h-0 overflow-hidden max-md:flex-col">
-        {/* LEFT: Primary White TradingView Chart + Vertical Drawing Toolbar */}
-        <div className="flex-1 min-w-0 flex flex-col border-r border-[#ECEDF0] max-md:border-r-0">
+        {/* LEFT: Primary Chart + Vertical Drawing Toolbar */}
+        <div className="flex-1 min-w-0 flex flex-col border-r border-[var(--nd-border)] max-md:border-r-0">
           {/* Chart Toolbar */}
-          <div className="min-h-11 h-auto px-3 py-1 border-b border-[#ECEDF0] bg-white flex flex-wrap items-center justify-between gap-x-2 gap-y-1 relative z-30">
-            <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+          <div className="min-h-10 h-auto px-2.5 py-1 border-b border-[var(--nd-border)] bg-[var(--nd-surface)] flex flex-wrap items-center justify-between gap-x-2 gap-y-1 relative z-30">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => setWatchlistOpen((v) => !v)}
+                title={watchlistOpen ? 'Hide watchlist' : 'Show watchlist'}
+                aria-label={watchlistOpen ? 'Hide watchlist' : 'Show watchlist'}
+                className={`hidden md:inline-flex items-center justify-center h-7 w-7 rounded-md border cursor-pointer transition-colors ${
+                  watchlistOpen
+                    ? 'border-[var(--nd-accent)] bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
+                    : 'border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[var(--nd-body)] hover:text-[var(--nd-ink)]'
+                }`}
+              >
+                <PanelLeft className="w-3.5 h-3.5" />
+              </button>
               {/* Clickable Symbol Switcher Dropdown */}
               <div
                 className="relative z-[60]"
@@ -3883,15 +3993,15 @@ export function GrowwTerminal({
                   onClick={() => setSymbolMenuOpen((v) => !v)}
                   aria-haspopup="menu"
                   aria-expanded={symbolMenuOpen}
-                  className="flex items-center gap-1 px-2 py-1 rounded-md border border-[#ECEDF0] bg-[#F8F9FB] hover:bg-[#EBFCF7] hover:border-[#00D09C]/60 text-xs font-semibold text-[#1E2233] cursor-pointer transition-colors max-w-[230px]"
+                  className="flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] hover:bg-[var(--nd-accent-soft)] hover:border-[var(--nd-accent)]/50 text-xs font-semibold text-[var(--nd-ink)] cursor-pointer transition-colors max-w-[220px]"
                   title="Switch market symbol (Indices, VIX, Crude Oil, Gold, USD/INR)"
                 >
                   <span className="truncate">{activeTitle}</span>
-                  <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[#667085]" />
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0 text-[var(--nd-muted)]" />
                 </button>
 
                 {symbolMenuOpen && (
-                  <div role="menu" className="absolute top-[calc(100%+6px)] left-0 w-[min(18rem,calc(100vw-1.5rem))] max-h-[min(28rem,calc(100vh-8rem))] overflow-y-auto p-2 bg-white border border-[#ECEDF0] rounded-xl shadow-2xl z-[80] space-y-2">
+                  <div role="menu" className="absolute top-[calc(100%+6px)] left-0 w-[min(18rem,calc(100vw-1.5rem))] max-h-[min(28rem,calc(100vh-8rem))] overflow-y-auto p-2 bg-[var(--nd-surface)] border border-[var(--nd-border-strong)] rounded-xl shadow-2xl z-[80] space-y-2 nd-pop-in">
                     {selectedInstrument.mode === 'option' && (
                       <button
                         type="button"
@@ -3899,15 +4009,15 @@ export function GrowwTerminal({
                           setSelectedInstrument({ mode: 'spot', strike: chain.atmStrike, type: 'CE' });
                           setSymbolMenuOpen(false);
                         }}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#EBFCF7] text-[#008B68] text-xs font-semibold text-left hover:bg-[#D4F6EC] cursor-pointer"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] text-xs font-semibold text-left hover:opacity-90 cursor-pointer"
                       >
                         ← Back to {symbolMeta.displayName} Spot
                       </button>
                     )}
 
                     <div>
-                      <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[#7C7E8C]">
-                        F&O Indices (Option Chain)
+                      <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--nd-muted)]">
+                        F&amp;O Indices (Option Chain)
                       </div>
                       <div className="space-y-0.5">
                         {OPTION_SYMBOL_IDS.map((id) => {
@@ -3920,17 +4030,17 @@ export function GrowwTerminal({
                               key={id}
                               type="button"
                               onClick={() => handleSelectMarketSymbol(id)}
-                              className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs cursor-pointer ${
-                                active ? 'bg-[#EBFCF7] text-[#008B68] font-semibold' : 'hover:bg-[#F8F9FB] text-[#1E2233]'
+                              className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs cursor-pointer transition-colors ${
+                                active ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] font-semibold' : 'hover:bg-[var(--nd-surface-hover)] text-[var(--nd-ink)]'
                               }`}
                             >
                               <div className="text-left">
                                 <div>{SYMBOL_CATALOG[id].shortName}</div>
-                                <div className="text-[10px] text-[#7C7E8C] font-normal">Lot {SYMBOL_CATALOG[id].lotSize}</div>
+                                <div className="text-[10px] text-[var(--nd-muted)] font-normal">Lot {SYMBOL_CATALOG[id].lotSize}</div>
                               </div>
                               <div className="text-right font-mono tabular-nums">
                                 <div>{formatPrice(price)}</div>
-                                <div className={`text-[10px] ${pct >= 0 ? 'text-[#00B386]' : 'text-[#EB5B3C]'}`}>
+                                <div className={`text-[10px] ${pct >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>
                                   {pct >= 0 ? '+' : ''}{pct.toFixed(2)}%
                                 </div>
                               </div>
@@ -3940,9 +4050,9 @@ export function GrowwTerminal({
                       </div>
                     </div>
 
-                    <div className="border-t border-[#ECEDF0] pt-1.5">
-                      <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[#7C7E8C]">
-                        Volatility & Macro Watch
+                    <div className="border-t border-[var(--nd-border)] pt-1.5">
+                      <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--nd-muted)]">
+                        Volatility &amp; Macro Watch
                       </div>
                       <div className="space-y-0.5">
                         {ALL_SYMBOL_IDS.filter((id) => !SYMBOL_CATALOG[id].hasOptions).map((id) => {
@@ -3955,17 +4065,17 @@ export function GrowwTerminal({
                               key={id}
                               type="button"
                               onClick={() => handleSelectMarketSymbol(id)}
-                              className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs cursor-pointer ${
-                                active ? 'bg-[#EEF2FF] text-[#4338CA] font-semibold' : 'hover:bg-[#F8F9FB] text-[#1E2233]'
+                              className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs cursor-pointer transition-colors ${
+                                active ? 'bg-[var(--nd-info-soft)] text-[var(--nd-info)] font-semibold' : 'hover:bg-[var(--nd-surface-hover)] text-[var(--nd-ink)]'
                               }`}
                             >
                               <div className="text-left">
                                 <div>{SYMBOL_CATALOG[id].displayName}</div>
-                                <div className="text-[10px] text-[#7C7E8C] font-normal capitalize">{SYMBOL_CATALOG[id].category}</div>
+                                <div className="text-[10px] text-[var(--nd-muted)] font-normal capitalize">{SYMBOL_CATALOG[id].category}</div>
                               </div>
                               <div className="text-right font-mono tabular-nums">
                                 <div>{formatPrice(price)}</div>
-                                <div className={`text-[10px] ${pct >= 0 ? 'text-[#00B386]' : 'text-[#EB5B3C]'}`}>
+                                <div className={`text-[10px] ${pct >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>
                                   {pct >= 0 ? '+' : ''}{pct.toFixed(2)}%
                                 </div>
                               </div>
@@ -3982,8 +4092,8 @@ export function GrowwTerminal({
                   title={`Chart candle source: ${historySource.replaceAll('_', ' ')}`}
                   className={`rounded px-1.5 py-0.5 text-[9px] font-semibold whitespace-nowrap ${
                     historySource === 'upstox_live' || historySource === 'yahoo_live'
-                      ? 'bg-[#E9F8F2] text-[#008C6A]'
-                      : 'bg-[#FFF5E8] text-[#9A5B00]'
+                      ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
+                      : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'
                   }`}
                 >
                   {selectedInstrument.mode === 'option' && (!liveOptionCandles?.length || liveOptCandlesKey !== activeOptReqKey) ? 'SIMULATED option candles' : historySource === 'upstox_live'
@@ -3999,30 +4109,30 @@ export function GrowwTerminal({
                 type="button"
                 onClick={() => onNavigateTab('algo')}
                 title="Open Algo Desk to review auto-execution and risk settings"
-                className={`rounded border px-1.5 py-0.5 text-[9px] font-bold whitespace-nowrap ${
+                className={`rounded border px-1.5 py-0.5 text-[9px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
                   tradingMode === 'live'
-                    ? algoArmed ? 'border-[#F6C8BF] bg-[#FEF2F0] text-[#C94126]' : 'border-[#E6E9EF] bg-[#F8F9FB] text-[#667085]'
-                    : algoArmed ? 'border-[#BFECE0] bg-[#EBFCF7] text-[#008B68]' : 'border-[#E6E9EF] bg-[#F8F9FB] text-[#667085]'
+                    ? algoArmed ? 'border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]' : 'border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[var(--nd-muted)]'
+                    : algoArmed ? 'border-[var(--nd-accent)]/40 bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[var(--nd-muted)]'
                 }`}
               >
                 {tradingMode === 'paper' ? 'PAPER' : 'LIVE'} · {algoArmed ? 'AUTO ON' : 'AUTO OFF'}
               </button>
               {showSnipperOptionMark && (
-                <span className="px-2 py-0.5 text-[10px] font-semibold text-[#008C6A] bg-[#E9F8F2] rounded whitespace-nowrap shrink-0">
+                <span className="px-2 py-0.5 text-[10px] font-semibold text-[var(--nd-accent)] bg-[var(--nd-accent-soft)] rounded whitespace-nowrap shrink-0">
                   {snipperDateTag} SNIPPER {trackedSnipper?.sniper.toFixed(3)}
                 </span>
               )}
-              <label className="flex items-center gap-1 rounded border border-[#D9DEE7] bg-white px-1.5 py-0.5 text-[9px] text-[#475467] whitespace-nowrap">
+              <label className="flex items-center gap-1 rounded border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] px-1.5 py-0.5 text-[9px] text-[var(--nd-muted)] whitespace-nowrap">
                 SNIPER MODE
-                <select aria-label="Sniper strategy mode" value={sniperSettings.strategyMode} onChange={(event) => setSniperSettings((current) => ({ ...current, strategyMode: event.target.value as SniperStrategySettings['strategyMode'] }))} className="bg-transparent font-semibold text-[#344054] outline-none">
+                <select aria-label="Sniper strategy mode" value={sniperSettings.strategyMode} onChange={(event) => setSniperSettings((current) => ({ ...current, strategyMode: event.target.value as SniperStrategySettings['strategyMode'] }))} className="bg-transparent font-semibold text-[var(--nd-ink)] outline-none cursor-pointer">
                   <option value="AGGRESSIVE">Aggressive</option>
                   <option value="BALANCED">Balanced</option>
                   <option value="CONSERVATIVE">Conservative</option>
                 </select>
               </label>
               <details className="relative shrink-0">
-                <summary className="cursor-pointer list-none rounded border border-[#D9DEE7] bg-white px-2 py-1 text-[9px] font-semibold text-[#475467]">Rules ⚙</summary>
-                <div className="absolute right-0 top-7 z-40 grid w-64 grid-cols-2 gap-2 rounded-lg border border-[#D0D5DD] bg-white p-3 shadow-xl text-[9px]">
+                <summary className="cursor-pointer list-none rounded border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] hover:bg-[var(--nd-surface-hover)] px-2 py-1 text-[9px] font-semibold text-[var(--nd-body)] transition-colors">Rules ⚙</summary>
+                <div className="absolute right-0 top-7 z-40 grid w-64 grid-cols-2 gap-2 rounded-lg border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] p-3 shadow-xl text-[9px] nd-pop-in">
                   {([
                     ['Touch ± points', 'touchTolerancePoints', 0, 20, 0.1],
                     ['Touch tolerance %', 'touchTolerancePercent', 0, 5, 0.01],
@@ -4037,18 +4147,18 @@ export function GrowwTerminal({
                     ['Cooldown seconds', 'cooldownSeconds', 0, 86400, 60],
                     ['Brokerage / order ₹', 'brokeragePerOrderRs', 0, 1000, 1],
                     ['Slippage points', 'slippagePoints', 0, 100, 0.05],
-                  ] as const).map(([label, key, min, max, step]) => <label key={key} className="grid gap-0.5 text-[#667085]">{label}<input type="number" min={min} max={max} step={step} value={sniperSettings[key]} onChange={(event) => {
+                  ] as const).map(([label, key, min, max, step]) => <label key={key} className="grid gap-0.5 text-[var(--nd-muted)]">{label}<input type="number" min={min} max={max} step={step} value={sniperSettings[key]} onChange={(event) => {
                     const next = Number(event.target.value);
                     try { setSniperSettings((current) => resolveSniperStrategySettings({ ...current, [key]: next })); } catch { /* keep last valid saved setting */ }
-                  }} className="w-full rounded border border-[#D0D5DD] px-1.5 py-1 text-[10px] text-[#344054]" /></label>)}
-                  <label className="col-span-2 flex items-center gap-1 text-[#475467]"><input type="checkbox" checked={sniperSettings.wickBasedTouch} onChange={(event) => setSniperSettings((current) => ({ ...current, wickBasedTouch: event.target.checked }))} /> Require wick rejection</label>
-                  <label className="col-span-2 flex items-center gap-1 text-[#475467]"><input type="checkbox" checked={sniperSettings.candleCloseConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, candleCloseConfirmation: event.target.checked }))} /> Require candle close confirmation</label>
-                  <label className="col-span-2 flex items-center gap-1 text-[#475467]"><input type="checkbox" checked={sniperSettings.reclaimRequiresClose} onChange={(event) => setSniperSettings((current) => ({ ...current, reclaimRequiresClose: event.target.checked }))} /> Reclaim must close above level</label>
-                  <label className="col-span-2 flex items-center gap-1 text-[#475467]"><input type="checkbox" checked={sniperSettings.momentumConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, momentumConfirmation: event.target.checked }))} /> Require directional momentum filter</label>
-                  <label className="col-span-2 flex items-center gap-1 text-[#475467]"><input type="checkbox" disabled={sniperSettings.strategyMode === 'CONSERVATIVE'} checked={sniperSettings.strategyMode === 'CONSERVATIVE' || sniperSettings.oppositeMomentumConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, oppositeMomentumConfirmation: event.target.checked }))} /> Confirm opposite option momentum{sniperSettings.strategyMode === 'CONSERVATIVE' ? ' · required' : ''}</label>
-                  <label className="col-span-2 flex items-center gap-1 text-[#475467]"><input type="checkbox" checked={sniperSettings.trailingStopLoss} onChange={(event) => setSniperSettings((current) => ({ ...current, trailingStopLoss: event.target.checked }))} /> Paper trailing stop</label>
-                  <label className="col-span-2 grid gap-0.5 text-[#667085]">Stop-loss method<select value={sniperSettings.stopLossMethod} onChange={(event) => setSniperSettings((current) => ({ ...current, stopLossMethod: event.target.value as SniperStrategySettings['stopLossMethod'] }))} className="rounded border border-[#D0D5DD] px-1.5 py-1 text-[10px] text-[#344054]"><option value="setup_wick">Setup wick</option><option value="sniper_level">SNIPER level + buffer</option><option value="fixed_buffer">Fixed buffer</option></select></label>
-                  <p className="col-span-2 text-[8px] text-[#7C7E8C]">Saved on this browser. Current chart timeframe is used for confirmation.</p>
+                  }} className="nd-input w-full rounded px-1.5 py-1 text-[10px]" /></label>)}
+                  <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.wickBasedTouch} onChange={(event) => setSniperSettings((current) => ({ ...current, wickBasedTouch: event.target.checked }))} /> Require wick rejection</label>
+                  <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.candleCloseConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, candleCloseConfirmation: event.target.checked }))} /> Require candle close confirmation</label>
+                  <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.reclaimRequiresClose} onChange={(event) => setSniperSettings((current) => ({ ...current, reclaimRequiresClose: event.target.checked }))} /> Reclaim must close above level</label>
+                  <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.momentumConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, momentumConfirmation: event.target.checked }))} /> Require directional momentum filter</label>
+                  <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" disabled={sniperSettings.strategyMode === 'CONSERVATIVE'} checked={sniperSettings.strategyMode === 'CONSERVATIVE' || sniperSettings.oppositeMomentumConfirmation} onChange={(event) => setSniperSettings((current) => ({ ...current, oppositeMomentumConfirmation: event.target.checked }))} /> Confirm opposite option momentum{sniperSettings.strategyMode === 'CONSERVATIVE' ? ' · required' : ''}</label>
+                  <label className="col-span-2 flex items-center gap-1 text-[var(--nd-body)]"><input type="checkbox" checked={sniperSettings.trailingStopLoss} onChange={(event) => setSniperSettings((current) => ({ ...current, trailingStopLoss: event.target.checked }))} /> Paper trailing stop</label>
+                  <label className="col-span-2 grid gap-0.5 text-[var(--nd-muted)]">Stop-loss method<select value={sniperSettings.stopLossMethod} onChange={(event) => setSniperSettings((current) => ({ ...current, stopLossMethod: event.target.value as SniperStrategySettings['stopLossMethod'] }))} className="nd-input rounded px-1.5 py-1 text-[10px]"><option value="setup_wick">Setup wick</option><option value="sniper_level">SNIPER level + buffer</option><option value="fixed_buffer">Fixed buffer</option></select></label>
+                  <p className="col-span-2 text-[8px] text-[var(--nd-muted)]">Saved on this browser. Current chart timeframe is used for confirmation.</p>
                 </div>
               </details>
               {selectedInstrument.mode === 'option' && (
@@ -4057,13 +4167,13 @@ export function GrowwTerminal({
                   onClick={() =>
                     setSelectedInstrument({ mode: 'spot', strike: chain.atmStrike, type: 'CE' })
                   }
-                  className="px-2 py-0.5 text-[11px] font-medium text-[#008B68] bg-[#EBFCF7] rounded hover:bg-[#D4F6EC] whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-2 py-0.5 text-[11px] font-medium text-[var(--nd-accent)] bg-[var(--nd-accent-soft)] rounded hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Spot Chart
                 </button>
               )}
 
-              <span className="text-[#E5E7EB]" aria-hidden="true">|</span>
+              <span className="text-[var(--nd-border-strong)]" aria-hidden="true">|</span>
 
               <div className="flex items-center gap-0.5">
                 {TIMEFRAMES.map((tf) => (
@@ -4071,10 +4181,10 @@ export function GrowwTerminal({
                     key={tf}
                     type="button"
                     onClick={() => onTimeframeChange(tf)}
-                    className={`px-2 py-1 text-xs font-mono rounded cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`px-2 py-0.5 text-[11px] font-mono rounded cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                       timeframe === tf
-                        ? 'bg-[#EBFCF7] text-[#008B68] font-semibold'
-                        : 'text-[#44475B] hover:bg-[#F3F4F6]'
+                        ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] font-semibold'
+                        : 'text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
                     }`}
                   >
                     {tf}
@@ -4082,7 +4192,7 @@ export function GrowwTerminal({
                 ))}
               </div>
 
-              <span className="text-[#E5E7EB]" aria-hidden="true">|</span>
+              <span className="text-[var(--nd-border-strong)]" aria-hidden="true">|</span>
 
               {/* Indicators Popover */}
               <div className="relative" ref={indicatorsMenuRef}>
@@ -4091,7 +4201,7 @@ export function GrowwTerminal({
                   onClick={() => setIndicatorsOpen((v) => !v)}
                   title="Show or hide chart layers (I)"
                   aria-label="Show or hide chart layers (I)"
-                  className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-[#44475B] hover:bg-[#F3F4F6] rounded cursor-pointer whitespace-nowrap shrink-0"
+                  className="flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)] rounded cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   <span>Layers</span>
@@ -4099,10 +4209,10 @@ export function GrowwTerminal({
                 </button>
 
                 {indicatorsOpen && (
-                  <div className="absolute top-9 left-0 w-[min(20rem,calc(100vw-1.5rem))] p-2 bg-white border border-[#ECEDF0] rounded-xl shadow-xl z-50 space-y-1.5 text-xs">
-                    <div className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#7C7E8C]">Quick view</div>
+                  <div className="absolute top-8 left-0 w-[min(20rem,calc(100vw-1.5rem))] p-2 bg-[var(--nd-surface)] border border-[var(--nd-border-strong)] rounded-xl shadow-xl z-50 space-y-1.5 text-xs nd-pop-in">
+                    <div className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--nd-muted)]">Quick view</div>
                     {onSetOverlays && (
-                      <div className="p-1 bg-[#F3F4F6] rounded-lg grid grid-cols-2 gap-0.5 text-[10px] font-semibold">
+                      <div className="p-1 bg-[var(--nd-surface-muted)] rounded-lg grid grid-cols-2 gap-0.5 text-[10px] font-semibold">
                         <button
                           type="button"
                           onClick={() => {
@@ -4349,18 +4459,18 @@ export function GrowwTerminal({
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
-              {trackedSnipper && snipperRecord && selectedInstrument.mode === 'spot' && (
+              {ffOppDisplay && selectedInstrument.mode === 'spot' && (
                 <button
                   type="button"
-                  onClick={() => onNavigateTab('algo')}
-                  title="Open Fund Flow Opposite Premium Sniper confirmation settings"
-                  className="hidden xl:flex items-center gap-1.5 rounded-md border border-[#F3D5A6] bg-[#FFFBF3] px-2 py-1 text-[10px] font-semibold text-[#7A4B00] whitespace-nowrap cursor-pointer hover:bg-[#FFF4D6]"
+                  onClick={() => setStrategyDrawerOpen((v) => !v)}
+                  title={`${FUNDFLOW_OPPOSITE_STRATEGY_ID} (${ffOppDisplay.formulaLabel}) · Session ${ffOppDisplay.sessionDate}${ffOppDisplay.expiry ? ` · Expiry ${ffOppDisplay.expiry}` : ''} · Spot FF ${ffOppDisplay.fundFlow} · Prem SNIPPER ${ffOppDisplay.premiumSnipper.toFixed(3)} · Opposite threshold ${ffOppDisplay.oppositeThreshold?.toFixed(3)}`}
+                  className="hidden xl:flex items-center gap-1.5 rounded-md border border-[var(--nd-border)] bg-[var(--nd-amber-soft)] px-2 py-1 text-[10px] font-medium text-[var(--nd-amber)] whitespace-nowrap cursor-pointer hover:opacity-90"
                 >
-                  <span className="font-bold">FF OPP</span>
-                  <span>FF {trackedSnipper.center.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
-                  <span>H2 {trackedSnipper.high2.toLocaleString('en-IN', { maximumFractionDigits: 1 })}</span>
-                  <span>L2 {trackedSnipper.low2.toLocaleString('en-IN', { maximumFractionDigits: 1 })}</span>
-                  <span className="font-normal text-[#8A6500]">CE/PE opposite · +8</span>
+                  <span className="font-semibold">FF OPP · snipper_2611</span>
+                  <span className="font-mono tabular-nums">FF {ffOppDisplay.fundFlow.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
+                  <span className="font-mono tabular-nums">H2 {ffOppDisplay.h2.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                  <span className="font-mono tabular-nums">L2 {ffOppDisplay.l2.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                  <span className="font-mono tabular-nums opacity-85">SN {ffOppDisplay.premiumSnipper.toFixed(2)} (+8)</span>
                 </button>
               )}
               {/* One-Click Fund Flow 3-Layout Explorer (Top: Index, Bottom: CE & PE) */}
@@ -4687,11 +4797,64 @@ export function GrowwTerminal({
             </div>
           </div>
 
-          {/* Chart Body with Left Manual Drawing Toolbar + Optional 1-4 Multi-Chart Grid */}
-          <div className="flex-1 flex min-h-0 bg-white">
-            {/* Sleek Groww/TradingView Vertical Manual Drawing Tools — hidden in Fullscreen Hide-All mode */}
+          {/* Chart Body with Optional Collapsible Watchlist + Drawing Toolbar + Multi-Chart Grid */}
+          <div className="flex-1 flex min-h-0 bg-[var(--nd-surface)]">
+            {watchlistOpen && !fullscreen && (
+              <aside
+                aria-label="Market watchlist"
+                className="hidden md:flex w-44 shrink-0 flex-col border-r border-[var(--nd-border)] bg-[var(--nd-surface-muted)] overflow-y-auto"
+              >
+                <div className="px-2.5 py-2 border-b border-[var(--nd-border)] flex items-center justify-between text-[11px] font-semibold text-[var(--nd-ink)]">
+                  <span>Watchlist</span>
+                  <button
+                    type="button"
+                    onClick={() => setWatchlistOpen(false)}
+                    className="p-0.5 text-[var(--nd-muted)] hover:text-[var(--nd-ink)] cursor-pointer"
+                    aria-label="Close watchlist"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="divide-y divide-[var(--nd-border)]">
+                  {(quotes.length > 0 ? quotes : ALL_SYMBOL_IDS.map((id) => ({
+                    id,
+                    label: SYMBOL_CATALOG[id].shortName,
+                    price: SYMBOL_CATALOG[id].basePrice,
+                    change: 0,
+                    changePct: 0,
+                    switchable: true,
+                    live: false,
+                  }))).map((q) => {
+                    const active = q.id === symbol;
+                    const up = q.change >= 0;
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => handleSelectMarketSymbol(q.id as SymbolId)}
+                        className={`w-full px-2.5 py-2 text-left cursor-pointer transition-colors ${
+                          active ? 'bg-[var(--nd-accent-soft)]' : 'hover:bg-[var(--nd-surface-hover)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-semibold text-[var(--nd-ink)]">{q.label}</span>
+                          {!q.live && <span className="text-[9px] text-[var(--nd-amber)]">prev</span>}
+                        </div>
+                        <div className="mt-0.5 flex items-baseline justify-between font-mono text-[10px] tabular-nums">
+                          <span className="text-[var(--nd-body)]">{formatPrice(q.price)}</span>
+                          <span className={up ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}>
+                            {up ? '+' : ''}{q.changePct.toFixed(2)}%
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </aside>
+            )}
+            {/* Sleek Vertical Manual Drawing Tools — hidden in Fullscreen Hide-All mode */}
             {chartMode === 'engine' && !fullscreen && (
-              <div className="w-[38px] shrink-0 border-r border-[#ECEDF0] bg-white flex flex-col items-center py-2 gap-1 z-20">
+              <div className="w-[38px] shrink-0 border-r border-[var(--nd-border)] bg-[var(--nd-surface)] flex flex-col items-center py-2 gap-1 z-20">
                 {[
                   { id: 'cursor' as const, title: 'Select / pan', Icon: MousePointer2 },
                   { id: 'trendline' as const, title: 'Trend line · click twice', Icon: Slash },
@@ -4734,7 +4897,7 @@ export function GrowwTerminal({
                   </div>
                 )}
 
-                <div className="w-5 border-t border-[#ECEDF0] my-1" />
+                <div className="w-5 border-t border-[var(--nd-border)] my-1" />
 
                 <button
                   type="button"
@@ -4742,7 +4905,7 @@ export function GrowwTerminal({
                   aria-label="Undo last drawing"
                   disabled={drawings.length === 0}
                   onClick={() => persistDrawings(drawings.slice(0, -1))}
-                  className="w-7 h-7 rounded-md flex items-center justify-center text-[#44475B] hover:bg-[#F3F4F6] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                 >
                   <Undo2 className="w-3.5 h-3.5" />
                 </button>
@@ -4755,34 +4918,17 @@ export function GrowwTerminal({
                     persistDrawings([]);
                     setDraftStart(null);
                   }}
-                  className="w-7 h-7 rounded-md flex items-center justify-center text-[#44475B] hover:bg-[#FEF2F0] hover:text-[#EB5B3C] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--nd-body)] hover:bg-[var(--nd-danger-soft)] hover:text-[var(--nd-danger)] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
             )}
 
-            {/* Main Chart Grid (1 to 4 charts at a time, responsive on mobile) */}
-            <FundFlowPhase3Panel compact sessionDate={snipperRecord?.date} />
-            <section aria-label="Trading decision panel" className="border-b border-[#D9E0EA] bg-[#0F172A] px-3 py-2 text-white">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[10px] sm:text-[11px]">
-                <span className="font-semibold tracking-wide text-[#CBD5E1]">DECISION MAP</span>
-                <span className="font-mono tabular-nums"><span className="text-[#94A3B8]">SPOT</span> <strong>{formatPrice(spotPrice)}</strong></span>
-                <span className="font-mono tabular-nums text-[#F97316]"><span className="text-[#FDBA74]">POC / SNIPPER</span> {trackedSnipper ? formatPrice(trackedSnipper.center) : '—'}</span>
-                <span className="font-mono tabular-nums text-[#5EEAD4]"><span className="text-[#99F6E4]">H1</span> {trackedSnipper ? formatPrice(trackedSnipper.high1) : '—'}</span>
-                <span className="font-mono tabular-nums text-[#5EEAD4]"><span className="text-[#99F6E4]">H2</span> {trackedSnipper ? formatPrice(trackedSnipper.high2) : '—'}</span>
-                <span className="font-mono tabular-nums text-[#FDA4AF]"><span className="text-[#FECDD3]">L1</span> {trackedSnipper ? formatPrice(trackedSnipper.low1) : '—'}</span>
-                <span className="font-mono tabular-nums text-[#FDA4AF]"><span className="text-[#FECDD3]">L2</span> {trackedSnipper ? formatPrice(trackedSnipper.low2) : '—'}</span>
-                <span className="ml-auto font-semibold text-[#CBD5E1]">{marketFeedStatus === 'live' ? 'Live feed' : marketFeedStatus === 'polling' ? 'Polling feed' : 'Feed unavailable'}</span>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[#CBD5E1]">
-                <span className={sniperPairResult.readiness.ready ? 'text-[#6EE7B7]' : 'text-[#FCD34D]'}>{sniperPairResult.readiness.ready ? 'CE + PE synchronized' : 'CE + PE waiting'}</span>
-                <span>CE {sniperPairResult.lifecycle.CE}</span><span>PE {sniperPairResult.lifecycle.PE}</span>
-                {latestActionable ? <span className="font-semibold text-[#FDE68A]">Next setup: {latestActionable.optionType} · Entry {formatPrice(latestActionable.optionEntry)} · SL {formatPrice(latestActionable.optionSl)} · Target {formatPrice(latestActionable.optionTarget1)}</span> : <span>{sniperPairResult.readiness.reason}</span>}
-              </div>
-            </section>
+            {/* Chart-First Main Grid (1 to 4 charts, Strategy drawer lives collapsed below) */}
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             <div
-              className={`flex-1 min-w-0 min-h-0 bg-[#D0D5DD] grid gap-px overflow-y-auto md:overflow-hidden ${
+              className={`flex-1 min-w-0 min-h-[260px] bg-[var(--nd-border)] grid gap-px overflow-y-auto md:overflow-hidden ${
                 chartCount === 1
                   ? 'grid-cols-1 grid-rows-1'
                   : chartCount === 2
@@ -4796,39 +4942,39 @@ export function GrowwTerminal({
             >
               <div
                 onMouseDown={() => setActivePaneIndex(0)}
-                className={`flex flex-col min-w-0 min-h-[280px] md:min-h-0 bg-white ${
+                className={`flex flex-col min-w-0 min-h-[280px] md:min-h-0 bg-[var(--nd-surface)] ${
                   chartCount === 3
                     ? fundFlowLayoutActive
                       ? 'md:col-span-2'
                       : 'lg:col-span-2 lg:row-span-2'
                     : ''
-                } ${chartCount > 1 && activePaneIndex === 0 ? 'ring-2 ring-inset ring-[#00B386]' : ''}`}
+                } ${chartCount > 1 && activePaneIndex === 0 ? 'ring-2 ring-inset ring-[var(--nd-accent)]' : ''}`}
               >
                 <div
-                  className={`h-9 px-2.5 border-b border-[#ECEDF0] flex items-center justify-between gap-2 shrink-0 ${
-                    activePaneIndex === 0 && chartCount > 1 ? 'bg-[#EBFCF7]/75' : 'bg-[#FAFBFC]'
+                  className={`h-8 px-2.5 border-b border-[var(--nd-border)] flex items-center justify-between gap-2 shrink-0 ${
+                    activePaneIndex === 0 && chartCount > 1 ? 'bg-[var(--nd-accent-soft)]' : 'bg-[var(--nd-surface-muted)]'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wide shrink-0 ${
-                      chartCount > 1 && activePaneIndex === 0 ? 'bg-[#00B386] text-white' : 'bg-[#E5E7EB] text-[#475467]'
+                      chartCount > 1 && activePaneIndex === 0 ? 'bg-[var(--nd-accent)] text-white' : 'bg-[var(--nd-border)] text-[var(--nd-body)]'
                     }`}>
                       SPOT
                     </span>
-                    <span className="truncate text-xs font-semibold text-[#1E2233]">{activeTitle}</span>
-                    <span className="hidden sm:inline text-[10px] text-[#7C7E8C]">{timeframe} · Engine</span>
+                    <span className="truncate text-xs font-semibold text-[var(--nd-ink)]">{activeTitle}</span>
+                    <span className="hidden sm:inline text-[10px] text-[var(--nd-muted)] whitespace-nowrap">{timeframe} · Engine</span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px] tabular-nums">
-                    <span className={historySource === 'upstox_live' ? 'text-[#008B68]' : 'text-[#946200]'}>
+                    <span className={historySource === 'upstox_live' ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-amber)]'}>
                       {historySource === 'upstox_live' ? 'UPSTOX' : historySource === 'yahoo_live' ? 'YAHOO' : 'SIMULATED'}
                     </span>
-                    {activeBar && <span className="font-semibold text-[#1E2233]">{formatPrice(activeBar.close)}</span>}
+                    {activeBar && <span className="font-semibold text-[var(--nd-ink)]">{formatPrice(activeBar.close)}</span>}
                     {chartCount > 1 && (
-                      <span className="hidden md:inline rounded bg-[#F3F4F6] px-1.5 py-0.5 text-[#667085]">click to focus</span>
+                      <span className="hidden md:inline rounded bg-[var(--nd-surface)] border border-[var(--nd-border)] px-1.5 py-0.5 text-[var(--nd-muted)]">click to focus</span>
                     )}
                   </div>
                 </div>
-                <div className="relative flex-1 min-w-0 min-h-0 bg-white">
+                <div className="relative flex-1 min-w-0 min-h-[240px] bg-[var(--nd-surface)]">
                   {chartMode === 'engine' ? (
                     <>
                       <div ref={chartContainerRef} className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing" />
@@ -4836,6 +4982,22 @@ export function GrowwTerminal({
                         ref={overlayCanvasRef}
                         className="absolute inset-0 w-full h-full pointer-events-none z-10"
                       />
+                      {!loading && activeCandles.length === 0 && (
+                        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[var(--nd-surface)]/95 px-6 text-center">
+                          <AlertTriangle className="h-6 w-6 text-[var(--nd-amber)] mb-2" />
+                          <p className="text-sm font-semibold text-[var(--nd-ink)]">Chart candles unavailable</p>
+                          <p className="mt-1 max-w-md text-xs text-[var(--nd-muted)]">
+                            No verified candles were returned for {activeTitle} ({timeframe}). Source: {historySource ?? 'unavailable'}.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={onRefresh}
+                            className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] px-3 py-1.5 text-xs font-medium text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)] cursor-pointer"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" /> Retry
+                          </button>
+                        </div>
+                      )}
 
                       {/* Floating TradingView-style Drawing Properties Toolbar when a drawing is selected */}
                       {selectedDrawing && activeTool === 'cursor' && (
@@ -5132,8 +5294,8 @@ export function GrowwTerminal({
           </div>
 
           {/* Bottom Groww Time-Range, IST Clock & Price-Scale Mode Footer */}
-          <div className="h-8 px-3 border-t border-[#ECEDF0] bg-white flex items-center justify-between text-[11px] font-mono tabular-nums text-[#44475B]">
-            <div className="flex items-center gap-1.5">
+          <div className="h-8 px-2.5 border-t border-[var(--nd-border)] bg-[var(--nd-surface)] flex items-center justify-between gap-3 overflow-x-auto no-scrollbar whitespace-nowrap text-[11px] font-mono tabular-nums text-[var(--nd-body)]">
+            <div className="flex items-center gap-1 shrink-0">
               {RANGES.map((r) => {
                 const switchesToHourly = (r === '3mo' || r === '6mo' || r === '1y') && (timeframe === '5m' || timeframe === '15m');
                 return (
@@ -5142,10 +5304,10 @@ export function GrowwTerminal({
                     type="button"
                     onClick={() => onRangeChange(r)}
                     title={switchesToHourly ? `Load ${r} of history with 1-hour candles (minute bars are not available that far back)` : `Load ${r} of candle history`}
-                    className={`px-1.5 py-0.5 rounded transition-colors ${
+                    className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer whitespace-nowrap ${
                       range === r
-                        ? 'text-[#008B68] font-semibold bg-[#EBFCF7]'
-                        : 'hover:text-[#1E2233] cursor-pointer'
+                        ? 'text-[var(--nd-accent)] font-semibold bg-[var(--nd-accent-soft)]'
+                        : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
                     }`}
                   >
                     {r}
@@ -5153,28 +5315,28 @@ export function GrowwTerminal({
                 );
               })}
               {frvpPicking && (
-                <span className="ml-2 font-sans text-[#4338CA] font-medium">
+                <span className="ml-2 font-sans text-[var(--nd-info)] font-medium">
                   FRVP: click {frvpAnchorStart === null ? 'start' : 'end'} candle
                 </span>
               )}
               {!frvpPicking && activeTool !== 'cursor' && (
-                <span className="ml-2 font-sans text-[#5367F5] font-medium">
-                  Drawing: {activeTool} (click chart to place)
+                <span className="ml-2 font-sans text-[var(--nd-info)] font-medium">
+                  Drawing: {activeTool}
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2.5 text-[#44475B]">
+            <div className="flex items-center gap-2 text-[var(--nd-muted)] shrink-0">
               <span className="hidden sm:inline">{istClock}</span>
-              <span className="hidden lg:inline" title="Cash continuous trading ends at 15:30 IST. CAS order entry runs until 15:40, then matching continues until 15:45. Non-expiring index options trade through 15:45; expiring index contracts stop at 15:30.">
+              <span className="hidden 2xl:inline" title="Cash continuous trading ends at 15:30 IST. CAS order entry runs until 15:40, then matching continues until 15:45. Non-expiring index options trade through 15:45; expiring index contracts stop at 15:30.">
                 {marketPhase.cash === 'cas'
-                  ? `Cash CAS to 15:40 · index F&O ${marketPhase.indexOptionsOpen ? 'open' : 'closed'}`
+                  ? `Cash CAS to 15:40 · F&O ${marketPhase.indexOptionsOpen ? 'open' : 'closed'}`
                   : marketPhase.cash === 'matching'
-                  ? `CAS matching to 15:45 · index F&O ${marketPhase.indexOptionsOpen ? 'open' : 'closed'}`
+                  ? `CAS matching to 15:45 · F&O ${marketPhase.indexOptionsOpen ? 'open' : 'closed'}`
                   : marketPhase.cash === 'continuous'
                   ? 'Cash continuous · CAS 15:30–15:40'
-                  : 'Cash closed · CAS ended 15:40'}
+                  : 'Cash closed · CAS 15:40'}
               </span>
-              <span className="text-[#E5E7EB] hidden sm:inline" aria-hidden="true">|</span>
+              <span className="text-[var(--nd-border-strong)] hidden sm:inline" aria-hidden="true">|</span>
               <div className="flex items-center gap-0.5 text-[10.5px]">
                 <button
                   type="button"
@@ -5182,8 +5344,8 @@ export function GrowwTerminal({
                   title="Toggle Percentage price scale"
                   className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
                     priceScaleMode === 'pct'
-                      ? 'bg-[#1E2233] text-white font-semibold'
-                      : 'text-[#667085] hover:bg-[#F3F4F6] hover:text-[#1E2233]'
+                      ? 'bg-[var(--nd-ink)] text-[var(--nd-surface)] font-semibold'
+                      : 'text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
                   }`}
                 >
                   %
@@ -5194,8 +5356,8 @@ export function GrowwTerminal({
                   title="Toggle Logarithmic price scale"
                   className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
                     priceScaleMode === 'log'
-                      ? 'bg-[#1E2233] text-white font-semibold'
-                      : 'text-[#667085] hover:bg-[#F3F4F6] hover:text-[#1E2233]'
+                      ? 'bg-[var(--nd-ink)] text-[var(--nd-surface)] font-semibold'
+                      : 'text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
                   }`}
                 >
                   log
@@ -5206,8 +5368,8 @@ export function GrowwTerminal({
                   title="Toggle Auto-fit price scale"
                   className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
                     autoScale
-                      ? 'text-[#008B68] font-semibold bg-[#EBFCF7]'
-                      : 'text-[#667085] hover:bg-[#F3F4F6] hover:text-[#1E2233]'
+                      ? 'text-[var(--nd-accent)] font-semibold bg-[var(--nd-accent-soft)]'
+                      : 'text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
                   }`}
                 >
                   auto
@@ -5215,18 +5377,107 @@ export function GrowwTerminal({
               </div>
             </div>
           </div>
+
+          {/* Collapsible Bottom Strategy & Signals Drawer (keeps chart dominant by default) */}
+          {!fullscreen && (
+            <div className="shrink-0 border-t border-[var(--nd-border)] bg-[var(--nd-surface-muted)]">
+              <button
+                type="button"
+                onClick={() => setStrategyDrawerOpen((v) => !v)}
+                className="w-full h-8 px-3 flex items-center justify-between gap-3 text-[11px] hover:bg-[var(--nd-surface-hover)] cursor-pointer"
+                aria-expanded={strategyDrawerOpen}
+              >
+                <div className="flex items-center gap-3 min-w-0 overflow-x-auto no-scrollbar font-mono tabular-nums whitespace-nowrap">
+                  <span className="font-sans font-semibold text-[var(--nd-ink)]">Strategy &amp; Levels</span>
+                  <span className="text-[var(--nd-muted)]">Spot <b className="text-[var(--nd-ink)]">{formatPrice(spotPrice)}</b></span>
+                  {ffOppDisplay && (
+                    <>
+                      <span className="text-[var(--nd-amber)]">Spot FF <b>{formatPrice(ffOppDisplay.fundFlow)}</b></span>
+                      <span className="text-[var(--nd-muted)]">Prem SNIPPER <b className="text-[var(--nd-ink)]">{ffOppDisplay.premiumSnipper.toFixed(3)}</b></span>
+                      <span className="text-[var(--nd-accent)]">H1 <b>{formatPrice(ffOppDisplay.h1)}</b></span>
+                      <span className="text-[var(--nd-accent)]">H2 <b>{formatPrice(ffOppDisplay.h2)}</b></span>
+                      <span className="text-[var(--nd-danger)]">L2 <b>{formatPrice(ffOppDisplay.l2)}</b></span>
+                      <span className="text-[var(--nd-danger)]">L1 <b>{formatPrice(ffOppDisplay.l1)}</b></span>
+                    </>
+                  )}
+                  {volumeProfile?.poc > 0 && (
+                    <span className="text-[var(--nd-muted)]">POC <b className="text-[var(--nd-ink)]">{formatPrice(volumeProfile.poc)}</b></span>
+                  )}
+                  <span className="font-sans text-[10px] text-[var(--nd-muted)]">
+                    Formula: {selectedFormulaMeta.shortLabel}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 text-[10px] text-[var(--nd-muted)]">
+                  <span className={sniperPairResult.readiness.ready ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-amber)]'}>
+                    {sniperPairResult.readiness.ready ? 'Pair ready' : 'Pair pending'}
+                  </span>
+                  {strategyDrawerOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+                </div>
+              </button>
+              {strategyDrawerOpen && (
+                <div className="max-h-72 overflow-y-auto border-t border-[var(--nd-border)] bg-[var(--nd-surface)] p-3 space-y-3">
+                  {ffOppDisplay && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] border-b border-[var(--nd-border)] pb-2">
+                      <div className="space-y-0.5">
+                        <div className="font-semibold text-[var(--nd-ink)]">
+                          {ffOppDisplay.strategyName} <span className="font-normal text-[var(--nd-muted)]">· {ffOppDisplay.strategyId} · {ffOppDisplay.formulaId}</span>
+                        </div>
+                        <div className="text-[10px] text-[var(--nd-muted)] font-mono tabular-nums">
+                          Session {ffOppDisplay.sessionDate}
+                          {ffOppDisplay.inputDate ? ` (from ${ffOppDisplay.inputDate})` : ''}
+                          {ffOppDisplay.expiry ? ` · Expiry ${ffOppDisplay.expiry}` : ''}
+                          {' · '}Prev close {ffOppDisplay.previousClose.toFixed(2)}
+                          {' · '}Ref CE {ffOppDisplay.cePremium.toFixed(2)} / PE {ffOppDisplay.pePremium.toFixed(2)}
+                          {' · '}Opposite threshold {ffOppDisplay.oppositeThreshold?.toFixed(3)}
+                        </div>
+                      </div>
+                      <span className="text-[10px] text-[var(--nd-muted)]">
+                        CE {sniperPairResult.lifecycle.CE} · PE {sniperPairResult.lifecycle.PE} · {marketFeedStatus === 'live' ? 'Live feed' : marketFeedStatus === 'polling' ? 'Polling feed' : 'Feed unavailable'}
+                      </span>
+                    </div>
+                  )}
+                  <FundFlowPhase3Panel
+                    compact
+                    sessionDate={snipperRecord?.date}
+                    hasPersistedPrep={Boolean(snipperRecord)}
+                    prepExpiry={snipperRecord?.expiry ?? null}
+                    prepFundFlow={snipperRecord?.fundFlow ?? null}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
         </div>
 
-        {/* RIGHT: Clean Groww-Style Dock Drawer */}
+        {/* Desktop Drag Handle to Resize Option Chain Panel */}
+        {!fullscreen && rightPanel !== null && !chainExpanded && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize side panel"
+            onPointerDown={handleStartChainResize}
+            className="hidden md:block w-1 shrink-0 cursor-col-resize bg-transparent hover:bg-[var(--nd-accent)]/40 transition-colors"
+          />
+        )}
+
+        {/* RIGHT: Clean Broker-Style Dock Drawer */}
         {!fullscreen && rightPanel !== null && (
-          <aside className={`${panelWidthClass} shrink-0 bg-white border-l border-[#ECEDF0] flex flex-col transition-[width] duration-200 max-md:w-full max-md:max-w-none max-md:flex-1 max-md:min-h-0 max-md:border-l-0 max-md:border-t ${rightPanel === 'chain' && chainExpanded ? 'shadow-[-16px_0_36px_rgba(15,23,42,0.08)]' : ''}`}>
-            {/* Minimal Single-Title Drawer Header (matches Groww Terminal) */}
-            <div className="h-10 px-4 border-b border-[#ECEDF0] bg-white flex items-center justify-between gap-2 shrink-0">
+          <aside
+            style={
+              !chainExpanded && typeof window !== 'undefined' && window.innerWidth >= 768
+                ? { width: rightPanel === 'chain' && showGreeks ? Math.max(chainWidth, 560) : chainWidth }
+                : undefined
+            }
+            className={`${chainExpanded ? panelWidthClass : 'w-full md:max-w-[62vw]'} shrink-0 bg-[var(--nd-surface)] border-l border-[var(--nd-border)] flex flex-col max-md:w-full max-md:max-w-none max-md:flex-1 max-md:min-h-0 max-md:border-l-0 max-md:border-t`}
+          >
+            {/* Minimal Single-Title Drawer Header */}
+            <div className="h-9 px-3 border-b border-[var(--nd-border)] bg-[var(--nd-surface)] flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-[13px] font-semibold text-[#1E2233] truncate">
+                <h2 className="text-[12.5px] font-semibold text-[var(--nd-ink)] truncate">
                   {rightPanel === 'chain'
                     ? symbolMeta.hasOptions
-                      ? 'Chain'
+                      ? 'Option Chain'
                       : 'Market Info'
                     : rightPanel === 'signals'
                     ? 'Signals & Traps'
@@ -5239,17 +5490,17 @@ export function GrowwTerminal({
                     : 'Trend Strategies'}
                 </h2>
                 {rightPanel === 'signals' && actionableSignals.length > 0 && (
-                  <span className="text-[11px] font-mono text-[#667085] tabular-nums">
+                  <span className="text-[11px] font-mono text-[var(--nd-muted)] tabular-nums">
                     {actionableSignals.length}
                   </span>
                 )}
                 {rightPanel === 'positions' && positions.length > 0 && (
-                  <span className="text-[11px] font-mono text-[#667085] tabular-nums">
+                  <span className="text-[11px] font-mono text-[var(--nd-muted)] tabular-nums">
                     {positions.length}
                   </span>
                 )}
                 {rightPanel === 'orders' && orders.length > 0 && (
-                  <span className="text-[11px] font-mono text-[#667085] tabular-nums">
+                  <span className="text-[11px] font-mono text-[var(--nd-muted)] tabular-nums">
                     {orders.length}
                   </span>
                 )}
@@ -5261,7 +5512,7 @@ export function GrowwTerminal({
                     onClick={loadAccountData}
                     title="Refresh account"
                     aria-label="Refresh account"
-                    className="p-1 text-[#7C7E8C] hover:text-[#1E2233] rounded hover:bg-[#F3F4F6] cursor-pointer"
+                    className="p-1 text-[var(--nd-muted)] hover:text-[var(--nd-ink)] rounded hover:bg-[var(--nd-surface-hover)] cursor-pointer transition-colors"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${accountLoading ? 'animate-spin' : ''}`} />
                   </button>
@@ -5273,10 +5524,10 @@ export function GrowwTerminal({
                     title={chainExpanded ? 'Use compact option chain' : 'Expand option chain'}
                     aria-label={chainExpanded ? 'Collapse option chain' : 'Expand option chain'}
                     aria-pressed={chainExpanded}
-                    className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+                    className={`p-1 rounded-md cursor-pointer transition-colors ${
                       chainExpanded
-                        ? 'bg-[#F0FDF9] text-[#008B68]'
-                        : 'text-[#7C7E8C] hover:bg-[#F3F4F6] hover:text-[#1E2233]'
+                        ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
+                        : 'text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
                     }`}
                   >
                     {chainExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
@@ -5290,30 +5541,30 @@ export function GrowwTerminal({
                   }}
                   title="Collapse panel for wider chart"
                   aria-label="Close panel"
-                  className="p-1 text-[#7C7E8C] hover:text-[#1E2233] rounded hover:bg-[#F3F4F6] cursor-pointer"
+                  className="p-1 text-[var(--nd-muted)] hover:text-[var(--nd-ink)] rounded hover:bg-[var(--nd-surface-hover)] cursor-pointer transition-colors"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
 
-            {/* 1. GROWW OPTION CHAIN (or Market Info card for VIX / Crude / Gold / USDINR) */}
+            {/* 1. OPTION CHAIN (or Market Info card for VIX / Crude / Gold / USDINR) */}
             {rightPanel === 'chain' && !symbolMeta.hasOptions && (
-              <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                <div className="p-3.5 rounded-xl border border-[#ECEDF0] bg-[#F8F9FB] space-y-2">
+              <div className="flex-1 overflow-y-auto p-3 space-y-3">
+                <div className="p-3 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[#1E2233]">{symbolMeta.displayName}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-white border border-[#ECEDF0] text-[10px] uppercase text-[#667085]">
+                    <span className="text-xs font-semibold text-[var(--nd-ink)]">{symbolMeta.displayName}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-[var(--nd-surface)] border border-[var(--nd-border)] text-[10px] uppercase text-[var(--nd-muted)]">
                       {symbolMeta.category}
                     </span>
                   </div>
                   <div className="flex items-baseline gap-2 font-mono tabular-nums">
-                    <span className="text-xl font-bold text-[#1E2233]">{formatPrice(spotPrice)}</span>
-                    <span className={`text-xs font-semibold ${spotChange >= 0 ? 'text-[#00B386]' : 'text-[#EB5B3C]'}`}>
+                    <span className="text-lg font-bold text-[var(--nd-ink)]">{formatPrice(spotPrice)}</span>
+                    <span className={`text-xs font-semibold ${spotChange >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>
                       {spotChange >= 0 ? '+' : ''}{spotChange.toFixed(2)} ({spotChange >= 0 ? '+' : ''}{spotChangePct.toFixed(2)}%)
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#44475B] leading-relaxed">
+                  <p className="text-[11px] text-[var(--nd-body)] leading-relaxed">
                     {symbol === 'INDIAVIX'
                       ? 'Measures expected 30-day NIFTY volatility. Watch before buying options or running algo trades.'
                       : symbol === 'CRUDEOIL'
@@ -5325,7 +5576,7 @@ export function GrowwTerminal({
                 </div>
 
                 {vixRegime && (
-                  <div className={`p-3.5 rounded-xl border ${vixRegime.tone} space-y-1`}>
+                  <div className={`p-3 rounded-lg border ${vixRegime.tone} space-y-1`}>
                     <div className="flex items-center justify-between text-xs font-semibold">
                       <span>{vixRegime.label}</span>
                       <span>{vixRegime.te}</span>
@@ -5334,9 +5585,9 @@ export function GrowwTerminal({
                   </div>
                 )}
 
-                <div className="space-y-2">
-                  <div className="text-[11px] font-semibold text-[#667085] uppercase tracking-wide">
-                    Jump to F&O Option Chain
+                <div className="space-y-1.5">
+                  <div className="text-[10.5px] font-semibold text-[var(--nd-muted)] uppercase tracking-wide">
+                    Jump to F&amp;O Option Chain
                   </div>
                   <div className="grid grid-cols-1 gap-1.5">
                     {OPTION_SYMBOL_IDS.map((id) => (
@@ -5344,10 +5595,10 @@ export function GrowwTerminal({
                         key={id}
                         type="button"
                         onClick={() => onSymbolChange(id)}
-                        className="w-full px-3 py-2 rounded-lg border border-[#ECEDF0] hover:border-[#00B386] hover:bg-[#EBFCF7] flex items-center justify-between text-xs font-semibold text-[#1E2233] cursor-pointer transition-colors"
+                        className="w-full px-3 py-2 rounded-lg border border-[var(--nd-border)] hover:border-[var(--nd-accent)] hover:bg-[var(--nd-accent-soft)] flex items-center justify-between text-xs font-semibold text-[var(--nd-ink)] cursor-pointer transition-colors"
                       >
                         <span>{SYMBOL_CATALOG[id].displayName}</span>
-                        <span className="text-[10px] text-[#008B68]">Open Chain →</span>
+                        <span className="text-[10px] text-[var(--nd-accent)]">Open Chain →</span>
                       </button>
                     ))}
                   </div>
@@ -5357,60 +5608,56 @@ export function GrowwTerminal({
 
             {rightPanel === 'chain' && symbolMeta.hasOptions && (
               <div className="flex-1 flex flex-col min-h-0">
-                {/* Groww-Style Subheader: Index Dropdown + Expiry + Greeks Pill Switch + Settings Gear */}
-                <div className="px-4 py-2.5 border-b border-[#F2F4F7] flex items-center justify-between gap-2 shrink-0">
-                  <div className="flex items-center gap-2 min-w-0">
+                {/* Compact Subheader: Index Dropdown + Expiry + Buy Mode + OI/Greeks + Settings */}
+                <div className="px-3 py-2 border-b border-[var(--nd-border)] bg-[var(--nd-surface)] flex flex-wrap items-center justify-between gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <select
                       value={symbol}
                       onChange={(e) => onSymbolChange(e.target.value as SymbolId)}
                       aria-label="Select Index"
-                      className="text-[13px] font-semibold text-[#1E2233] bg-transparent focus:outline-none cursor-pointer"
+                      className="text-[12.5px] font-semibold text-[var(--nd-ink)] bg-transparent focus:outline-none cursor-pointer"
                     >
                       {OPTION_SYMBOL_IDS.map((id) => (
                         <option key={id} value={id}>{SYMBOL_CATALOG[id].shortName}</option>
                       ))}
                     </select>
-                    <span className="text-[#D0D5DD]" aria-hidden="true">·</span>
-                    <span className="text-[11px] text-[#667085] whitespace-nowrap">
-                      {chain.expiryLabel} · {chain.daysToExpiry} DTE
+                    <span className="text-[var(--nd-border-strong)]" aria-hidden="true">·</span>
+                    <span className="text-[10.5px] text-[var(--nd-muted)] whitespace-nowrap">
+                      {chain.expiryLabel} · {chain.daysToExpiry}D
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <div className="flex items-center gap-0.5 rounded-lg border border-[#D8DCE3] bg-[#F8F9FB] p-0.5" role="group" aria-label="Option chain buy mode">
-                      <span className="px-1 text-[9px] font-semibold uppercase tracking-wide text-[#667085]">Buy</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-0.5 rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] p-0.5" role="group" aria-label="Option chain buy mode">
                       <button
                         type="button"
                         onClick={() => setChainBuyMode('standard')}
                         aria-pressed={chainBuyMode === 'standard'}
                         title="Standard: review contract, lots and price before saving the paper buy"
-                        className={`rounded-md px-2 py-1 text-[10px] font-semibold cursor-pointer ${chainBuyMode === 'standard' ? 'bg-white text-[#1E2233] shadow-sm' : 'text-[#667085]'}`}
-                      >Standard</button>
+                        className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold cursor-pointer transition-colors ${chainBuyMode === 'standard' ? 'bg-[var(--nd-surface)] text-[var(--nd-ink)] shadow-xs' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'}`}
+                      >Std</button>
                       <button
                         type="button"
                         onClick={() => setChainBuyMode('instant')}
                         aria-pressed={chainBuyMode === 'instant'}
-                        title="Instant: place a one-lot paper buy at the freshest ask/LTP"
-                        className={`rounded-md px-2 py-1 text-[10px] font-semibold cursor-pointer ${chainBuyMode === 'instant' ? 'bg-[#00B386] text-white shadow-sm' : 'text-[#667085]'}`}
-                      >Instant</button>
+                        title={`Instant: place a ${oneClickSettings.lots}-lot (${oneClickSettings.lots * activeLotSize} qty) ${oneClickSettings.product} ${oneClickSettings.orderType} paper buy at freshest ask/LTP`}
+                        className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${chainBuyMode === 'instant' ? 'bg-[var(--nd-accent)] text-white shadow-xs' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'}`}
+                      >
+                        1-Click{chainBuyMode === 'instant' || oneClickSettings.lots > 1 ? ` · ${oneClickSettings.lots}L` : ''}
+                      </button>
                     </div>
                     <button
                       type="button"
                       role="switch"
                       aria-checked={showOi}
                       onClick={() => setShowOi((v) => !v)}
-                      title="Show / Hide Put & Call OI columns and bars"
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-semibold border transition-colors cursor-pointer ${
+                      title="Show / Hide Put & Call OI columns and depth bars"
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer ${
                         showOi
-                          ? 'bg-[#EEF2FF] text-[#3730A3] border-[#A5B4FC]'
-                          : 'bg-white text-[#667085] border-[#D0D5DD] hover:bg-[#F8F9FB]'
+                          ? 'bg-[var(--nd-info-soft)] text-[var(--nd-info)] border-[var(--nd-info)]/35'
+                          : 'bg-[var(--nd-surface)] text-[var(--nd-muted)] border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)]'
                       }`}
                     >
                       <span>OI</span>
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          showOi ? 'bg-[#4F46E5]' : 'bg-[#CBD5E1]'
-                        }`}
-                      />
                     </button>
                     <button
                       type="button"
@@ -5418,45 +5665,79 @@ export function GrowwTerminal({
                       aria-checked={showGreeks}
                       onClick={() => setShowGreeks((v) => !v)}
                       title="Toggle Greeks columns (IV, Delta, Theta)"
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-semibold border transition-colors cursor-pointer ${
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer ${
                         showGreeks
-                          ? 'bg-[#1E2233] text-white border-[#1E2233]'
-                          : 'bg-white text-[#44475B] border-[#D0D5DD] hover:bg-[#F8F9FB]'
+                          ? 'bg-[var(--nd-ink)] text-[var(--nd-surface)] border-[var(--nd-ink)]'
+                          : 'bg-[var(--nd-surface)] text-[var(--nd-body)] border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)]'
                       }`}
                     >
                       <span>Greeks</span>
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          showGreeks ? 'bg-[#00D09C]' : 'bg-[#CBD5E1]'
-                        }`}
-                      />
                     </button>
                     <button
                       type="button"
                       onClick={() => setSettingsOpen(true)}
-                      title="Chain settings (M, S, R & Greeks)"
-                      aria-label="Chain settings"
-                      className="p-1.5 rounded-lg text-[#44475B] hover:bg-[#F3F4F6] hover:text-[#1E2233] cursor-pointer"
+                      title="1-Click lots, product, SL/Target & chain settings"
+                      aria-label="1-Click and chain settings"
+                      className={`p-1 rounded-md cursor-pointer transition-colors ${
+                        chainBuyMode === 'instant'
+                          ? 'text-[var(--nd-accent)] bg-[var(--nd-accent-soft)] hover:opacity-90'
+                          : 'text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
+                      }`}
                     >
-                      <Settings className="w-4 h-4" />
+                      <Settings className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
 
-                {/* Compact Put/Call OI Sentiment Strip (hidden when OI toggle is OFF) */}
+                {/* Compact Strike Filter + Jump-to-ATM Bar */}
+                <div className="px-3 py-1.5 border-b border-[var(--nd-border)] bg-[var(--nd-surface-muted)] flex items-center gap-1.5 shrink-0">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={chainStrikeQuery}
+                    onChange={(e) => setChainStrikeQuery(e.target.value)}
+                    placeholder="Filter strike (e.g. 24500)..."
+                    aria-label="Filter option chain strike"
+                    className="nd-input flex-1 min-w-0 rounded-md px-2 py-1 text-[11px] font-mono tabular-nums"
+                  />
+                  {chainStrikeQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setChainStrikeQuery('')}
+                      className="px-1.5 py-1 rounded text-[10px] font-medium text-[var(--nd-muted)] hover:text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)] cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChainStrikeQuery('');
+                      window.requestAnimationFrame(() => {
+                        atmRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      });
+                    }}
+                    title="Jump to At-The-Money (ATM) spot strike"
+                    className="px-2 py-1 rounded-md border border-[var(--nd-accent)]/40 bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] text-[10px] font-semibold cursor-pointer hover:opacity-90 whitespace-nowrap"
+                  >
+                    ATM
+                  </button>
+                </div>
+
+                {/* Compact Put/Call OI Sentiment Strip */}
                 {showOi && (
-                <div className="px-4 py-2 border-b border-[#F2F4F7] bg-white space-y-1 shrink-0">
-                  <div className="flex items-center justify-between text-[10.5px] font-medium">
-                    <span className="text-[#C94126] font-mono tabular-nums">
-                      Call OI {formatOiCompact(chain.totalCallOi)} ({oiSentiment.callPct}%)
+                <div className="px-3 py-1.5 border-b border-[var(--nd-border)] bg-[var(--nd-surface)] space-y-1 shrink-0">
+                  <div className="flex items-center justify-between text-[10px] font-medium">
+                    <span className="text-[var(--nd-danger)] font-mono tabular-nums">
+                      CE {formatOiCompact(chain.totalCallOi)} ({oiSentiment.callPct}%)
                     </span>
                     <span
-                      className={`text-[10.5px] font-semibold ${
+                      className={`text-[10px] font-semibold ${
                         oiSentiment.bias === 'bullish'
-                          ? 'text-[#008B68]'
+                          ? 'text-[var(--nd-accent)]'
                           : oiSentiment.bias === 'bearish'
-                          ? 'text-[#C94126]'
-                          : 'text-[#667085]'
+                          ? 'text-[var(--nd-danger)]'
+                          : 'text-[var(--nd-muted)]'
                       }`}
                     >
                       {oiSentiment.bias === 'bullish'
@@ -5465,11 +5746,11 @@ export function GrowwTerminal({
                         ? 'Call Heavy · Bearish'
                         : 'Balanced'}
                     </span>
-                    <span className="text-[#008B68] font-mono tabular-nums">
-                      Put OI {formatOiCompact(chain.totalPutOi)} ({oiSentiment.putPct}%)
+                    <span className="text-[var(--nd-accent)] font-mono tabular-nums">
+                      PE {formatOiCompact(chain.totalPutOi)} ({oiSentiment.putPct}%)
                     </span>
                   </div>
-                  <div className="w-full h-1 rounded-full overflow-hidden flex bg-[#F2F4F7]">
+                  <div className="w-full h-1.5 rounded-full overflow-hidden flex bg-[var(--nd-surface-hover)]">
                     <div
                       className="h-full bg-[#EB5B3C] transition-all duration-300"
                       style={{ width: `${oiSentiment.callPct}%` }}
@@ -5480,7 +5761,7 @@ export function GrowwTerminal({
                     />
                   </div>
                   {chartCount > 1 && (
-                    <div className="text-[10px] text-[#4338CA] pt-0.5">
+                    <div className="text-[10px] text-[var(--nd-info)] pt-0.5">
                       Click any CE/PE strike to load into pane: <b>{activePaneIndex === 0 ? 'Main' : `P${activePaneIndex + 1}`}</b>
                     </div>
                   )}
@@ -5488,59 +5769,61 @@ export function GrowwTerminal({
                 )}
 
                 {snipperRecord && recentFundflowStrike !== null && (
-                  <div className="flex items-center justify-between gap-2 border-b border-[#E0E7FF] bg-[#F6F8FF] px-4 py-1.5 text-[10.5px] shrink-0">
-                    <span className="font-medium text-[#4353C8]">Fundflow · {snipperDateTag}</span>
-                    <span className="font-mono tabular-nums text-[#344054]">{formatPrice(snipperRecord.fundFlow)}</span>
-                    <span className="font-mono tabular-nums font-medium text-[#4353C8]">Nearest {formatPrice(recentFundflowStrike)}</span>
+                  <div className="flex items-center justify-between gap-2 border-b border-[var(--nd-border)] bg-[var(--nd-amber-soft)] px-3 py-1 text-[10px] shrink-0">
+                    <span className="font-semibold text-[var(--nd-amber)]">Fundflow · {snipperDateTag}</span>
+                    <span className="font-mono tabular-nums text-[var(--nd-ink)]">{formatPrice(snipperRecord.fundFlow)}</span>
+                    <span className="font-mono tabular-nums font-semibold text-[var(--nd-amber)]">Nearest {formatPrice(recentFundflowStrike)}</span>
                   </div>
                 )}
 
                 {instantNotice && (
                   <div
                     role="status"
-                    className={`px-4 py-1.5 text-[10.5px] font-medium border-b shrink-0 ${
+                    className={`px-3 py-1.5 text-[10.5px] font-medium border-b shrink-0 ${
                       instantNotice.ok
-                        ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
-                        : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                        ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] border-[var(--nd-accent)]/30'
+                        : 'bg-[var(--nd-danger-soft)] text-[var(--nd-danger)] border-[var(--nd-danger)]/30'
                     }`}
                   >
                     {instantNotice.text}
                   </div>
                 )}
 
-                {/* Airy Groww Column Headers */}
+                {/* Column Headers + Tabular Strike Matrix with ITM Shading, Inline OI Depth Bars & Hover-Only B/S */}
                 <div className="flex-1 flex flex-col min-h-0 overflow-x-auto">
                   <div className={showGreeks ? (chainExpanded ? (showOi ? 'min-w-[800px]' : 'min-w-[680px]') : showOi ? 'min-w-[610px]' : 'min-w-[480px]') + ' flex-1 flex flex-col min-h-0' : 'flex-1 flex flex-col min-h-0'}>
                     {showGreeks ? (
                       <div
-                        className={`grid ${chainExpanded ? '' : showOi ? 'grid-cols-[42px_40px_42px_66px_74px_92px_74px_66px_42px_40px_42px]' : 'grid-cols-[42px_40px_42px_78px_96px_78px_42px_40px_42px]'} items-center px-2.5 py-2.5 border-b border-[#ECEDF0] text-[10.5px] text-[#7C7E8C] bg-white font-medium shrink-0`}
+                        className={`grid ${chainExpanded ? '' : showOi ? 'grid-cols-[42px_40px_42px_66px_74px_92px_74px_66px_42px_40px_42px]' : 'grid-cols-[42px_40px_42px_78px_96px_78px_42px_40px_42px]'} items-center px-2 py-2 border-b border-[var(--nd-border)] text-[10px] text-[var(--nd-muted)] bg-[var(--nd-surface-muted)] font-semibold uppercase tracking-wide shrink-0`}
                         style={chainExpanded ? { gridTemplateColumns: chainGreeksGridTemplate } : undefined}
                       >
-                        <span className="text-center">Theta</span>
-                        <span className="text-center">Delta</span>
+                        <span className="text-center">Θ</span>
+                        <span className="text-center">Δ</span>
                         <span className="text-center">IV</span>
-                        {showOi && <span className="text-right pr-2">Call OI</span>}
-                        <span className="text-right pr-2">Call LTP</span>
-                        <span className="text-center text-[#1E2233] font-semibold">{chain.expiryLabel}</span>
-                        <span className="text-left pl-2">Put LTP</span>
-                        {showOi && <span className="text-left pl-2">Put OI</span>}
+                        {showOi && <span className="text-right pr-2">CE OI</span>}
+                        <span className="text-right pr-2">CE LTP</span>
+                        <span className="text-center text-[var(--nd-ink)] normal-case font-semibold">{chain.expiryLabel}</span>
+                        <span className="text-left pl-2">PE LTP</span>
+                        {showOi && <span className="text-left pl-2">PE OI</span>}
                         <span className="text-center">IV</span>
-                        <span className="text-center">Delta</span>
-                        <span className="text-center">Theta</span>
+                        <span className="text-center">Δ</span>
+                        <span className="text-center">Θ</span>
                       </div>
                     ) : (
-                      <div className={`grid ${showOi ? 'grid-cols-[1fr_1fr_104px_1fr_1fr]' : 'grid-cols-[1fr_112px_1fr]'} items-center px-3 py-2.5 border-b border-[#ECEDF0] text-[11px] font-medium text-[#7C7E8C] bg-white shrink-0`}>
+                      <div className={`grid ${showOi ? 'grid-cols-[1fr_1fr_100px_1fr_1fr]' : 'grid-cols-[1fr_108px_1fr]'} items-center px-2.5 py-2 border-b border-[var(--nd-border)] text-[10px] font-semibold uppercase tracking-wide text-[var(--nd-muted)] bg-[var(--nd-surface-muted)] shrink-0`}>
                         {showOi && <span className="text-right pr-2">Call OI</span>}
                         <span className="text-right pr-2">Call LTP</span>
-                        <span className="text-center text-[#1E2233] font-semibold">{chain.expiryLabel}</span>
+                        <span className="text-center text-[var(--nd-ink)] normal-case font-semibold">{chain.expiryLabel}</span>
                         <span className="text-left pl-2">Put LTP</span>
                         {showOi && <span className="text-left pl-2">Put OI</span>}
                       </div>
                     )}
 
-                    {/* Spacious Tabular Strikes List */}
-                    <div className="flex-1 overflow-y-auto divide-y divide-[#F4F5F7]">
-                      {chain.rows.map((row, idx) => {
+                    {/* Compact Tabular Strikes List */}
+                    <div className="flex-1 overflow-y-auto divide-y divide-[var(--nd-border)]/70">
+                      {chain.rows
+                        .filter((r) => !chainStrikeQuery.trim() || String(r.strike).includes(chainStrikeQuery.trim()))
+                        .map((row, idx, filteredRows) => {
                         const ceActive =
                           selectedInstrument.mode === 'option' &&
                           selectedInstrument.strike === row.strike &&
@@ -5551,33 +5834,42 @@ export function GrowwTerminal({
                           selectedInstrument.type === 'PE';
                         const cePct = row.ce.changePct ?? 0;
                         const pePct = row.pe.changePct ?? 0;
-                        const ceOiBar = Math.max(5, Math.round((row.ce.oi / maxOi) * 100));
-                        const peOiBar = Math.max(5, Math.round((row.pe.oi / maxOi) * 100));
+                        const ceOiBar = Math.max(3, Math.round((row.ce.oi / maxOi) * 100));
+                        const peOiBar = Math.max(3, Math.round((row.pe.oi / maxOi) * 100));
                         const ceShare = Math.round((row.ce.oi / Math.max(1, row.ce.oi + row.pe.oi)) * 100);
                         const peShare = 100 - ceShare;
                         const isSupport = showMsr && row.strike === supportStrike;
                         const isResist = showMsr && row.strike === resistanceStrike;
                         const isMaxPain = showMsr && row.strike === chain.maxPain;
                         const isRecentFundflow = row.strike === recentFundflowStrike;
+                        const isCeItm = row.strike < spotPrice;
+                        const isPeItm = row.strike > spotPrice;
+                        const showAtmHere =
+                          !chainStrikeQuery.trim()
+                            ? idx === atmInsertIndex
+                            : idx > 0 && filteredRows[idx - 1].strike < spotPrice && row.strike >= spotPrice;
 
                         const rowBg =
                           ceActive || peActive
-                            ? 'bg-[#EBFCF7]'
+                            ? 'bg-[var(--nd-accent-soft)]'
                             : isRecentFundflow
-                            ? 'bg-[#F3F5FF]'
+                            ? 'bg-[var(--nd-amber-soft)]/55'
                             : row.isAtm
-                            ? 'bg-[#FAFBFC]'
-                            : 'hover:bg-[#F9FAFB]';
+                            ? 'bg-[var(--nd-surface-hover)]/65'
+                            : 'hover:bg-[var(--nd-surface-hover)]';
 
                         return (
                           <div key={row.strike}>
-                            {idx === atmInsertIndex && (
-                              <div className="relative flex items-center justify-center py-1 bg-white">
-                                <div className="absolute inset-x-4 h-px bg-[#ECEDF0]" />
-                                <div className="relative px-3 py-1 rounded-md bg-[#1E2233] text-white text-[10.5px] font-mono tabular-nums font-medium shadow-xs">
+                            {showAtmHere && (
+                              <div
+                                ref={atmRowRef}
+                                className="relative flex items-center justify-center py-1 bg-[var(--nd-surface-muted)] nd-divider-glow"
+                              >
+                                <div className="absolute inset-x-3 h-px bg-[var(--nd-accent)]/40" />
+                                <div className="relative px-2.5 py-0.5 rounded-md bg-[var(--nd-ink)] text-[var(--nd-surface)] text-[10.5px] font-mono tabular-nums font-semibold shadow-sm">
                                   {formatPrice(spotPrice)}{' '}
-                                  <span className="opacity-50 mx-1">|</span>
-                                  <span className={spotChange >= 0 ? 'text-[#00D09C]' : 'text-[#FF8A75]'}>
+                                  <span className="opacity-45 mx-1">|</span>
+                                  <span className={spotChange >= 0 ? 'text-[#10B981]' : 'text-[#F87171]'}>
                                     {spotChange >= 0 ? '+' : ''}
                                     {spotChange.toFixed(2)} ({spotChangePct.toFixed(2)}%)
                                   </span>
@@ -5587,36 +5879,37 @@ export function GrowwTerminal({
 
                             {showGreeks ? (
                               <div
-                                className={`group grid ${chainExpanded ? '' : showOi ? 'grid-cols-[42px_40px_42px_66px_74px_92px_74px_66px_42px_40px_42px]' : 'grid-cols-[42px_40px_42px_78px_96px_78px_42px_40px_42px]'} items-center px-2.5 py-2.5 font-mono tabular-nums text-[11px] transition-colors ${rowBg}`}
+                                className={`group grid ${chainExpanded ? '' : showOi ? 'grid-cols-[42px_40px_42px_66px_74px_92px_74px_66px_42px_40px_42px]' : 'grid-cols-[42px_40px_42px_78px_96px_78px_42px_40px_42px]'} items-center px-2 py-1.5 font-mono tabular-nums text-[10.5px] transition-colors ${rowBg}`}
                                 style={chainExpanded ? { gridTemplateColumns: chainGreeksGridTemplate } : undefined}
                               >
-                                <span className="text-center text-[10px] text-[#7C7E8C]">{row.ce.theta.toFixed(1)}</span>
-                                <span className="text-center text-[10px] text-[#44475B]">{row.ce.delta.toFixed(2)}</span>
-                                <span className="text-center text-[10px] text-[#44475B]">{row.ce.iv.toFixed(1)}</span>
+                                <span className="text-center text-[9.5px] text-[var(--nd-muted)]" style={isCeItm ? { backgroundColor: 'var(--nd-itm-ce)' } : undefined}>{row.ce.theta.toFixed(1)}</span>
+                                <span className="text-center text-[9.5px] text-[var(--nd-body)]" style={isCeItm ? { backgroundColor: 'var(--nd-itm-ce)' } : undefined}>{row.ce.delta.toFixed(2)}</span>
+                                <span className="text-center text-[9.5px] text-[var(--nd-body)]" style={isCeItm ? { backgroundColor: 'var(--nd-itm-ce)' } : undefined}>{row.ce.iv.toFixed(1)}</span>
                                 {showOi && (
-                                  <div className="text-right pr-2 leading-tight">
-                                    <div className="text-[11px] text-[#1E2233]">{formatOiCompact(row.ce.oi)}</div>
-                                    <div className="text-[9.5px] text-[#C94126]">{ceShare}%</div>
+                                  <div className="relative text-right pr-2 py-0.5 leading-tight overflow-hidden" style={isCeItm ? { backgroundColor: 'var(--nd-itm-ce)' } : undefined}>
+                                    <span className="nd-oi-bar-ce absolute inset-y-0 right-0 pointer-events-none" style={{ width: `${ceOiBar}%` }} aria-hidden="true" />
+                                    <div className="relative text-[10.5px] text-[var(--nd-ink)]">{formatOiCompact(row.ce.oi)}</div>
+                                    <div className="relative text-[9px] text-[var(--nd-danger)]">{ceShare}%</div>
                                   </div>
                                 )}
-                                <div className="relative flex items-center justify-end pr-2">
+                                <div className="relative flex items-center justify-end pr-2 py-0.5" style={isCeItm ? { backgroundColor: 'var(--nd-itm-ce)' } : undefined}>
                                   <button
                                     type="button"
                                     onClick={() => handleSelectOptionStrike(row.strike, 'CE')}
                                     className="text-right cursor-pointer leading-tight"
                                   >
-                                    <div className="text-[11.5px] font-medium text-[#1E2233]">₹{row.ce.ltp.toFixed(1)}</div>
-                                    <div className={`text-[9.5px] ${cePct >= 0 ? 'text-[#008B68]' : 'text-[#C94126]'}`}>
+                                    <div className="text-[11px] font-medium text-[var(--nd-ink)]">₹{row.ce.ltp.toFixed(1)}</div>
+                                    <div className={`text-[9px] ${cePct >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>
                                       {cePct >= 0 ? '+' : ''}{cePct.toFixed(1)}%
                                     </div>
                                   </button>
-                                  <div className="flex items-center gap-0.5 absolute left-0 bg-white/95 pl-0.5 font-sans">
+                                  <div className="flex items-center gap-0.5 absolute left-0 pl-0.5 font-sans opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-150">
                                     <button
                                       type="button"
                                       title={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} CE`}
                                       aria-label={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} CE`}
                                       onClick={() => handleChainBuy(row.strike, 'CE')}
-                                      className={`w-4 h-4 rounded text-white text-[9px] font-bold cursor-pointer ${chainBuyMode === 'instant' ? 'bg-[#00B386]' : 'bg-[#5367F5]'}`}
+                                      className={`w-4 h-4 rounded text-white text-[9px] font-bold cursor-pointer active:scale-95 transition-transform shadow-sm ${chainBuyMode === 'instant' ? 'bg-[#00B386]' : 'bg-[#4F46E5]'}`}
                                     >
                                       B
                                     </button>
@@ -5624,72 +5917,202 @@ export function GrowwTerminal({
                                       type="button"
                                       title={`Sell ${row.strike} CE`}
                                       onClick={() => openOrderTicket(row.strike, 'CE', 'SELL')}
-                                      className="w-4 h-4 rounded bg-[#EB5B3C] text-white text-[9px] font-bold cursor-pointer"
+                                      className="w-4 h-4 rounded bg-[#EB5B3C] text-white text-[9px] font-bold cursor-pointer active:scale-95 transition-transform shadow-sm"
                                     >
                                       S
                                     </button>
                                   </div>
                                 </div>
 
-                                {/* Center Strike with Groww Dual Strength Bars & Flanking R/S/M/FF */}
+                                {/* Center Strike with Dual OI Bars & Flanking R/S/M/FF */}
+                                <div className="flex flex-col items-center justify-center px-1">
+                                  <span
+                                    className={`text-[11px] font-semibold px-1.5 rounded ${
+                                      isMaxPain
+                                        ? 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'
+                                        : isRecentFundflow
+                                        ? 'bg-[var(--nd-info-soft)] text-[var(--nd-info)]'
+                                        : 'text-[var(--nd-ink)]'
+                                    }`}
+                                  >
+                                    {row.strike.toLocaleString('en-IN')}
+                                  </span>
+                                  <div className="mt-0.5 flex items-center gap-1 w-full justify-center">
+                                    {isResist ? (
+                                      <span className="text-[8px] font-sans font-bold text-[var(--nd-danger)] leading-none">R</span>
+                                    ) : isRecentFundflow ? (
+                                      <span className="text-[8px] font-sans font-bold text-[var(--nd-amber)] leading-none">FF</span>
+                                    ) : (
+                                      <span className="w-2" />
+                                    )}
+                                    {showOi && (
+                                    <div className="w-11 h-[3px] flex items-center gap-0.5">
+                                      <div className="flex-1 h-full flex justify-end bg-[var(--nd-surface-hover)] rounded-l overflow-hidden">
+                                        <span className="h-full bg-[#EB5B3C]" style={{ width: `${ceOiBar}%` }} />
+                                      </div>
+                                      <div className="flex-1 h-full flex justify-start bg-[var(--nd-surface-hover)] rounded-r overflow-hidden">
+                                        <span className="h-full bg-[#00B386]" style={{ width: `${peOiBar}%` }} />
+                                      </div>
+                                    </div>
+                                    )}
+                                    {isSupport ? (
+                                      <span className="text-[8px] font-sans font-bold text-[var(--nd-accent)] leading-none">S</span>
+                                    ) : isMaxPain ? (
+                                      <span className="text-[8px] font-sans font-bold text-[var(--nd-amber)] leading-none">M</span>
+                                    ) : (
+                                      <span className="w-2" />
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="relative flex items-center justify-start pl-2 py-0.5" style={isPeItm ? { backgroundColor: 'var(--nd-itm-pe)' } : undefined}>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectOptionStrike(row.strike, 'PE')}
+                                    className="text-left cursor-pointer leading-tight"
+                                  >
+                                    <div className="text-[11px] font-medium text-[var(--nd-ink)]">₹{row.pe.ltp.toFixed(1)}</div>
+                                    <div className={`text-[9px] ${pePct >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>
+                                      {pePct >= 0 ? '+' : ''}{pePct.toFixed(1)}%
+                                    </div>
+                                  </button>
+                                  <div className="flex items-center gap-0.5 absolute right-0 pr-0.5 font-sans opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-150">
+                                    <button
+                                      type="button"
+                                      title={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} PE`}
+                                      aria-label={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} PE`}
+                                      onClick={() => handleChainBuy(row.strike, 'PE')}
+                                      className={`w-4 h-4 rounded text-white text-[9px] font-bold cursor-pointer active:scale-95 transition-transform shadow-sm ${chainBuyMode === 'instant' ? 'bg-[#00B386]' : 'bg-[#4F46E5]'}`}
+                                    >
+                                      B
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title={`Sell ${row.strike} PE`}
+                                      onClick={() => openOrderTicket(row.strike, 'PE', 'SELL')}
+                                      className="w-4 h-4 rounded bg-[#EB5B3C] text-white text-[9px] font-bold cursor-pointer active:scale-95 transition-transform shadow-sm"
+                                    >
+                                      S
+                                    </button>
+                                  </div>
+                                </div>
+                                {showOi && (
+                                  <div className="relative text-left pl-2 py-0.5 leading-tight overflow-hidden" style={isPeItm ? { backgroundColor: 'var(--nd-itm-pe)' } : undefined}>
+                                    <span className="nd-oi-bar-pe absolute inset-y-0 left-0 pointer-events-none" style={{ width: `${peOiBar}%` }} aria-hidden="true" />
+                                    <div className="relative text-[10.5px] text-[var(--nd-ink)]">{formatOiCompact(row.pe.oi)}</div>
+                                    <div className="relative text-[9px] text-[var(--nd-accent)]">{peShare}%</div>
+                                  </div>
+                                )}
+                                <span className="text-center text-[9.5px] text-[var(--nd-body)]" style={isPeItm ? { backgroundColor: 'var(--nd-itm-pe)' } : undefined}>{row.pe.iv.toFixed(1)}</span>
+                                <span className="text-center text-[9.5px] text-[var(--nd-body)]" style={isPeItm ? { backgroundColor: 'var(--nd-itm-pe)' } : undefined}>{row.pe.delta.toFixed(2)}</span>
+                                <span className="text-center text-[9.5px] text-[var(--nd-muted)]" style={isPeItm ? { backgroundColor: 'var(--nd-itm-pe)' } : undefined}>{row.pe.theta.toFixed(1)}</span>
+                              </div>
+                            ) : (
+                              <div
+                                className={`group grid ${showOi ? 'grid-cols-[1fr_1fr_100px_1fr_1fr]' : 'grid-cols-[1fr_108px_1fr]'} items-center px-2.5 py-1.5 font-mono tabular-nums transition-colors ${rowBg}`}
+                              >
+                                {/* Call OI with Proportional Depth Bar */}
+                                {showOi && (
+                                  <div className="relative text-right pr-2 py-0.5 leading-tight overflow-hidden rounded-l-sm" style={isCeItm ? { backgroundColor: 'var(--nd-itm-ce)' } : undefined}>
+                                    <span className="nd-oi-bar-ce absolute inset-y-0 right-0 pointer-events-none" style={{ width: `${ceOiBar}%` }} aria-hidden="true" />
+                                    <div className="relative text-[11.5px] text-[var(--nd-ink)]">{formatOiCompact(row.ce.oi)}</div>
+                                    <div className="relative text-[9.5px] text-[var(--nd-danger)]">{ceShare}%</div>
+                                  </div>
+                                )}
+
+                                {/* Call LTP + Smooth Hover-Only B/S */}
+                                <div className="relative flex items-center justify-end pr-2 py-0.5" style={isCeItm ? { backgroundColor: 'var(--nd-itm-ce)' } : undefined}>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectOptionStrike(row.strike, 'CE')}
+                                    className="text-right cursor-pointer leading-tight"
+                                  >
+                                    <div className="text-[11.5px] font-medium text-[var(--nd-ink)]">₹{row.ce.ltp.toFixed(1)}</div>
+                                    <div className={`text-[9.5px] ${cePct >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>
+                                      {cePct >= 0 ? '+' : ''}{cePct.toFixed(1)}%
+                                    </div>
+                                  </button>
+                                  <div className="flex items-center gap-0.5 absolute left-0 pl-0.5 font-sans opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-150">
+                                    <button
+                                      type="button"
+                                      title={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} CE`}
+                                      aria-label={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} CE`}
+                                      onClick={() => handleChainBuy(row.strike, 'CE')}
+                                      className={`w-4.5 h-4.5 rounded text-white text-[9.5px] font-bold cursor-pointer active:scale-95 transition-transform shadow-sm ${chainBuyMode === 'instant' ? 'bg-[#00B386] hover:bg-[#009A72]' : 'bg-[#4F46E5] hover:bg-[#4338CA]'}`}
+                                    >
+                                      B
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title={`Sell ${row.strike} CE`}
+                                      onClick={() => openOrderTicket(row.strike, 'CE', 'SELL')}
+                                      className="w-4.5 h-4.5 rounded bg-[#EB5B3C] hover:bg-[#D44A2D] text-white text-[9.5px] font-bold cursor-pointer active:scale-95 transition-transform shadow-sm"
+                                    >
+                                      S
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* Center Strike + Dual Bars */}
                                 <div className="flex flex-col items-center justify-center px-1">
                                   <span
                                     className={`text-[11.5px] font-semibold px-1.5 rounded ${
                                       isMaxPain
-                                        ? 'bg-[#FEF3C7] text-[#9A5B00]'
+                                        ? 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'
                                         : isRecentFundflow
-                                        ? 'bg-[#E0E7FF] text-[#3730A3]'
-                                        : 'text-[#1E2233]'
+                                        ? 'bg-[var(--nd-info-soft)] text-[var(--nd-info)]'
+                                        : 'text-[var(--nd-ink)]'
                                     }`}
                                   >
                                     {row.strike.toLocaleString('en-IN')}
                                   </span>
-                                  <div className="mt-1 flex items-center gap-1 w-full justify-center">
+                                  <div className="mt-0.5 flex items-center gap-1 w-full justify-center">
                                     {isResist ? (
-                                      <span className="text-[8.5px] font-sans font-bold text-[#C94126] leading-none">R</span>
+                                      <span className="text-[8.5px] font-sans font-bold text-[var(--nd-danger)] leading-none">R</span>
                                     ) : isRecentFundflow ? (
-                                      <span className="text-[8px] font-sans font-bold text-[#4338CA] leading-none">FF</span>
+                                      <span className="text-[8px] font-sans font-bold text-[var(--nd-amber)] leading-none">FF</span>
                                     ) : (
-                                      <span className="w-2" />
+                                      <span className="w-2.5" />
                                     )}
                                     {showOi && (
-                                    <div className="w-12 h-[3px] flex items-center gap-0.5">
-                                      <div className="flex-1 h-full flex justify-end bg-[#F2F4F7] rounded-l overflow-hidden">
+                                    <div className="w-11 h-[3px] flex items-center gap-0.5">
+                                      <div className="flex-1 h-full flex justify-end bg-[var(--nd-surface-hover)] rounded-l overflow-hidden">
                                         <span className="h-full bg-[#EB5B3C]" style={{ width: `${ceOiBar}%` }} />
                                       </div>
-                                      <div className="flex-1 h-full flex justify-start bg-[#F2F4F7] rounded-r overflow-hidden">
+                                      <div className="flex-1 h-full flex justify-start bg-[var(--nd-surface-hover)] rounded-r overflow-hidden">
                                         <span className="h-full bg-[#00B386]" style={{ width: `${peOiBar}%` }} />
                                       </div>
                                     </div>
                                     )}
                                     {isSupport ? (
-                                      <span className="text-[8.5px] font-sans font-bold text-[#008B68] leading-none">S</span>
+                                      <span className="text-[8.5px] font-sans font-bold text-[var(--nd-accent)] leading-none">S</span>
                                     ) : isMaxPain ? (
-                                      <span className="text-[8.5px] font-sans font-bold text-[#9A5B00] leading-none">M</span>
+                                      <span className="text-[8.5px] font-sans font-bold text-[var(--nd-amber)] leading-none">M</span>
                                     ) : (
-                                      <span className="w-2" />
+                                      <span className="w-2.5" />
                                     )}
                                   </div>
                                 </div>
 
-                                <div className="relative flex items-center justify-start pl-2">
+                                {/* Put LTP + Smooth Hover-Only B/S */}
+                                <div className="relative flex items-center justify-start pl-2 py-0.5" style={isPeItm ? { backgroundColor: 'var(--nd-itm-pe)' } : undefined}>
                                   <button
                                     type="button"
                                     onClick={() => handleSelectOptionStrike(row.strike, 'PE')}
                                     className="text-left cursor-pointer leading-tight"
                                   >
-                                    <div className="text-[11.5px] font-medium text-[#1E2233]">₹{row.pe.ltp.toFixed(1)}</div>
-                                    <div className={`text-[9.5px] ${pePct >= 0 ? 'text-[#008B68]' : 'text-[#C94126]'}`}>
+                                    <div className="text-[11.5px] font-medium text-[var(--nd-ink)]">₹{row.pe.ltp.toFixed(1)}</div>
+                                    <div className={`text-[9.5px] ${pePct >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>
                                       {pePct >= 0 ? '+' : ''}{pePct.toFixed(1)}%
                                     </div>
                                   </button>
-                                  <div className="flex items-center gap-0.5 absolute right-0 bg-white/95 pr-0.5 font-sans">
+                                  <div className="flex items-center gap-0.5 absolute right-0 pr-0.5 font-sans opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity duration-150">
                                     <button
                                       type="button"
                                       title={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} PE`}
                                       aria-label={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} PE`}
                                       onClick={() => handleChainBuy(row.strike, 'PE')}
-                                      className={`w-4 h-4 rounded text-white text-[9px] font-bold cursor-pointer ${chainBuyMode === 'instant' ? 'bg-[#00B386]' : 'bg-[#5367F5]'}`}
+                                      className={`w-4.5 h-4.5 rounded text-white text-[9.5px] font-bold cursor-pointer active:scale-95 transition-transform shadow-sm ${chainBuyMode === 'instant' ? 'bg-[#00B386] hover:bg-[#009A72]' : 'bg-[#4F46E5] hover:bg-[#4338CA]'}`}
                                     >
                                       B
                                     </button>
@@ -5697,146 +6120,19 @@ export function GrowwTerminal({
                                       type="button"
                                       title={`Sell ${row.strike} PE`}
                                       onClick={() => openOrderTicket(row.strike, 'PE', 'SELL')}
-                                      className="w-4 h-4 rounded bg-[#EB5B3C] text-white text-[9px] font-bold cursor-pointer"
-                                    >
-                                      S
-                                    </button>
-                                  </div>
-                                </div>
-                                {showOi && (
-                                  <div className="text-left pl-2 leading-tight">
-                                    <div className="text-[11px] text-[#1E2233]">{formatOiCompact(row.pe.oi)}</div>
-                                    <div className="text-[9.5px] text-[#008B68]">{peShare}%</div>
-                                  </div>
-                                )}
-                                <span className="text-center text-[10px] text-[#44475B]">{row.pe.iv.toFixed(1)}</span>
-                                <span className="text-center text-[10px] text-[#44475B]">{row.pe.delta.toFixed(2)}</span>
-                                <span className="text-center text-[10px] text-[#7C7E8C]">{row.pe.theta.toFixed(1)}</span>
-                              </div>
-                            ) : (
-                              <div
-                                className={`group grid ${showOi ? 'grid-cols-[1fr_1fr_104px_1fr_1fr]' : 'grid-cols-[1fr_112px_1fr]'} items-center px-3 py-2.5 font-mono tabular-nums transition-colors ${rowBg}`}
-                              >
-                                {/* Call OI */}
-                                {showOi && (
-                                  <div className="text-right pr-2 leading-tight">
-                                    <div className="text-[12px] text-[#1E2233]">{formatOiCompact(row.ce.oi)}</div>
-                                    <div className="text-[10px] text-[#C94126]">{ceShare}% share</div>
-                                  </div>
-                                )}
-
-                                {/* Call LTP + Hover B/S */}
-                                <div className="relative flex items-center justify-end pr-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSelectOptionStrike(row.strike, 'CE')}
-                                    className="text-right cursor-pointer leading-tight"
-                                  >
-                                    <div className="text-[12px] font-medium text-[#1E2233]">₹{row.ce.ltp.toFixed(1)}</div>
-                                    <div className={`text-[10px] ${cePct >= 0 ? 'text-[#008B68]' : 'text-[#C94126]'}`}>
-                                      {cePct >= 0 ? '+' : ''}{cePct.toFixed(1)}%
-                                    </div>
-                                  </button>
-                                  <div className="flex items-center gap-0.5 absolute left-0 bg-white/95 font-sans">
-                                    <button
-                                      type="button"
-                                      title={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} CE`}
-                                      aria-label={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} CE`}
-                                      onClick={() => handleChainBuy(row.strike, 'CE')}
-                                      className={`w-4.5 h-4.5 rounded text-white text-[9.5px] font-bold cursor-pointer ${chainBuyMode === 'instant' ? 'bg-[#00B386] hover:bg-[#009A72]' : 'bg-[#5367F5] hover:bg-[#4354D0]'}`}
-                                    >
-                                      B
-                                    </button>
-                                    <button
-                                      type="button"
-                                      title={`Sell ${row.strike} CE`}
-                                      onClick={() => openOrderTicket(row.strike, 'CE', 'SELL')}
-                                      className="w-4.5 h-4.5 rounded bg-[#EB5B3C] hover:bg-[#D44A2D] text-white text-[9.5px] font-bold cursor-pointer"
+                                      className="w-4.5 h-4.5 rounded bg-[#EB5B3C] hover:bg-[#D44A2D] text-white text-[9.5px] font-bold cursor-pointer active:scale-95 transition-transform shadow-sm"
                                     >
                                       S
                                     </button>
                                   </div>
                                 </div>
 
-                                {/* Center Strike + Groww Dual Bars */}
-                                <div className="flex flex-col items-center justify-center px-1">
-                                  <span
-                                    className={`text-[12px] font-semibold px-1.5 rounded ${
-                                      isMaxPain
-                                        ? 'bg-[#FEF3C7] text-[#9A5B00]'
-                                        : isRecentFundflow
-                                        ? 'bg-[#E0E7FF] text-[#3730A3]'
-                                        : 'text-[#1E2233]'
-                                    }`}
-                                  >
-                                    {row.strike.toLocaleString('en-IN')}
-                                  </span>
-                                  <div className="mt-1 flex items-center gap-1 w-full justify-center">
-                                    {isResist ? (
-                                      <span className="text-[8.5px] font-sans font-bold text-[#C94126] leading-none">R</span>
-                                    ) : isRecentFundflow ? (
-                                      <span className="text-[8px] font-sans font-bold text-[#4338CA] leading-none">FF</span>
-                                    ) : (
-                                      <span className="w-2.5" />
-                                    )}
-                                    {showOi && (
-                                    <div className="w-12 h-[3px] flex items-center gap-0.5">
-                                      <div className="flex-1 h-full flex justify-end bg-[#F2F4F7] rounded-l overflow-hidden">
-                                        <span className="h-full bg-[#EB5B3C]" style={{ width: `${ceOiBar}%` }} />
-                                      </div>
-                                      <div className="flex-1 h-full flex justify-start bg-[#F2F4F7] rounded-r overflow-hidden">
-                                        <span className="h-full bg-[#00B386]" style={{ width: `${peOiBar}%` }} />
-                                      </div>
-                                    </div>
-                                    )}
-                                    {isSupport ? (
-                                      <span className="text-[8.5px] font-sans font-bold text-[#008B68] leading-none">S</span>
-                                    ) : isMaxPain ? (
-                                      <span className="text-[8.5px] font-sans font-bold text-[#9A5B00] leading-none">M</span>
-                                    ) : (
-                                      <span className="w-2.5" />
-                                    )}
-                                  </div>
-                                </div>
-
-                                {/* Put LTP + Hover B/S */}
-                                <div className="relative flex items-center justify-start pl-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSelectOptionStrike(row.strike, 'PE')}
-                                    className="text-left cursor-pointer leading-tight"
-                                  >
-                                    <div className="text-[12px] font-medium text-[#1E2233]">₹{row.pe.ltp.toFixed(1)}</div>
-                                    <div className={`text-[10px] ${pePct >= 0 ? 'text-[#008B68]' : 'text-[#C94126]'}`}>
-                                      {pePct >= 0 ? '+' : ''}{pePct.toFixed(1)}%
-                                    </div>
-                                  </button>
-                                  <div className="flex items-center gap-0.5 absolute right-0 bg-white/95 font-sans">
-                                    <button
-                                      type="button"
-                                      title={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} PE`}
-                                      aria-label={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} PE`}
-                                      onClick={() => handleChainBuy(row.strike, 'PE')}
-                                      className={`w-4.5 h-4.5 rounded text-white text-[9.5px] font-bold cursor-pointer ${chainBuyMode === 'instant' ? 'bg-[#00B386] hover:bg-[#009A72]' : 'bg-[#5367F5] hover:bg-[#4354D0]'}`}
-                                    >
-                                      B
-                                    </button>
-                                    <button
-                                      type="button"
-                                      title={`Sell ${row.strike} PE`}
-                                      onClick={() => openOrderTicket(row.strike, 'PE', 'SELL')}
-                                      className="w-4.5 h-4.5 rounded bg-[#EB5B3C] hover:bg-[#D44A2D] text-white text-[9.5px] font-bold cursor-pointer"
-                                    >
-                                      S
-                                    </button>
-                                  </div>
-                                </div>
-
-                                {/* Put OI */}
+                                {/* Put OI with Proportional Depth Bar */}
                                 {showOi && (
-                                  <div className="text-left pl-2 leading-tight">
-                                    <div className="text-[12px] text-[#1E2233]">{formatOiCompact(row.pe.oi)}</div>
-                                    <div className="text-[10px] text-[#008B68]">{peShare}% share</div>
+                                  <div className="relative text-left pl-2 py-0.5 leading-tight overflow-hidden rounded-r-sm" style={isPeItm ? { backgroundColor: 'var(--nd-itm-pe)' } : undefined}>
+                                    <span className="nd-oi-bar-pe absolute inset-y-0 left-0 pointer-events-none" style={{ width: `${peOiBar}%` }} aria-hidden="true" />
+                                    <div className="relative text-[11.5px] text-[var(--nd-ink)]">{formatOiCompact(row.pe.oi)}</div>
+                                    <div className="relative text-[9.5px] text-[var(--nd-accent)]">{peShare}%</div>
                                   </div>
                                 )}
                               </div>
@@ -5849,14 +6145,14 @@ export function GrowwTerminal({
                 </div>
 
                 {liveChainError && !liveChainLoading && (
-                  <div role="status" className="flex items-center justify-between gap-2 border-t border-[#F2D7A5] bg-[#FFFBEB] px-3.5 py-1.5 text-[10.5px] leading-snug text-[#92400E] shrink-0">
+                  <div role="status" className="flex items-center justify-between gap-2 border-t border-[var(--nd-amber)]/35 bg-[var(--nd-amber-soft)] px-3 py-1.5 text-[10.5px] leading-snug text-[var(--nd-amber)] shrink-0">
                     <span className="min-w-0 truncate">
                       Modelled chain (Upstox session expired).
                     </span>
                     <button
                       type="button"
                       onClick={() => onNavigateTab('snipper')}
-                      className="shrink-0 font-semibold text-[#B45309] hover:underline cursor-pointer"
+                      className="shrink-0 font-semibold text-[var(--nd-amber)] hover:underline cursor-pointer"
                     >
                       Reconnect
                     </button>
@@ -5864,15 +6160,15 @@ export function GrowwTerminal({
                 )}
 
                 {/* Compact Footer: Paper execution and chain context */}
-                <div className="px-3.5 py-2 border-t border-[#ECEDF0] bg-[#FAFBFC] text-[10.5px] flex items-center justify-between gap-2 shrink-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="inline-flex items-center gap-1 rounded bg-[#EBFCF7] px-2 py-0.5 text-[10px] font-semibold text-[#008B68] whitespace-nowrap"><Zap className="w-2.5 h-2.5" />Paper buy enabled</span>
+                <div className="px-3 py-1.5 border-t border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[10px] flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="inline-flex items-center gap-1 rounded bg-[var(--nd-accent-soft)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--nd-accent)] whitespace-nowrap"><Zap className="w-2.5 h-2.5" />Paper ready</span>
                   </div>
-                  <div className="flex items-center gap-2 font-mono text-[10px] text-[#667085] tabular-nums shrink-0">
-                    <span className={isLiveOptionChain ? 'text-[#008B68] font-medium' : 'text-[#667085]'}>
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] text-[var(--nd-muted)] tabular-nums shrink-0">
+                    <span className={isLiveOptionChain ? 'text-[var(--nd-accent)] font-semibold' : 'text-[var(--nd-muted)]'}>
                       {isLiveOptionChain ? 'Live' : 'Model'}
                     </span>
-                    {isLiveOptionChain && <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${marketFeedStatus === 'live' ? 'bg-[#EBFCF7] text-[#008B68]' : 'bg-[#FFF6E5] text-[#946200]'}`} title={marketFeedStatus === 'live' ? 'Upstox WebSocket ticks are updating the option chain.' : marketFeedStatus === 'polling' ? 'Verified Upstox REST quote refresh is updating this chain while websocket authorization is throttled.' : 'Showing the last verified quote while the Upstox WebSocket reconnects.'}>{marketFeedStatus === 'live' ? 'TICK LIVE' : marketFeedStatus === 'polling' ? 'REST LIVE' : 'POLLING'}</span>}
+                    {isLiveOptionChain && <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${marketFeedStatus === 'live' ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'}`} title={marketFeedStatus === 'live' ? 'Upstox WebSocket ticks are updating the option chain.' : marketFeedStatus === 'polling' ? 'Verified Upstox REST quote refresh is updating this chain while websocket authorization is throttled.' : 'Showing the last verified quote while the Upstox WebSocket reconnects.'}>{marketFeedStatus === 'live' ? 'TICK LIVE' : marketFeedStatus === 'polling' ? 'REST LIVE' : 'POLLING'}</span>}
                     <span>·</span>
                     <span>PCR {chain.pcr.toFixed(2)}</span>
                     <span>·</span>
@@ -5884,44 +6180,44 @@ export function GrowwTerminal({
 
             {/* 2. DETECTED BULL/BEAR TRAPS + ACTIONABLE CANDLE PATTERN SIGNALS */}
             {rightPanel === 'signals' && (
-              <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+              <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
                 {detectedTraps.length > 0 && (
-                  <div className="space-y-2 pb-2.5 border-b border-[#ECEDF0]">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-[#1E2233]">
+                  <div className="space-y-1.5 pb-2 border-b border-[var(--nd-border)]">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[var(--nd-ink)]">
                       <span className="inline-flex items-center gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5 text-[#C94126]" />
+                        <AlertTriangle className="w-3.5 h-3.5 text-[var(--nd-danger)]" />
                         Liquidity Traps ({detectedTraps.length})
                       </span>
-                      <span className="text-[10px] font-normal text-[#7C7E8C]">Sweep &amp; Rejection</span>
+                      <span className="text-[10px] font-normal text-[var(--nd-muted)]">Sweep &amp; Rejection</span>
                     </div>
                     {detectedTraps.slice(0, 4).map((trap) => {
                       const isBearTrap = trap.kind === 'bear_trap';
                       return (
                         <div
                           key={trap.id}
-                          className={`p-2.5 rounded-xl border text-[11px] space-y-1.5 ${
+                          className={`p-2 rounded-lg border text-[11px] space-y-1 ${
                             isBearTrap
-                              ? 'bg-[#ECFDF5]/60 border-[#A7F3D0]'
-                              : 'bg-[#FEF2F2]/70 border-[#FECACA]'
+                              ? 'bg-[var(--nd-accent-soft)] border-[var(--nd-accent)]/35'
+                              : 'bg-[var(--nd-danger-soft)] border-[var(--nd-danger)]/35'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className={`font-bold ${isBearTrap ? 'text-[#047857]' : 'text-[#B91C1C]'}`}>
+                            <span className={`font-bold ${isBearTrap ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>
                               {trap.label} · {trap.levelLabel}
                             </span>
-                            <span className="font-mono text-[10px] text-[#475467]">
+                            <span className="font-mono text-[10px] text-[var(--nd-body)]">
                               {trap.wickPct}% wick · {trap.volumeRatio}× vol
                             </span>
                           </div>
-                          <p className="text-[10px] text-[#344054] leading-relaxed">{trap.explanation}</p>
+                          <p className="text-[10px] text-[var(--nd-body)] leading-relaxed">{trap.explanation}</p>
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-mono text-[#667085]">
+                            <span className="text-[10px] font-mono text-[var(--nd-muted)]">
                               {formatIstDateTime(trap.time)}
                             </span>
                             <button
                               type="button"
                               onClick={() => focusBarIndex(trap.barIndex)}
-                              className="px-2 py-0.5 rounded bg-white border border-[#D0D5DD] text-[10px] font-semibold text-[#1E2233] hover:bg-[#F3F4F6] cursor-pointer"
+                              className="nd-btn-secondary px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer"
                             >
                               Jump to Candle
                             </button>
@@ -5932,13 +6228,13 @@ export function GrowwTerminal({
                   </div>
                 )}
 
-                <section className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-2">
+                <section className="rounded-xl border border-[var(--nd-info)]/30 bg-[var(--nd-info-soft)]/50 p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <div className="text-xs font-semibold text-indigo-950">Premium Sniper · PAPER replay</div>
-                    <div className="text-[10px] text-indigo-700">Monitored contracts: {selectedRow.strike} CE/PE · expiry {chain.expiryDate} · Reference inputs: {snipperRecord?.ceStrike} CE / {snipperRecord?.peStrike} PE · completed synchronized candles only</div>
+                      <div className="text-xs font-semibold text-[var(--nd-ink)]">Premium Sniper · PAPER replay</div>
+                      <div className="text-[10px] text-[var(--nd-muted)]">Monitored contracts: {selectedRow.strike} CE/PE · expiry {chain.expiryDate} · Reference inputs: {snipperRecord?.ceStrike} CE / {snipperRecord?.peStrike} PE · completed synchronized candles only</div>
                     </div>
-                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${sniperPairResult.readiness.ready ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold shrink-0 ${sniperPairResult.readiness.ready ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'}`}>
                       {sniperPairResult.readiness.ready
                         ? `${sniperPairResult.readiness.commonBars} synced`
                         : sniperPairLoadState === 'loading'
@@ -5948,62 +6244,62 @@ export function GrowwTerminal({
                             : 'Waiting for synchronized bars'}
                     </span>
                   </div>
-                  {!sniperPairResult.readiness.ready && <p className="text-[10px] leading-relaxed text-[#667085]">{sniperPairResult.readiness.reason}</p>}
+                  {!sniperPairResult.readiness.ready && <p className="text-[10px] leading-relaxed text-[var(--nd-muted)]">{sniperPairResult.readiness.reason}</p>}
                   <div className="grid grid-cols-3 gap-1">
-                    {sniperModeComparisons.map(({ mode, result, replay }) => <div key={mode} className={`rounded border p-1.5 ${mode === sniperSettings.strategyMode ? 'border-indigo-300 bg-indigo-50' : 'border-[#E7E8EF] bg-white'}`}>
-                      <div className="text-[9px] font-semibold text-[#344054]">{mode}</div>
-                      <div className="text-[9px] text-[#667085]">{result.signals.length} signals · {replay.trades.length} trades</div>
-                      <div className={`font-mono text-[10px] font-semibold ${replay.netPnlRs >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>₹{replay.netPnlRs.toFixed(0)}</div>
-                      {mode === 'AGGRESSIVE' && <div className="text-[8px] text-amber-700">OHLC only · no intrabar replay</div>}
+                    {sniperModeComparisons.map(({ mode, result, replay }) => <div key={mode} className={`rounded border p-1.5 ${mode === sniperSettings.strategyMode ? 'border-[var(--nd-info)]/50 bg-[var(--nd-info-soft)]' : 'border-[var(--nd-border)] bg-[var(--nd-surface)]'}`}>
+                      <div className="text-[9px] font-semibold text-[var(--nd-body)]">{mode}</div>
+                      <div className="text-[9px] text-[var(--nd-muted)]">{result.signals.length} signals · {replay.trades.length} trades</div>
+                      <div className={`font-mono text-[10px] font-semibold tabular-nums ${replay.netPnlRs >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>₹{replay.netPnlRs.toFixed(0)}</div>
+                      {mode === 'AGGRESSIVE' && <div className="text-[8px] text-[var(--nd-amber)]">OHLC only · no intrabar replay</div>}
                     </div>)}
                   </div>
-                  <div className="rounded-lg border border-[#DDE2EA] bg-white p-2 space-y-2">
+                  <div className="rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface)] p-2 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[10px] font-semibold text-[#1E2233]">Active Trade Management · PAPER replay</div>
+                      <div className="text-[10px] font-semibold text-[var(--nd-ink)]">Active Trade Management · PAPER replay</div>
                       <div className="flex gap-1">
-                        <select aria-label="Profit protection policy" value={profitPolicy} onChange={(event) => setProfitPolicy(event.target.value as ProfitProtectionPolicy)} className="rounded border border-[#D0D5DD] px-1 py-1 text-[9px] text-[#344054]"><option value="ORIGINAL_FIXED">Fixed SL / targets</option><option value="BREAK_EVEN">Cost-adjusted break-even</option><option value="TARGET_TRAIL">Target trailing</option><option value="ATR_TRAIL">ATR trailing</option><option value="SWING_LOW_TRAIL">Swing-low trailing</option><option value="REVERSAL_EXIT">Momentum deterioration</option></select>
-                        <select aria-label="Opposite-side reversal policy" value={reversalPolicy} onChange={(event) => setReversalPolicy(event.target.value as ReversalPolicy)} className="rounded border border-[#D0D5DD] px-1 py-1 text-[9px] text-[#344054]"><option value="HOLD_EXISTING">Hold existing</option><option value="EXIT_ON_CONFIRMED_REVERSAL">Exit on reversal</option><option value="EXIT_AND_REEVALUATE">Exit + reevaluate</option><option value="EXIT_ON_OWN_INVALIDATION">Own invalidation</option></select>
+                        <select aria-label="Profit protection policy" value={profitPolicy} onChange={(event) => setProfitPolicy(event.target.value as ProfitProtectionPolicy)} className="nd-input rounded px-1 py-1 text-[9px]"><option value="ORIGINAL_FIXED">Fixed SL / targets</option><option value="BREAK_EVEN">Cost-adjusted break-even</option><option value="TARGET_TRAIL">Target trailing</option><option value="ATR_TRAIL">ATR trailing</option><option value="SWING_LOW_TRAIL">Swing-low trailing</option><option value="REVERSAL_EXIT">Momentum deterioration</option></select>
+                        <select aria-label="Opposite-side reversal policy" value={reversalPolicy} onChange={(event) => setReversalPolicy(event.target.value as ReversalPolicy)} className="nd-input rounded px-1 py-1 text-[9px]"><option value="HOLD_EXISTING">Hold existing</option><option value="EXIT_ON_CONFIRMED_REVERSAL">Exit on reversal</option><option value="EXIT_AND_REEVALUATE">Exit + reevaluate</option><option value="EXIT_ON_OWN_INVALIDATION">Own invalidation</option></select>
                       </div>
                     </div>
-                    <details className="text-[9px] text-[#667085]"><summary className="cursor-pointer font-semibold text-[#475467]">Exit thresholds</summary><div className="mt-1 grid grid-cols-3 gap-1">{([['Break-even at R', 'breakEvenAtR', 0.25, 5, 0.25], ['ATR period', 'atrPeriod', 2, 30, 1], ['ATR multiplier', 'atrMultiplier', 0.25, 5, 0.25], ['Swing lookback', 'swingLookback', 1, 20, 1], ['Max holding bars', 'maxHoldingBars', 1, 100, 1]] as const).map(([label, key, min, max, step]) => <label key={key}>{label}<input type="number" min={min} max={max} step={step} value={positionRiskSettings[key]} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value) && value >= min && value <= max) setPositionRiskSettings((current) => ({ ...current, [key]: value })); }} className="w-full rounded border border-[#D0D5DD] px-1 py-0.5 text-[9px] text-[#344054]" /></label>)}</div><p className="mt-1 text-[8px]">Saved in this browser. Stops update after a completed candle and apply on the next candle.</p></details>
-                    {managedSniperReplay.openPosition ? (() => { const position = managedSniperReplay.openPosition!; const oppositeSignal = sniperPairResult.signals.filter((signal) => signal.optionType !== position.side && !signal.provisional).at(-1); return <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[9px] text-[#667085] sm:grid-cols-4"><div><b className="text-[#344054]">{selectedRow.strike} {position.side}</b> · entry {formatIstDateTime(position.entryTime)} @ ₹{position.entryPrice.toFixed(2)}</div><div>Mark ₹{position.currentPrice.toFixed(2)} · net open ₹{position.unrealizedNetPnlRs.toFixed(2)}</div><div>SL ₹{position.initialStop.toFixed(2)} → ₹{position.currentStop.toFixed(2)}{position.breakEvenActive ? ' · BE on' : ''}</div><div>T1 ₹{position.target1.toFixed(2)} · T2 ₹{position.target2.toFixed(2)} · T1 {position.target1Reached ? 'hit' : 'waiting'}</div><div>MFE {position.mfePoints.toFixed(2)} · MAE {position.maePoints.toFixed(2)} points</div><div>Opposite: {oppositeSignal ? `${oppositeSignal.optionType} confirmed ${formatIstDateTime(oppositeSignal.confirmationTime ?? oppositeSignal.timestamp)}` : 'no confirmed reversal'}</div><div>Exit eligible: {position.exitEligible ? 'yes' : 'no'} · reversal eligible: {position.reversalEligible ? 'yes' : 'no'}</div><div>Daily loss budget ₹{Math.max(0, sniperSettings.maximumDailyLossRs + Math.min(0, managedSniperReplay.netPnlRs)).toFixed(0)}</div></div>; })() : <div className="text-[9px] text-[#667085]">No position open at the end of the available replay · {managedSniperReplay.trades.length} completed · {managedSniperReplay.blockedSignals.length} blocked. {managedSniperReplay.trades.at(-1) ? `Last exit: ${managedSniperReplay.trades.at(-1)?.exitReason.replaceAll('_', ' ')} at ${formatIstDateTime(managedSniperReplay.trades.at(-1)!.exitTime)}.` : managedSniperReplay.note}</div>}
-                    {managedSniperReplay.events.length > 0 && <div className="flex flex-wrap gap-1">{managedSniperReplay.events.slice(-8).map((event, index) => <span key={`${event.time}:${event.kind}:${index}`} className={`rounded px-1.5 py-0.5 text-[8px] ${event.kind === 'EXIT' || event.kind === 'REVERSAL_EXIT' ? 'bg-red-50 text-red-700' : event.kind === 'ENTRY' ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700'}`}>{event.kind.replaceAll('_', ' ')} · {formatIstDateTime(event.time)} · ₹{event.price.toFixed(2)}</span>)}</div>}
+                    <details className="text-[9px] text-[var(--nd-muted)]"><summary className="cursor-pointer font-semibold text-[var(--nd-body)]">Exit thresholds</summary><div className="mt-1 grid grid-cols-3 gap-1">{([['Break-even at R', 'breakEvenAtR', 0.25, 5, 0.25], ['ATR period', 'atrPeriod', 2, 30, 1], ['ATR multiplier', 'atrMultiplier', 0.25, 5, 0.25], ['Swing lookback', 'swingLookback', 1, 20, 1], ['Max holding bars', 'maxHoldingBars', 1, 100, 1]] as const).map(([label, key, min, max, step]) => <label key={key}>{label}<input type="number" min={min} max={max} step={step} value={positionRiskSettings[key]} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value) && value >= min && value <= max) setPositionRiskSettings((current) => ({ ...current, [key]: value })); }} className="nd-input w-full rounded px-1 py-0.5 text-[9px]" /></label>)}</div><p className="mt-1 text-[8px]">Saved in this browser. Stops update after a completed candle and apply on the next candle.</p></details>
+                    {managedSniperReplay.openPosition ? (() => { const position = managedSniperReplay.openPosition!; const oppositeSignal = sniperPairResult.signals.filter((signal) => signal.optionType !== position.side && !signal.provisional).at(-1); return <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[9px] text-[var(--nd-muted)] sm:grid-cols-4"><div><b className="text-[var(--nd-body)]">{selectedRow.strike} {position.side}</b> · entry {formatIstDateTime(position.entryTime)} @ ₹{position.entryPrice.toFixed(2)}</div><div>Mark ₹{position.currentPrice.toFixed(2)} · net open ₹{position.unrealizedNetPnlRs.toFixed(2)}</div><div>SL ₹{position.initialStop.toFixed(2)} → ₹{position.currentStop.toFixed(2)}{position.breakEvenActive ? ' · BE on' : ''}</div><div>T1 ₹{position.target1.toFixed(2)} · T2 ₹{position.target2.toFixed(2)} · T1 {position.target1Reached ? 'hit' : 'waiting'}</div><div>MFE {position.mfePoints.toFixed(2)} · MAE {position.maePoints.toFixed(2)} points</div><div>Opposite: {oppositeSignal ? `${oppositeSignal.optionType} confirmed ${formatIstDateTime(oppositeSignal.confirmationTime ?? oppositeSignal.timestamp)}` : 'no confirmed reversal'}</div><div>Exit eligible: {position.exitEligible ? 'yes' : 'no'} · reversal eligible: {position.reversalEligible ? 'yes' : 'no'}</div><div>Daily loss budget ₹{Math.max(0, sniperSettings.maximumDailyLossRs + Math.min(0, managedSniperReplay.netPnlRs)).toFixed(0)}</div></div>; })() : <div className="text-[9px] text-[var(--nd-muted)]">No position open at the end of the available replay · {managedSniperReplay.trades.length} completed · {managedSniperReplay.blockedSignals.length} blocked. {managedSniperReplay.trades.at(-1) ? `Last exit: ${managedSniperReplay.trades.at(-1)?.exitReason.replaceAll('_', ' ')} at ${formatIstDateTime(managedSniperReplay.trades.at(-1)!.exitTime)}.` : managedSniperReplay.note}</div>}
+                    {managedSniperReplay.events.length > 0 && <div className="flex flex-wrap gap-1">{managedSniperReplay.events.slice(-8).map((event, index) => <span key={`${event.time}:${event.kind}:${index}`} className={`rounded px-1.5 py-0.5 text-[8px] ${event.kind === 'EXIT' || event.kind === 'REVERSAL_EXIT' ? 'bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]' : event.kind === 'ENTRY' ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'bg-[var(--nd-info-soft)] text-[var(--nd-info)]'}`}>{event.kind.replaceAll('_', ' ')} · {formatIstDateTime(event.time)} · ₹{event.price.toFixed(2)}</span>)}</div>}
                   </div>
-                  {managedSniperReplay.trades.length > 0 && <div className="grid grid-cols-4 gap-1 rounded bg-white p-1.5 text-center text-[9px]"><div><div className="text-[#7C7E8C]">Managed net</div><b className={managedSniperReplay.netPnlRs >= 0 ? 'text-emerald-700' : 'text-red-700'}>₹{managedSniperReplay.netPnlRs.toFixed(0)}</b></div><div><div className="text-[#7C7E8C]">Trades</div><b>{managedSniperReplay.trades.length}</b></div><div><div className="text-[#7C7E8C]">Max DD</div><b className="text-red-700">₹{managedSniperReplay.maxDrawdownRs.toFixed(0)}</b></div><div><div className="text-[#7C7E8C]">Costs</div><b>₹{(managedSniperReplay.totalBrokerageRs + managedSniperReplay.totalSlippageRs + managedSniperReplay.totalStatutoryChargesRs).toFixed(0)}</b></div></div>}
-                  <div className="grid grid-cols-5 gap-1 rounded-lg bg-white p-2 text-center">
-                    <div><div className="text-[9px] text-[#7C7E8C]">Signals</div><div className="text-[11px] font-mono font-semibold">{sniperPairResult.signals.length}</div></div>
-                    <div><div className="text-[9px] text-[#7C7E8C]">Paper trades</div><div className="text-[11px] font-mono font-semibold">{sniperPairBacktest.trades.length}</div></div>
-                    <div><div className="text-[9px] text-[#7C7E8C]">Net P&amp;L*</div><div className={`text-[11px] font-mono font-semibold ${sniperPairBacktest.netPnlRs >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>₹{sniperPairBacktest.netPnlRs.toFixed(0)}</div></div>
-                    <div><div className="text-[9px] text-[#7C7E8C]">Win rate</div><div className="text-[11px] font-mono font-semibold">{sniperPairBacktest.winRatePct.toFixed(0)}%</div></div>
-                    <div><div className="text-[9px] text-[#7C7E8C]">Max DD</div><div className="text-[11px] font-mono font-semibold text-red-700">₹{sniperPairBacktest.maxDrawdownRs.toFixed(0)}</div></div>
+                  {managedSniperReplay.trades.length > 0 && <div className="grid grid-cols-4 gap-1 rounded border border-[var(--nd-border)] bg-[var(--nd-surface)] p-1.5 text-center text-[9px] font-mono tabular-nums"><div><div className="font-sans text-[var(--nd-muted)]">Managed net</div><b className={managedSniperReplay.netPnlRs >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}>₹{managedSniperReplay.netPnlRs.toFixed(0)}</b></div><div><div className="font-sans text-[var(--nd-muted)]">Trades</div><b className="text-[var(--nd-ink)]">{managedSniperReplay.trades.length}</b></div><div><div className="font-sans text-[var(--nd-muted)]">Max DD</div><b className="text-[var(--nd-danger)]">₹{managedSniperReplay.maxDrawdownRs.toFixed(0)}</b></div><div><div className="font-sans text-[var(--nd-muted)]">Costs</div><b className="text-[var(--nd-ink)]">₹{(managedSniperReplay.totalBrokerageRs + managedSniperReplay.totalSlippageRs + managedSniperReplay.totalStatutoryChargesRs).toFixed(0)}</b></div></div>}
+                  <div className="grid grid-cols-5 gap-1 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface)] p-2 text-center font-mono tabular-nums">
+                    <div><div className="font-sans text-[9px] text-[var(--nd-muted)]">Signals</div><div className="text-[11px] font-semibold text-[var(--nd-ink)]">{sniperPairResult.signals.length}</div></div>
+                    <div><div className="font-sans text-[9px] text-[var(--nd-muted)]">Paper trades</div><div className="text-[11px] font-semibold text-[var(--nd-ink)]">{sniperPairBacktest.trades.length}</div></div>
+                    <div><div className="font-sans text-[9px] text-[var(--nd-muted)]">Net P&amp;L*</div><div className={`text-[11px] font-semibold ${sniperPairBacktest.netPnlRs >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>₹{sniperPairBacktest.netPnlRs.toFixed(0)}</div></div>
+                    <div><div className="font-sans text-[9px] text-[var(--nd-muted)]">Win rate</div><div className="text-[11px] font-semibold text-[var(--nd-ink)]">{sniperPairBacktest.winRatePct.toFixed(0)}%</div></div>
+                    <div><div className="font-sans text-[9px] text-[var(--nd-muted)]">Max DD</div><div className="text-[11px] font-semibold text-[var(--nd-danger)]">₹{sniperPairBacktest.maxDrawdownRs.toFixed(0)}</div></div>
                   </div>
                   {sniperPairBacktest.trades.slice(-4).reverse().map((trade) => {
                     const sourceSignal = sniperPairResult.signals.find((signal) => signal.id === trade.signalId);
-                    return <div key={`${trade.signalId}:${trade.entryTime}`} className="rounded-lg border border-[#E7E8EF] bg-white p-2 text-[9px] text-[#667085]">
-                      <div className="flex items-center justify-between gap-1 font-semibold text-[#344054]">
+                    return <div key={`${trade.signalId}:${trade.entryTime}`} className="rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface)] p-2 text-[9px] text-[var(--nd-muted)]">
+                      <div className="flex items-center justify-between gap-1 font-semibold text-[var(--nd-body)]">
                         <span>{sourceSignal?.strike ?? selectedRow.strike} {trade.optionType} · {trade.exitReason.toUpperCase()}</span>
-                        <span className={trade.netPnlRs >= 0 ? 'text-emerald-700' : 'text-red-700'}>₹{trade.netPnlRs.toFixed(0)}</span>
+                        <span className={trade.netPnlRs >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}>₹{trade.netPnlRs.toFixed(0)}</span>
                       </div>
                       <div>Entry {formatIstDateTime(trade.entryTime)} ₹{trade.entryPrice.toFixed(2)}</div>
                       <div>Exit {formatIstDateTime(trade.exitTime)} ₹{trade.exitPrice.toFixed(2)} · MFE {trade.mfePoints.toFixed(2)} · MAE {trade.maePoints.toFixed(2)}</div>
                     </div>;
                   })}
                   {sniperPairResult.signals.slice(-8).reverse().map((signal) => (
-                    <div key={signal.id} className="rounded-lg border border-[#E7E8EF] bg-white p-2 space-y-1.5">
+                    <div key={signal.id} className="rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface)] p-2 space-y-1.5">
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-[10px] font-semibold text-[#1E2233]">{signal.type.replaceAll('_', ' ')}</span>
-                        <span className="flex items-center gap-1"><span className={`rounded px-1.5 py-0.5 text-[8px] font-semibold ${signal.type === 'SNIPER_INVALIDATED' ? 'bg-red-100 text-red-800' : signal.provisional ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'}`}>{signal.type === 'SNIPER_INVALIDATED' ? 'INVALIDATED' : signal.provisional ? 'EARLY WARNING' : 'CONFIRMED'}</span><span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${signal.optionType === 'CE' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>BUY {signal.optionType} · {signal.strike}</span></span>
+                        <span className="text-[10px] font-semibold text-[var(--nd-ink)]">{signal.type.replaceAll('_', ' ')}</span>
+                        <span className="flex items-center gap-1"><span className={`rounded px-1.5 py-0.5 text-[8px] font-semibold ${signal.type === 'SNIPER_INVALIDATED' ? 'bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]' : signal.provisional ? 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]' : 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'}`}>{signal.type === 'SNIPER_INVALIDATED' ? 'INVALIDATED' : signal.provisional ? 'EARLY WARNING' : 'CONFIRMED'}</span><span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${signal.optionType === 'CE' ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]'}`}>BUY {signal.optionType} · {signal.strike}</span></span>
                       </div>
-                      <div className="text-[9px] text-[#667085]">Setup {formatIstDateTime(signal.setupDetectedAt)} · candle {formatIstDateTime(signal.setupCandleOpenTime)} · {signal.provisional ? `PROVISIONAL tick ${formatIstDateTime(signal.timestamp)}` : `confirmed ${formatIstDateTime(signal.confirmationTime ?? signal.timestamp)} · delay ${signal.confirmationDelaySeconds}s`} · {signal.expiry} · SNIPER {signal.sniperLevel.toFixed(2)}</div>
-                      <p className="text-[10px] leading-relaxed text-[#344054]">{signal.confirmationReason}</p>
+                      <div className="text-[9px] text-[var(--nd-muted)]">Setup {formatIstDateTime(signal.setupDetectedAt)} · candle {formatIstDateTime(signal.setupCandleOpenTime)} · {signal.provisional ? `PROVISIONAL tick ${formatIstDateTime(signal.timestamp)}` : `confirmed ${formatIstDateTime(signal.confirmationTime ?? signal.timestamp)} · delay ${signal.confirmationDelaySeconds}s`} · {signal.expiry} · SNIPER {signal.sniperLevel.toFixed(2)}</div>
+                      <p className="text-[10px] leading-relaxed text-[var(--nd-body)]">{signal.confirmationReason}</p>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[9px] text-[#667085]">Spot trigger ₹{signal.triggerPrice.toFixed(2)} · Spot SL ₹{signal.invalidationLevel.toFixed(2)} · Spot T1 ₹{signal.target1Price.toFixed(2)} · Spot T2 ₹{signal.targetPrice.toFixed(2)} · opposite {signal.oppositeOption.optionType} {signal.oppositeOption.changePct3Bars.toFixed(1)}%</span>
-                        <button type="button" onClick={() => jumpToSniperPairSignal(signal)} className="shrink-0 rounded bg-[#F3F4F6] px-2 py-1 text-[9px] font-semibold text-[#344054] hover:bg-[#E5E7EB]">Jump</button>
+                        <span className="text-[9px] text-[var(--nd-muted)]">Spot trigger ₹{signal.triggerPrice.toFixed(2)} · Spot SL ₹{signal.invalidationLevel.toFixed(2)} · Spot T1 ₹{signal.target1Price.toFixed(2)} · Spot T2 ₹{signal.targetPrice.toFixed(2)} · opposite {signal.oppositeOption.optionType} {signal.oppositeOption.changePct3Bars.toFixed(1)}%</span>
+                        <button type="button" onClick={() => jumpToSniperPairSignal(signal)} className="nd-btn-secondary shrink-0 rounded px-2 py-1 text-[9px] font-semibold cursor-pointer">Jump</button>
                       </div>
                     </div>
                   ))}
-                  {sniperPairResult.readiness.ready && sniperPairResult.signals.length === 0 && <p className="text-[10px] text-[#667085]">No confirmed synchronized setup on the completed candles.</p>}
-                  <p className="text-[9px] leading-relaxed text-[#7C7E8C]">Replay: next candle open, 0.10 point slippage each way, ₹30 per order; estimated NSE exchange, SEBI, stamp duty, STT and GST charges are deducted separately. Same-bar stop/target resolves to stop. Broker rounding may differ; historical results are not a guarantee.</p>
+                  {sniperPairResult.readiness.ready && sniperPairResult.signals.length === 0 && <p className="text-[10px] text-[var(--nd-muted)]">No confirmed synchronized setup on the completed candles.</p>}
+                  <p className="text-[9px] leading-relaxed text-[var(--nd-muted)]">Replay: next candle open, 0.10 point slippage each way, ₹30 per order; estimated NSE exchange, SEBI, stamp duty, STT and GST charges are deducted separately. Same-bar stop/target resolves to stop. Broker rounding may differ; historical results are not a guarantee.</p>
                 </section>
 
                 {actionableSignals.length === 0 ? (
@@ -6016,40 +6312,40 @@ export function GrowwTerminal({
                     return (
                       <div
                         key={sig.id}
-                        className="p-3 rounded-xl border border-[#ECEDF0] bg-white hover:border-[#D0D5DD] transition-colors space-y-2"
+                        className="nd-card-interactive p-3 rounded-xl space-y-2"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <div className="text-xs font-semibold text-[#1E2233]">{sig.pattern}</div>
-                            <div className="text-[10px] text-[#7C7E8C] font-mono">
+                            <div className="text-xs font-semibold text-[var(--nd-ink)]">{sig.pattern}</div>
+                            <div className="text-[10px] text-[var(--nd-muted)] font-mono">
                               HISTORICAL SIGNAL · setup {formatIstDateTime(sig.time)} · eligible {formatIstDateTime(sig.optionEntryTime)} · exact option candle
                             </div>
                           </div>
                           <span
                             className={`px-2 py-0.5 rounded text-[11px] font-mono font-semibold ${
-                              isCe ? 'bg-[#EBFCF7] text-[#008B68]' : 'bg-[#FEF2F0] text-[#C94126]'
+                              isCe ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]'
                             }`}
                           >
                             {sig.strike} {sig.optionType}
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums bg-[#F8F9FB] rounded-lg p-2">
+                        <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums bg-[var(--nd-surface-muted)] rounded-lg p-2">
                           <div>
-                            <div className="text-[#7C7E8C] font-sans">Entry</div>
-                            <div className="font-semibold text-[#1E2233]">₹{sig.optionEntry.toFixed(1)}</div>
+                            <div className="text-[var(--nd-muted)] font-sans">Entry</div>
+                            <div className="font-semibold text-[var(--nd-ink)]">₹{sig.optionEntry.toFixed(1)}</div>
                           </div>
                           <div>
-                            <div className="text-[#7C7E8C] font-sans">SL</div>
-                            <div className="font-semibold text-[#EB5B3C]">₹{sig.optionSl.toFixed(1)}</div>
+                            <div className="text-[var(--nd-muted)] font-sans">SL</div>
+                            <div className="font-semibold text-[var(--nd-danger)]">₹{sig.optionSl.toFixed(1)}</div>
                           </div>
                           <div>
-                            <div className="text-[#7C7E8C] font-sans">Target</div>
-                            <div className="font-semibold text-[#00B386]">₹{sig.optionTarget1.toFixed(1)}</div>
+                            <div className="text-[var(--nd-muted)] font-sans">Target</div>
+                            <div className="font-semibold text-[var(--nd-accent)]">₹{sig.optionTarget1.toFixed(1)}</div>
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between text-[10px] text-[#7C7E8C] font-mono tabular-nums">
+                        <div className="flex items-center justify-between text-[10px] text-[var(--nd-muted)] font-mono tabular-nums">
                           <span>Risk ₹{sig.riskRsPerLot}/lot ({sig.lotSize})</span>
                           <span>Δ {sig.delta} · 1:{sig.rrRatio}</span>
                         </div>
@@ -6058,7 +6354,7 @@ export function GrowwTerminal({
                           <button
                             type="button"
                             onClick={() => focusBarIndex(sig.barIndex)}
-                            className="py-1.5 text-[11px] font-medium text-[#44475B] bg-[#F3F4F6] hover:bg-[#E5E7EB] rounded-lg cursor-pointer"
+                            className="nd-btn-secondary py-1.5 text-[11px] font-medium rounded-lg cursor-pointer"
                           >
                             View Chart
                           </button>
@@ -6071,10 +6367,8 @@ export function GrowwTerminal({
                                 signalReason: `${sig.pattern} (${sig.optionType})`,
                               })
                             }
-                            className={`py-1.5 text-[11px] font-semibold text-white rounded-lg cursor-pointer ${
-                              isCe
-                                ? 'bg-[#00B386] hover:bg-[#009E76]'
-                                : 'bg-[#EB5B3C] hover:bg-[#D54B2E]'
+                            className={`py-1.5 text-[11px] font-semibold text-white rounded-lg cursor-pointer transition-opacity hover:opacity-90 ${
+                              isCe ? 'bg-[var(--nd-accent)]' : 'bg-[var(--nd-danger)]'
                             }`}
                           >
                             Trade {sig.optionType}
@@ -6089,24 +6383,24 @@ export function GrowwTerminal({
 
             {/* 3. LIVE UPSTOX POSITIONS */}
             {rightPanel === 'positions' && (
-              <div className="flex-1 overflow-y-auto p-3.5 space-y-2">
+              <div className="flex-1 overflow-y-auto p-3 space-y-2">
                 {positions.length === 0 ? (
                   <div className="py-10 text-center space-y-1">
-                    <p className="text-xs font-medium text-[#1E2233]">No open Upstox positions</p>
-                    <p className="text-[11px] text-[#7C7E8C]">
+                    <p className="text-xs font-medium text-[var(--nd-ink)]">No open Upstox positions</p>
+                    <p className="text-[11px] text-[var(--nd-muted)]">
                       Trades placed from the Chain or Signals panel will appear live here.
                     </p>
                   </div>
                 ) : (
                   positions.map((p) => (
-                    <div key={`${p.instrumentToken}-${p.product}`} className="p-3 rounded-lg border border-[#ECEDF0] space-y-1">
-                      <div className="flex justify-between text-xs font-semibold text-[#1E2233]">
+                    <div key={`${p.instrumentToken}-${p.product}`} className="nd-card-interactive p-3 rounded-lg space-y-1">
+                      <div className="flex justify-between text-xs font-semibold text-[var(--nd-ink)]">
                         <span className="truncate">{p.tradingSymbol}</span>
-                        <span className={p.pnl >= 0 ? 'text-[#00B386]' : 'text-[#EB5B3C]'}>
+                        <span className={`font-mono tabular-nums ${p.pnl >= 0 ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>
                           {formatInr(p.pnl)}
                         </span>
                       </div>
-                      <div className="flex justify-between text-[11px] font-mono text-[#7C7E8C] tabular-nums">
+                      <div className="flex justify-between text-[11px] font-mono text-[var(--nd-muted)] tabular-nums">
                         <span>Qty {p.quantity} ({p.product})</span>
                         <span>Avg fill ₹{p.averagePrice.toFixed(2)} · Current LTP ₹{p.lastPrice.toFixed(2)}</span>
                       </div>
@@ -6118,44 +6412,44 @@ export function GrowwTerminal({
 
             {/* 4. LIVE UPSTOX ORDER BOOK */}
             {rightPanel === 'orders' && (
-              <div className="flex min-h-0 flex-1 flex-col bg-[#F7F8FA]">
-                <div className="shrink-0 border-b border-[#E8EBF0] bg-white px-4 pt-3 pb-3">
-                  <div className="mb-3 flex items-end justify-between gap-3">
+              <div className="flex min-h-0 flex-1 flex-col bg-[var(--nd-canvas)]">
+                <div className="shrink-0 border-b border-[var(--nd-border)] bg-[var(--nd-surface)] px-3.5 pt-2.5 pb-2.5">
+                  <div className="mb-2.5 flex items-end justify-between gap-3">
                     <div>
-                      <h3 className="text-sm font-semibold tracking-[-0.02em] text-[#1E2233]">Today’s order book</h3>
-                      <p className="mt-0.5 text-[11px] text-[#7C7E8C]">Broker updates automatically while this panel is open.</p>
+                      <h3 className="text-xs font-semibold tracking-[-0.01em] text-[var(--nd-ink)]">Today’s order book</h3>
+                      <p className="mt-0.5 text-[10.5px] text-[var(--nd-muted)]">Broker updates automatically while this panel is open.</p>
                     </div>
-                    <span className={`shrink-0 text-[10px] font-medium ${orderStreamState === 'live' ? 'text-[#087A55]' : orderStreamState === 'connecting' || orderStreamState === 'reconnecting' || accountLoading ? 'text-[#5367F5]' : accountError ? 'text-[#B63C2B]' : 'text-[#946200]'}`}>
+                    <span className={`shrink-0 text-[10px] font-medium ${orderStreamState === 'live' ? 'text-[var(--nd-accent)]' : orderStreamState === 'connecting' || orderStreamState === 'reconnecting' || accountLoading ? 'text-[var(--nd-info)]' : accountError ? 'text-[var(--nd-danger)]' : 'text-[var(--nd-amber)]'}`}>
                       {orderStreamState === 'live' ? 'Live updates' : orderStreamState === 'connecting' ? 'Connecting…' : orderStreamState === 'reconnecting' ? 'Reconnecting…' : accountError ? 'Needs attention' : 'Polling fallback'}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 divide-x divide-[#E8EBF0] rounded-lg border border-[#E8EBF0] bg-[#FBFCFD]">
+                  <div className="grid grid-cols-3 divide-x divide-[var(--nd-border)] rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface-muted)]">
                     {[
-                      { label: 'Orders', value: orderCounts.all, tone: 'text-[#1E2233]' },
-                      { label: 'Active', value: orderCounts.active, tone: 'text-[#946200]' },
-                      { label: 'Complete', value: orderCounts.complete, tone: 'text-[#087A55]' },
+                      { label: 'Orders', value: orderCounts.all, tone: 'text-[var(--nd-ink)]' },
+                      { label: 'Active', value: orderCounts.active, tone: 'text-[var(--nd-amber)]' },
+                      { label: 'Complete', value: orderCounts.complete, tone: 'text-[var(--nd-accent)]' },
                     ].map((item) => (
-                      <div key={item.label} className="px-3 py-2">
-                        <div className="text-[10px] text-[#8791A1]">{item.label}</div>
-                        <div className={`mt-0.5 text-lg font-semibold leading-none tabular-nums ${item.tone}`}>{item.value}</div>
+                      <div key={item.label} className="px-2.5 py-1.5">
+                        <div className="text-[10px] text-[var(--nd-muted)]">{item.label}</div>
+                        <div className={`mt-0.5 text-base font-semibold leading-none font-mono tabular-nums ${item.tone}`}>{item.value}</div>
                       </div>
                     ))}
                   </div>
 
-                  <label className="mt-3 flex h-9 items-center gap-2 rounded-lg border border-[#E2E6EC] bg-white px-2.5 text-[#8791A1] focus-within:border-[#8ECFBB] focus-within:ring-2 focus-within:ring-[#E9F8F1]">
+                  <label className="mt-2.5 flex h-8 items-center gap-2 rounded-lg border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] px-2.5 text-[var(--nd-muted)] focus-within:border-[var(--nd-accent)]">
                     <Search className="h-3.5 w-3.5 shrink-0" />
                     <input
                       value={orderQuery}
                       onChange={(event) => setOrderQuery(event.target.value)}
                       placeholder="Search symbol, order ID, side…"
                       aria-label="Search orders"
-                      className="min-w-0 flex-1 bg-transparent text-xs text-[#1E2233] outline-none placeholder:text-[#A2A9B5]"
+                      className="min-w-0 flex-1 bg-transparent text-xs text-[var(--nd-ink)] outline-none placeholder:text-[var(--nd-muted)]"
                     />
-                    {orderQuery && <button type="button" onClick={() => setOrderQuery('')} className="rounded px-1 text-[10px] text-[#667085] hover:bg-[#F1F3F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B386]">Clear</button>}
+                    {orderQuery && <button type="button" onClick={() => setOrderQuery('')} className="rounded px-1 text-[10px] text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] cursor-pointer">Clear</button>}
                   </label>
 
-                  <div className="mt-3 grid grid-cols-4 gap-1 rounded-lg bg-[#F1F3F6] p-1" role="tablist" aria-label="Filter orders">
+                  <div className="mt-2.5 grid grid-cols-4 gap-0.5 rounded-lg bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] p-0.5" role="tablist" aria-label="Filter orders">
                     {([
                       ['all', 'All', orderCounts.all],
                       ['active', 'Active', orderCounts.active],
@@ -6168,10 +6462,10 @@ export function GrowwTerminal({
                         role="tab"
                         aria-selected={orderFilter === id}
                         onClick={() => setOrderFilter(id)}
-                        className={`flex min-w-0 items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B386] ${orderFilter === id ? 'bg-white text-[#1E2233] shadow-[0_1px_2px_rgba(16,24,40,.08)]' : 'text-[#7C8492] hover:text-[#1E2233]'}`}
+                        className={`flex min-w-0 items-center justify-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors cursor-pointer ${orderFilter === id ? 'bg-[var(--nd-surface)] text-[var(--nd-ink)] shadow-xs' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'}`}
                       >
                         <span className="truncate">{label}</span>
-                        <span className={`tabular-nums ${orderFilter === id ? 'text-[#596579]' : 'text-[#9AA3B0]'}`}>{count}</span>
+                        <span className="font-mono tabular-nums opacity-80">{count}</span>
                       </button>
                     ))}
                   </div>
@@ -6179,22 +6473,22 @@ export function GrowwTerminal({
 
                 <div className="min-h-0 flex-1 overflow-y-auto p-3">
                   {accountError ? (
-                    <div className="rounded-xl border border-[#F2D5CE] bg-white p-4">
-                      <div className="text-xs font-semibold text-[#9F3425]">Order book could not refresh</div>
-                      <p className="mt-1 text-[11px] leading-5 text-[#7C5A55]">{accountError}</p>
-                      <button type="button" onClick={() => void loadAccountData()} className="mt-3 rounded-md bg-[#1E2233] px-3 py-2 text-[11px] font-semibold text-white hover:bg-[#30374A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B386]">Try again</button>
+                    <div className="rounded-xl border border-[var(--nd-danger)]/35 bg-[var(--nd-surface)] p-4">
+                      <div className="text-xs font-semibold text-[var(--nd-danger)]">Order book could not refresh</div>
+                      <p className="mt-1 text-[11px] leading-5 text-[var(--nd-body)]">{accountError}</p>
+                      <button type="button" onClick={() => void loadAccountData()} className="nd-btn-primary mt-3 rounded-md px-3 py-1.5 text-[11px] font-semibold cursor-pointer">Try again</button>
                     </div>
                   ) : orders.length === 0 ? (
-                    <div className="flex min-h-52 flex-col items-center justify-center rounded-xl border border-dashed border-[#D8DDE5] bg-white px-5 text-center">
-                      <div className="grid h-10 w-10 place-items-center rounded-full bg-[#F1F4F7] text-[#758093]"><FileText className="h-4 w-4" /></div>
-                      <p className="mt-3 text-xs font-semibold text-[#1E2233]">No orders for this session</p>
-                      <p className="mt-1 max-w-[230px] text-[11px] leading-5 text-[#7C7E8C]">Orders from Upstox will appear here with their current fill and status.</p>
-                      <button type="button" onClick={() => void loadAccountData()} className="mt-3 rounded-md border border-[#E1E5EB] px-3 py-1.5 text-[11px] font-semibold text-[#596579] hover:bg-[#F7F8FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B386]">Refresh order book</button>
+                    <div className="flex min-h-48 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--nd-border-strong)] bg-[var(--nd-surface)] px-5 text-center">
+                      <div className="grid h-9 w-9 place-items-center rounded-full bg-[var(--nd-surface-muted)] text-[var(--nd-muted)]"><FileText className="h-4 w-4" /></div>
+                      <p className="mt-2.5 text-xs font-semibold text-[var(--nd-ink)]">No orders for this session</p>
+                      <p className="mt-1 max-w-[230px] text-[11px] leading-5 text-[var(--nd-muted)]">Orders from Upstox will appear here with their current fill and status.</p>
+                      <button type="button" onClick={() => void loadAccountData()} className="nd-btn-secondary mt-3 rounded-md px-3 py-1.5 text-[11px] font-semibold cursor-pointer">Refresh order book</button>
                     </div>
                   ) : visibleOrders.length === 0 ? (
                     <div className="py-10 text-center">
-                      <p className="text-xs font-semibold text-[#1E2233]">No matching orders</p>
-                      <p className="mt-1 text-[11px] text-[#7C7E8C]">Change the filter or search another order.</p>
+                      <p className="text-xs font-semibold text-[var(--nd-ink)]">No matching orders</p>
+                      <p className="mt-1 text-[11px] text-[var(--nd-muted)]">Change the filter or search another order.</p>
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -6205,19 +6499,19 @@ export function GrowwTerminal({
                           ? new Date(timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
                           : 'Time unavailable';
                         return (
-                          <article key={order.orderId} className="overflow-hidden rounded-lg border border-[#E6E9EF] bg-white">
-                            <div className="flex gap-2.5 p-3">
-                              <div className={`w-0.5 shrink-0 rounded-full ${group === 'complete' ? 'bg-[#16A773]' : group === 'attention' ? 'bg-[#D95643]' : group === 'active' ? 'bg-[#D19A28]' : 'bg-[#98A2B3]'}`} />
+                          <article key={order.orderId} className="nd-card-interactive overflow-hidden rounded-lg">
+                            <div className="flex gap-2.5 p-2.5">
+                              <div className={`w-0.5 shrink-0 rounded-full ${group === 'complete' ? 'bg-[var(--nd-accent)]' : group === 'attention' ? 'bg-[var(--nd-danger)]' : group === 'active' ? 'bg-[var(--nd-amber)]' : 'bg-[var(--nd-muted)]'}`} />
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="min-w-0">
-                                    <div className="truncate text-xs font-semibold tracking-[-0.01em] text-[#1E2233]">{order.tradingSymbol}</div>
+                                    <div className="truncate text-xs font-semibold tracking-[-0.01em] text-[var(--nd-ink)]">{order.tradingSymbol}</div>
                                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                      <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${order.transactionType === 'BUY' ? 'bg-[#E8F7F0] text-[#087A55]' : 'bg-[#FFF0ED] text-[#B63C2B]'}`}>{order.transactionType}</span>
-                                      <span className="text-[10px] text-[#8992A0]">{order.product}</span>
+                                      <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${order.transactionType === 'BUY' ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]'}`}>{order.transactionType}</span>
+                                      <span className="text-[10px] text-[var(--nd-muted)]">{order.product}</span>
                                     </div>
                                   </div>
-                                  <span className={`shrink-0 rounded-full px-2 py-1 text-[9px] font-semibold capitalize ${orderStatusTone(order.status)}`}>{order.status.toLowerCase().replace(/_/g, ' ')}</span>
+                                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold capitalize ${orderStatusTone(order.status)}`}>{order.status.toLowerCase().replace(/_/g, ' ')}</span>
                                 </div>
 
                                 <div className="mt-3 grid grid-cols-3 border-t border-[#F0F2F5] pt-2.5">
@@ -6273,22 +6567,22 @@ export function GrowwTerminal({
                       key={d.dateKey}
                       type="button"
                       onClick={() => setHighlightedDayKey(selected ? null : d.dateKey)}
-                      className={`w-full p-3 rounded-lg border text-left transition-colors cursor-pointer ${
-                        selected ? 'bg-[#EBFCF7] border-[#00D09C]' : 'bg-white border-[#ECEDF0] hover:bg-[#F8F9FB]'
+                      className={`w-full p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                        selected ? 'bg-[var(--nd-accent-soft)] border-[var(--nd-accent)]' : 'bg-[var(--nd-surface)] border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)]'
                       }`}
                     >
                       <div className="flex justify-between text-xs">
-                        <span className="font-semibold text-[#1E2233]">{d.label}</span>
-                        <span className="font-mono text-[#7C7E8C] tabular-nums">{d.rangePts.toFixed(1)} pts</span>
+                        <span className="font-semibold text-[var(--nd-ink)]">{d.label}</span>
+                        <span className="font-mono text-[var(--nd-muted)] tabular-nums">{d.rangePts.toFixed(1)} pts</span>
                       </div>
-                      <div className="mt-1.5 flex justify-between text-xs font-mono tabular-nums">
-                        <span className="text-[#008B68]">High {d.high.toFixed(2)}</span>
-                        <span className="text-[#C94126]">Low {d.low.toFixed(2)}</span>
+                      <div className="mt-1 flex justify-between text-xs font-mono tabular-nums">
+                        <span className="text-[var(--nd-accent)]">High {d.high.toFixed(2)}</span>
+                        <span className="text-[var(--nd-danger)]">Low {d.low.toFixed(2)}</span>
                       </div>
                     </button>
                   );
                 })}
-                <div className="pt-2 border-t border-[#ECEDF0] text-[11px] text-[#7C7E8C]">
+                <div className="pt-2 border-t border-[var(--nd-border)] text-[11px] text-[var(--nd-muted)]">
                   OI Levels: S {supportStrike} · R {resistanceStrike} · MP {chain.maxPain} ({formatOiCompact(chain.totalPutOi)} PE / {formatOiCompact(chain.totalCallOi)} CE)
                 </div>
               </div>
@@ -6296,7 +6590,7 @@ export function GrowwTerminal({
 
             {/* 6. 3 TREND STRATEGIES */}
             {rightPanel === 'strategies' && (
-              <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+              <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
                 <div className="space-y-2">
                   {TREND_STRATEGY_IDS.map((id) => {
                     const meta = STRATEGY_META[id];
@@ -6307,17 +6601,17 @@ export function GrowwTerminal({
                         key={id}
                         type="button"
                         onClick={() => onToggleStrategy(id)}
-                        className={`w-full p-3 rounded-lg border text-left transition-colors cursor-pointer ${
-                          active ? 'bg-[#EBFCF7] border-[#00D09C]' : 'bg-white border-[#ECEDF0] hover:bg-[#F8F9FB]'
+                        className={`w-full p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                          active ? 'bg-[var(--nd-accent-soft)] border-[var(--nd-accent)]' : 'bg-[var(--nd-surface)] border-[var(--nd-border)] hover:bg-[var(--nd-surface-hover)]'
                         }`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-[#1E2233]">{meta.shortName}</span>
-                          <span className="text-[11px] font-mono text-[#44475B] tabular-nums">
+                          <span className="text-xs font-semibold text-[var(--nd-ink)]">{meta.shortName}</span>
+                          <span className="text-[11px] font-mono text-[var(--nd-body)] tabular-nums">
                             {stat && stat.trades > 0 ? `${stat.winRate.toFixed(0)}% WR` : '—'}
                           </span>
                         </div>
-                        <div className="mt-1 text-[11px] text-[#7C7E8C]">
+                        <div className="mt-0.5 text-[11px] text-[var(--nd-muted)]">
                           {meta.category} · Target {meta.expectedRR}
                         </div>
                       </button>
@@ -6327,7 +6621,7 @@ export function GrowwTerminal({
                 <button
                   type="button"
                   onClick={() => onNavigateTab('backtest')}
-                  className="w-full py-2 text-xs font-semibold text-white bg-[#00B386] hover:bg-[#009E76] rounded-lg cursor-pointer"
+                  className="nd-btn-primary w-full py-2 text-xs font-semibold rounded-lg cursor-pointer"
                 >
                   Open Historical Backtest
                 </button>
@@ -6340,7 +6634,7 @@ export function GrowwTerminal({
         {!fullscreen && (
           <nav
             aria-label="Terminal tools"
-            className="w-[58px] shrink-0 bg-white border-l border-[#ECEDF0] flex flex-col items-center justify-between py-2 select-none z-20"
+            className="w-[56px] shrink-0 bg-[var(--nd-surface)] border-l border-[var(--nd-border)] flex flex-col items-center justify-between py-2 select-none z-20"
           >
             <div className="flex flex-col items-center gap-1 w-full px-1">
               {([
@@ -6364,8 +6658,8 @@ export function GrowwTerminal({
                     title={active ? `Hide ${label}` : `Open ${label}`}
                     className={`relative w-full py-2 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#EBFCF7] text-[#008B68]'
-                        : 'text-[#667085] hover:bg-[#F3F4F6] hover:text-[#1E2233]'
+                        ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
+                        : 'text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
                     }`}
                   >
                     <Icon className="w-4 h-4 stroke-[1.75]" />
@@ -6374,10 +6668,8 @@ export function GrowwTerminal({
                     </span>
                     {count > 0 && (
                       <span
-                        className={`absolute top-1 right-1.5 min-w-[14px] h-[14px] px-0.5 rounded-full text-[8.5px] font-mono font-bold tabular-nums flex items-center justify-center ${
-                          id === 'signals'
-                            ? 'bg-[#4F46E5] text-white'
-                            : 'bg-[#00B386] text-white'
+                        className={`absolute top-1 right-1 min-w-[14px] h-[14px] px-0.5 rounded-full text-[8.5px] font-mono font-bold tabular-nums flex items-center justify-center text-white ${
+                          id === 'signals' ? 'bg-[var(--nd-info)]' : 'bg-[var(--nd-accent)]'
                         }`}
                       >
                         {count > 99 ? '99+' : count}
@@ -6388,7 +6680,7 @@ export function GrowwTerminal({
               })}
             </div>
 
-            {/* Bottom Pinned Layout Selector (matches Groww Terminal) */}
+            {/* Bottom Pinned Layout Selector */}
             <div className="relative w-full px-1" ref={railLayoutRef}>
               <button
                 type="button"
@@ -6396,16 +6688,16 @@ export function GrowwTerminal({
                 title="Switch chart layout"
                 className={`w-full py-2 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
                   railLayoutOpen
-                    ? 'bg-[#EBFCF7] text-[#008B68]'
-                    : 'text-[#667085] hover:bg-[#F3F4F6] hover:text-[#1E2233]'
+                    ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
+                    : 'text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)]'
                 }`}
               >
                 <LayoutGrid className="w-4 h-4 stroke-[1.75]" />
                 <span className="text-[9.5px] font-medium leading-none">Layout</span>
               </button>
               {railLayoutOpen && (
-                <div className="absolute bottom-0 right-[62px] w-52 p-1.5 bg-white border border-[#ECEDF0] rounded-xl shadow-xl z-50 space-y-0.5 text-xs">
-                  <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#7C7E8C]">
+                <div className="nd-pop-in absolute bottom-0 right-[60px] w-48 p-1.5 bg-[var(--nd-surface)] border border-[var(--nd-border)] rounded-xl shadow-xl z-50 space-y-0.5 text-xs">
+                  <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--nd-muted)]">
                     Chart Split
                   </div>
                   {([
@@ -6432,8 +6724,8 @@ export function GrowwTerminal({
                       }}
                       className={`w-full px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
                         chartCount === opt.cnt
-                          ? 'bg-[#EBFCF7] text-[#008B68] font-semibold'
-                          : 'text-[#1E2233] hover:bg-[#F8F9FB]'
+                          ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] font-semibold'
+                          : 'text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)]'
                       }`}
                     >
                       {opt.label}
@@ -6459,13 +6751,17 @@ export function GrowwTerminal({
         />
       )}
 
-      {/* Groww Settings Modal (M,S,R and Greeks toggles) */}
+      {/* Chain & 1-Click Quick Order Settings Modal */}
       {settingsOpen && (
         <ChainSettingsModal
           showMsr={showMsr}
           onToggleMsr={() => setShowMsr((v) => !v)}
           showGreeks={showGreeks}
           onToggleGreeks={() => setShowGreeks((v) => !v)}
+          oneClick={oneClickSettings}
+          onChangeOneClick={handleChangeOneClick}
+          lotSize={activeLotSize}
+          symbolShortName={symbolMeta.shortName}
           onClose={() => setSettingsOpen(false)}
         />
       )}
@@ -6473,19 +6769,19 @@ export function GrowwTerminal({
       {/* Bilingual Chart Signal Definitions Modal (English + తెలుగు) */}
       {guideModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-[#1E2233]/40 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
           onClick={() => setGuideModalOpen(false)}
         >
           <div
-            className="w-full max-w-2xl max-h-[82vh] bg-white rounded-2xl border border-[#ECEDF0] shadow-2xl flex flex-col overflow-hidden"
+            className="nd-pop-in w-full max-w-2xl max-h-[82vh] bg-[var(--nd-surface)] rounded-2xl border border-[var(--nd-border)] shadow-2xl flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-3.5 border-b border-[#ECEDF0] flex items-center justify-between bg-[#F8F9FB]">
+            <div className="px-4 py-3 border-b border-[var(--nd-border)] flex items-center justify-between bg-[var(--nd-surface-muted)]">
               <div>
-                <h2 className="text-sm font-bold text-[#1E2233]">
+                <h2 className="text-sm font-bold text-[var(--nd-ink)]">
                   Chart Signal Dictionary · సిగ్నల్ అర్థాలు (English + తెలుగు)
                 </h2>
-                <p className="text-[11px] text-[#667085]">
+                <p className="text-[11px] text-[var(--nd-muted)]">
                   Hover any Option Chain strike row to reveal instant Buy (B) and Sell (S) buttons.
                 </p>
               </div>
@@ -6493,51 +6789,51 @@ export function GrowwTerminal({
                 type="button"
                 onClick={() => setGuideModalOpen(false)}
                 aria-label="Close signal guide"
-                className="p-1.5 rounded-lg text-[#667085] hover:bg-[#E5E7EB] hover:text-[#1E2233] cursor-pointer"
+                className="p-1.5 rounded-lg text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] hover:text-[var(--nd-ink)] cursor-pointer transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="px-5 py-2.5 border-b border-[#ECEDF0]">
+            <div className="px-4 py-2 border-b border-[var(--nd-border)]">
               <input
                 type="text"
                 value={guideQuery}
                 onChange={(e) => setGuideQuery(e.target.value)}
                 placeholder="Search tag or meaning (e.g. ENG+, Hammer, POC, తెలుగు)..."
-                className="w-full px-3 py-1.5 text-xs rounded-lg border border-[#D0D5DD] focus:outline-none focus:border-[#00B386]"
+                className="nd-input w-full px-3 py-1.5 text-xs rounded-lg focus:outline-none"
               />
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="flex-1 overflow-y-auto p-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
               {filteredGuideItems.map((item) => {
                 const badgeClass =
                   item.bias === 'CE'
-                    ? 'bg-[#EBFCF7] text-[#008B68] border-[#A7F3D0]'
+                    ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)] border-[var(--nd-accent)]/35'
                     : item.bias === 'PE'
-                    ? 'bg-[#FEF2F0] text-[#C94126] border-[#F8B4AA]'
+                    ? 'bg-[var(--nd-danger-soft)] text-[var(--nd-danger)] border-[var(--nd-danger)]/35'
                     : item.bias === 'Level'
-                    ? 'bg-[#EEF2FF] text-[#4338CA] border-[#C7D2FE]'
-                    : 'bg-[#FFF5E8] text-[#9A5B00] border-[#FCD34D]';
+                    ? 'bg-[var(--nd-info-soft)] text-[var(--nd-info)] border-[var(--nd-info)]/35'
+                    : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)] border-[var(--nd-amber)]/35';
                 return (
                   <div
                     key={item.tag}
-                    className="p-3 rounded-xl border border-[#ECEDF0] bg-white space-y-1.5"
+                    className="nd-card-interactive p-2.5 rounded-lg space-y-1"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className={`px-2 py-0.5 rounded border text-[10px] font-mono font-bold shrink-0 ${badgeClass}`}>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold shrink-0 ${badgeClass}`}>
                           {item.tag}
                         </span>
-                        <span className="text-xs font-semibold text-[#1E2233] truncate">{item.title}</span>
+                        <span className="text-xs font-semibold text-[var(--nd-ink)] truncate">{item.title}</span>
                       </div>
-                      <span className="text-[9px] font-bold uppercase text-[#7C7E8C] shrink-0">{item.bias}</span>
+                      <span className="text-[9px] font-bold uppercase text-[var(--nd-muted)] shrink-0">{item.bias}</span>
                     </div>
-                    <p className="text-[11px] text-[#44475B] leading-snug">{item.meaningEn}</p>
-                    <p className="text-[11px] text-[#4338CA] leading-snug">{item.meaningTe}</p>
-                    <div className="pt-1 border-t border-[#F2F4F7] space-y-0.5 text-[10px]">
-                      <div className="text-[#008B68] font-medium">Action: {item.actionEn}</div>
-                      <div className="text-[#667085]">{item.actionTe}</div>
+                    <p className="text-[11px] text-[var(--nd-body)] leading-snug">{item.meaningEn}</p>
+                    <p className="text-[11px] text-[var(--nd-info)] leading-snug">{item.meaningTe}</p>
+                    <div className="pt-1 border-t border-[var(--nd-border)] space-y-0.5 text-[10px]">
+                      <div className="text-[var(--nd-accent)] font-medium">Action: {item.actionEn}</div>
+                      <div className="text-[var(--nd-muted)]">{item.actionTe}</div>
                     </div>
                   </div>
                 );

@@ -46,12 +46,27 @@ function formatIstTime(iso: string): string {
 
 function sentimentTone(s: NewsSentiment): { text: string; bg: string; border: string; label: string } {
   if (s === 'bullish') {
-    return { text: 'text-[#008B68]', bg: 'bg-[#EBFCF7]', border: 'border-[#B6EBD9]', label: 'Bullish' };
+    return {
+      text: 'text-[var(--nd-accent)]',
+      bg: 'bg-[var(--nd-accent-soft)]',
+      border: 'border-[var(--nd-accent)]',
+      label: 'Bullish',
+    };
   }
   if (s === 'bearish') {
-    return { text: 'text-[#C94126]', bg: 'bg-[#FEF2F0]', border: 'border-[#F8C4BC]', label: 'Bearish' };
+    return {
+      text: 'text-[var(--nd-danger)]',
+      bg: 'bg-[var(--nd-danger-soft)]',
+      border: 'border-[var(--nd-danger)]',
+      label: 'Bearish',
+    };
   }
-  return { text: 'text-[#475467]', bg: 'bg-[#F3F4F6]', border: 'border-[#E5E7EB]', label: 'Neutral' };
+  return {
+    text: 'text-[var(--nd-body)]',
+    bg: 'bg-[var(--nd-surface-muted)]',
+    border: 'border-[var(--nd-border)]',
+    label: 'Neutral',
+  };
 }
 
 function verdictStyle(verdict: NewsSentimentResponse['verdict']): {
@@ -60,43 +75,27 @@ function verdictStyle(verdict: NewsSentimentResponse['verdict']): {
   border: string;
   bar: string;
 } {
-  if (verdict === 'Strong Bullish') {
+  if (verdict === 'Strong Bullish' || verdict === 'Mild Bullish') {
     return {
-      text: 'text-[#008B68]',
-      surface: 'bg-[#EBFCF7]',
-      border: 'border-[#A7E6D0]',
-      bar: 'bg-[#00B386]',
+      text: 'text-[var(--nd-accent)]',
+      surface: 'bg-[var(--nd-accent-soft)]',
+      border: 'border-[var(--nd-accent)]',
+      bar: 'bg-[var(--nd-accent)]',
     };
   }
-  if (verdict === 'Mild Bullish') {
+  if (verdict === 'Strong Bearish' || verdict === 'Mild Bearish') {
     return {
-      text: 'text-[#047857]',
-      surface: 'bg-[#F2FCF8]',
-      border: 'border-[#C6EFE0]',
-      bar: 'bg-[#10B981]',
-    };
-  }
-  if (verdict === 'Strong Bearish') {
-    return {
-      text: 'text-[#C94126]',
-      surface: 'bg-[#FEF2F0]',
-      border: 'border-[#F6BCB4]',
-      bar: 'bg-[#EB5B3C]',
-    };
-  }
-  if (verdict === 'Mild Bearish') {
-    return {
-      text: 'text-[#B91C1C]',
-      surface: 'bg-[#FFF5F3]',
-      border: 'border-[#FAD2CC]',
-      bar: 'bg-[#EF4444]',
+      text: 'text-[var(--nd-danger)]',
+      surface: 'bg-[var(--nd-danger-soft)]',
+      border: 'border-[var(--nd-danger)]',
+      bar: 'bg-[var(--nd-danger)]',
     };
   }
   return {
-    text: 'text-[#344054]',
-    surface: 'bg-[#F8F9FB]',
-    border: 'border-[#E2E5EC]',
-    bar: 'bg-[#64748B]',
+    text: 'text-[var(--nd-ink)]',
+    surface: 'bg-[var(--nd-surface-muted)]',
+    border: 'border-[var(--nd-border)]',
+    bar: 'bg-[var(--nd-muted)]',
   };
 }
 
@@ -165,24 +164,24 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
   const gaugePct = data ? Math.max(2, Math.min(98, Math.round((data.netScore + 100) / 2))) : 50;
 
   return (
-    <div className="space-y-5 nd-reveal">
+    <div className="space-y-3.5 nd-reveal">
       {/* Page Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--nd-border)] pb-3">
         <div>
           <h1
-            className="text-2xl font-bold tracking-tight text-[#1E2233]"
+            className="text-lg sm:text-xl font-bold tracking-tight text-[var(--nd-ink)]"
             style={{ fontFamily: 'var(--font-display)' }}
           >
             Market News &amp; Trend Confirmation
           </h1>
-          <p className="mt-1 text-sm text-[#5A6072]">
+          <p className="mt-0.5 text-xs text-[var(--nd-body)]">
             Live headlines aggregated across {data?.totalSources ?? 6} Indian &amp; global financial sources to gauge whether bearish or bullish news dominates.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2.5 min-w-0">
+        <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
           {data?.updatedAt && (
-            <span className="text-xs font-mono text-[#667085] tabular-nums">
+            <span className="text-[11px] font-mono text-[var(--nd-muted)] tabular-nums">
               Updated {formatIstTime(data.updatedAt)}
             </span>
           )}
@@ -190,7 +189,7 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
             type="button"
             onClick={() => void loadNews(true)}
             disabled={refreshing || loading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D0D5DD] bg-white hover:bg-[#F8F9FB] text-xs font-semibold text-[#1E2233] cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+            className="nd-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             {refreshing ? 'Refreshing…' : 'Refresh Live'}
@@ -198,7 +197,7 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
           <button
             type="button"
             onClick={onOpenTerminal}
-            className="px-4 py-2 rounded-lg bg-[#00B386] hover:bg-[#009E76] text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
+            className="nd-btn-primary px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0"
           >
             Confirm on Terminal
           </button>
@@ -206,17 +205,17 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
       </div>
 
       {/* Confirmation-Only Guardrail Notice */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-[#DCE2FF] bg-[#F6F8FF] text-xs text-[#344054]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-[var(--nd-accent)]/35 bg-[var(--nd-accent-soft)] text-[11px] text-[var(--nd-body)]">
         <div className="flex items-center gap-2 min-w-0">
-          <ShieldCheck className="w-4 h-4 text-[#4353C8] shrink-0" />
+          <ShieldCheck className="w-3.5 h-3.5 text-[var(--nd-accent)] shrink-0" />
           <span>
-            <strong className="font-semibold text-[#1E2233]">Confirmation View Only:</strong> Use news sentiment strictly as a secondary check alongside Terminal levels, OI, and Traps. It does not change or trigger your automated paper/live algo trades.
+            <strong className="font-semibold text-[var(--nd-ink)]">Confirmation View Only:</strong> Use news sentiment strictly as a secondary check alongside Terminal levels, OI, and Traps. It does not change or trigger your automated paper/live algo trades.
           </span>
         </div>
       </div>
 
       {error && (
-        <div className="px-4 py-3 rounded-xl border border-[#F6BCB4] bg-[#FEF2F0] flex items-center justify-between gap-3 text-sm text-[#C94126]">
+        <div className="px-3.5 py-2.5 rounded-lg border border-[var(--nd-danger)]/35 bg-[var(--nd-danger-soft)] flex items-center justify-between gap-3 text-xs text-[var(--nd-danger)]">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>Could not load market news: {error}</span>
@@ -224,7 +223,7 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
           <button
             type="button"
             onClick={() => void loadNews(true)}
-            className="px-3 py-1 rounded-md border border-[#EB5B3C]/50 text-xs font-semibold hover:bg-[#EB5B3C]/10 cursor-pointer"
+            className="px-2.5 py-1 rounded border border-[var(--nd-danger)] text-[11px] font-semibold hover:bg-[var(--nd-danger)]/10 cursor-pointer"
           >
             Retry
           </button>
@@ -232,35 +231,35 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
       )}
 
       {loading && !data ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-6 h-48 rounded-2xl bg-white border border-[#E6E9EF] animate-pulse" />
-          <div className="lg:col-span-6 grid grid-cols-3 gap-4">
-            <div className="h-48 rounded-2xl bg-white border border-[#E6E9EF] animate-pulse" />
-            <div className="h-48 rounded-2xl bg-white border border-[#E6E9EF] animate-pulse" />
-            <div className="h-48 rounded-2xl bg-white border border-[#E6E9EF] animate-pulse" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+          <div className="lg:col-span-6 h-40 rounded-xl bg-[var(--nd-surface)] border border-[var(--nd-border)] nd-shimmer" />
+          <div className="lg:col-span-6 grid grid-cols-3 gap-3">
+            <div className="h-40 rounded-xl bg-[var(--nd-surface)] border border-[var(--nd-border)] nd-shimmer" />
+            <div className="h-40 rounded-xl bg-[var(--nd-surface)] border border-[var(--nd-border)] nd-shimmer" />
+            <div className="h-40 rounded-xl bg-[var(--nd-surface)] border border-[var(--nd-border)] nd-shimmer" />
           </div>
         </div>
       ) : data ? (
         <>
           {/* Hero Sentiment Verdict & Market Expectation */}
-          <section className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+          <section className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-stretch">
             {/* Primary Verdict Card */}
-            <div className={`xl:col-span-7 rounded-2xl border p-5 flex flex-col justify-between gap-4 ${vStyle.surface} ${vStyle.border}`}>
-              <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className={`xl:col-span-7 rounded-xl border p-4 flex flex-col justify-between gap-3 ${vStyle.surface} ${vStyle.border}`}>
+              <div className="flex flex-wrap items-start justify-between gap-2.5">
                 <div>
-                  <div className="text-xs font-medium text-[#5A6072]">
+                  <div className="text-[11px] font-medium text-[var(--nd-body)]">
                     Overall News Sentiment · {data.totalArticles} unique headlines · {data.activeSources}/{data.totalSources} live sources
                   </div>
-                  <div className="mt-1 flex items-center gap-2.5">
+                  <div className="mt-1 flex items-center gap-2">
                     {data.netScore > 8 ? (
-                      <TrendingUp className={`w-6 h-6 ${vStyle.text}`} />
+                      <TrendingUp className={`w-5 h-5 ${vStyle.text}`} />
                     ) : data.netScore < -8 ? (
-                      <TrendingDown className={`w-6 h-6 ${vStyle.text}`} />
+                      <TrendingDown className={`w-5 h-5 ${vStyle.text}`} />
                     ) : (
-                      <Newspaper className={`w-6 h-6 ${vStyle.text}`} />
+                      <Newspaper className={`w-5 h-5 ${vStyle.text}`} />
                     )}
                     <h2
-                      className={`text-2xl sm:text-3xl font-bold tracking-tight ${vStyle.text}`}
+                      className={`text-xl sm:text-2xl font-bold tracking-tight ${vStyle.text}`}
                       style={{ fontFamily: 'var(--font-display)' }}
                     >
                       {data.verdict}
@@ -268,102 +267,102 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
                   </div>
                 </div>
                 <div className="text-right font-mono tabular-nums">
-                  <div className="text-[11px] text-[#5A6072]">Sentiment Score</div>
-                  <div className={`text-2xl font-bold ${vStyle.text}`}>
+                  <div className="text-[10px] text-[var(--nd-body)]">Sentiment Score</div>
+                  <div className={`text-xl font-bold ${vStyle.text}`}>
                     {data.netScore > 0 ? `+${data.netScore}` : data.netScore}
-                    <span className="text-xs font-normal text-[#667085]"> / 100</span>
+                    <span className="text-[11px] font-normal text-[var(--nd-muted)]"> / 100</span>
                   </div>
                 </div>
               </div>
 
               {/* Sentiment Gauge Bar */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums font-medium">
-                  <span className="text-[#C94126]">Bearish −100</span>
-                  <span className="text-[#667085]">Neutral 0</span>
-                  <span className="text-[#008B68]">+100 Bullish</span>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums font-medium">
+                  <span className="text-[var(--nd-danger)]">Bearish −100</span>
+                  <span className="text-[var(--nd-muted)]">Neutral 0</span>
+                  <span className="text-[var(--nd-accent)]">+100 Bullish</span>
                 </div>
-                <div className="relative h-2.5 rounded-full overflow-hidden bg-gradient-to-r from-[#EB5B3C]/25 via-[#E5E7EB] to-[#00B386]/25">
-                  <div className="absolute top-0 bottom-0 left-1/2 w-px bg-[#64748B]/60" />
+                <div className="relative h-2 rounded-full overflow-hidden bg-gradient-to-r from-[#EB5B3C]/25 via-[var(--nd-border-strong)]/40 to-[#00B386]/25">
+                  <div className="absolute top-0 bottom-0 left-1/2 w-px bg-[var(--nd-muted)]/60" />
                   <div
-                    className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full border-2 border-white shadow ${vStyle.bar}`}
+                    className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-2 border-[var(--nd-surface)] shadow transition-[left] duration-300 ${vStyle.bar}`}
                     style={{ left: `${gaugePct}%` }}
                   />
                 </div>
               </div>
 
               {/* What to Expect Summary */}
-              <div className="pt-3 border-t border-black/8 space-y-1.5">
-                <p className="text-sm font-medium text-[#1E2233] leading-relaxed">
+              <div className="pt-2.5 border-t border-[var(--nd-border)]/70 space-y-1">
+                <p className="text-xs font-medium text-[var(--nd-ink)] leading-relaxed">
                   {data.expectation}
                 </p>
-                <p className="text-xs text-[#475467] leading-relaxed">
+                <p className="text-[11px] text-[var(--nd-body)] leading-relaxed">
                   {data.confirmationNote}
                 </p>
               </div>
             </div>
 
             {/* 3 Quantitative Breakdown Cards */}
-            <div className="xl:col-span-5 grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-1 gap-3">
-              <div className="grid grid-cols-2 gap-3 h-full">
+            <div className="xl:col-span-5 grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-1 gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5 h-full">
                 <button
                   type="button"
                   onClick={() => setSentimentFilter((f) => (f === 'bullish' ? 'all' : 'bullish'))}
-                  className={`rounded-2xl border p-4 text-left bg-white transition-colors cursor-pointer ${
+                  className={`nd-card-interactive rounded-xl border p-3.5 text-left bg-[var(--nd-surface)] cursor-pointer ${
                     sentimentFilter === 'bullish'
-                      ? 'border-[#00B386] ring-1 ring-[#00B386]/30'
-                      : 'border-[#E6E9EF] hover:border-[#A7E6D0]'
+                      ? 'border-[var(--nd-accent)] ring-1 ring-[var(--nd-accent)]/30'
+                      : 'border-[var(--nd-border)] hover:border-[var(--nd-accent)]'
                   }`}
                 >
-                  <div className="flex items-center justify-between text-xs font-medium text-[#5A6072]">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-[var(--nd-body)]">
                     <span>Bullish News</span>
-                    <ArrowUpRight className="w-4 h-4 text-[#00B386]" />
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[var(--nd-accent)]" />
                   </div>
-                  <div className="mt-2 flex items-baseline gap-2 font-mono tabular-nums">
-                    <span className="text-3xl font-bold text-[#008B68]">{data.bullishPct}%</span>
-                    <span className="text-xs text-[#667085]">{data.bullishCount} stories</span>
+                  <div className="mt-1.5 flex items-baseline gap-1.5 font-mono tabular-nums">
+                    <span className="text-2xl font-bold text-[var(--nd-accent)]">{data.bullishPct}%</span>
+                    <span className="text-[11px] text-[var(--nd-muted)]">{data.bullishCount} stories</span>
                   </div>
-                  <div className="mt-2 h-1.5 w-full rounded-full bg-[#F2F4F7] overflow-hidden">
-                    <div className="h-full bg-[#00B386]" style={{ width: `${data.bullishPct}%` }} />
+                  <div className="mt-2 h-1.5 w-full rounded-full bg-[var(--nd-surface-muted)] overflow-hidden">
+                    <div className="h-full bg-[var(--nd-accent)] transition-[width] duration-300" style={{ width: `${data.bullishPct}%` }} />
                   </div>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setSentimentFilter((f) => (f === 'bearish' ? 'all' : 'bearish'))}
-                  className={`rounded-2xl border p-4 text-left bg-white transition-colors cursor-pointer ${
+                  className={`nd-card-interactive rounded-xl border p-3.5 text-left bg-[var(--nd-surface)] cursor-pointer ${
                     sentimentFilter === 'bearish'
-                      ? 'border-[#EB5B3C] ring-1 ring-[#EB5B3C]/30'
-                      : 'border-[#E6E9EF] hover:border-[#F6BCB4]'
+                      ? 'border-[var(--nd-danger)] ring-1 ring-[var(--nd-danger)]/30'
+                      : 'border-[var(--nd-border)] hover:border-[var(--nd-danger)]'
                   }`}
                 >
-                  <div className="flex items-center justify-between text-xs font-medium text-[#5A6072]">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-[var(--nd-body)]">
                     <span>Bearish News</span>
-                    <ArrowDownRight className="w-4 h-4 text-[#EB5B3C]" />
+                    <ArrowDownRight className="w-3.5 h-3.5 text-[var(--nd-danger)]" />
                   </div>
-                  <div className="mt-2 flex items-baseline gap-2 font-mono tabular-nums">
-                    <span className="text-3xl font-bold text-[#C94126]">{data.bearishPct}%</span>
-                    <span className="text-xs text-[#667085]">{data.bearishCount} stories</span>
+                  <div className="mt-1.5 flex items-baseline gap-1.5 font-mono tabular-nums">
+                    <span className="text-2xl font-bold text-[var(--nd-danger)]">{data.bearishPct}%</span>
+                    <span className="text-[11px] text-[var(--nd-muted)]">{data.bearishCount} stories</span>
                   </div>
-                  <div className="mt-2 h-1.5 w-full rounded-full bg-[#F2F4F7] overflow-hidden">
-                    <div className="h-full bg-[#EB5B3C]" style={{ width: `${data.bearishPct}%` }} />
+                  <div className="mt-2 h-1.5 w-full rounded-full bg-[var(--nd-surface-muted)] overflow-hidden">
+                    <div className="h-full bg-[var(--nd-danger)] transition-[width] duration-300" style={{ width: `${data.bearishPct}%` }} />
                   </div>
                 </button>
               </div>
 
-              <div className="rounded-2xl border border-[#E6E9EF] bg-white p-4 flex flex-col justify-between gap-2">
-                <div className="flex items-center justify-between text-xs text-[#5A6072]">
+              <div className="rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] p-3.5 flex flex-col justify-between gap-2">
+                <div className="flex items-center justify-between text-[11px] text-[var(--nd-body)]">
                   <span>Source Consensus</span>
-                  <span className="font-mono tabular-nums font-medium text-[#1E2233]">
+                  <span className="font-mono tabular-nums font-semibold text-[var(--nd-ink)]">
                     {data.agreeingSources} of {data.activeSources} agree
                   </span>
                 </div>
-                <div className="w-full h-2.5 rounded-full overflow-hidden flex bg-[#F2F4F7]">
-                  <div className="h-full bg-[#00B386]" style={{ width: `${data.bullishPct}%` }} />
-                  <div className="h-full bg-[#CBD5E1]" style={{ width: `${data.neutralPct}%` }} />
-                  <div className="h-full bg-[#EB5B3C]" style={{ width: `${data.bearishPct}%` }} />
+                <div className="w-full h-2 rounded-full overflow-hidden flex bg-[var(--nd-surface-muted)]">
+                  <div className="h-full bg-[var(--nd-accent)]" style={{ width: `${data.bullishPct}%` }} />
+                  <div className="h-full bg-[var(--nd-muted)]/40" style={{ width: `${data.neutralPct}%` }} />
+                  <div className="h-full bg-[var(--nd-danger)]" style={{ width: `${data.bearishPct}%` }} />
                 </div>
-                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[#667085]">
+                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[var(--nd-muted)]">
                   <span>Bullish {data.bullishCount}</span>
                   <span>Neutral {data.neutralCount} ({data.neutralPct}%)</span>
                   <span>Bearish {data.bearishCount}</span>
@@ -373,36 +372,36 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
           </section>
 
           {/* Top Bullish Catalysts vs Top Bearish Risks */}
-          <section className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-            <div className="rounded-2xl border border-[#E6E9EF] bg-white p-5 flex flex-col gap-3">
-              <div className="flex items-center justify-between border-b border-[#F2F4F7] pb-2.5">
-                <h3 className="text-sm font-semibold text-[#1E2233] inline-flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-[#00B386]" />
+          <section className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+            <div className="rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] p-4 flex flex-col gap-2">
+              <div className="flex items-center justify-between border-b border-[var(--nd-border)] pb-2">
+                <h3 className="text-xs font-semibold text-[var(--nd-ink)] inline-flex items-center gap-1.5">
+                  <TrendingUp className="w-3.5 h-3.5 text-[var(--nd-accent)]" />
                   Top Bullish Drivers
                 </h3>
-                <span className="text-xs font-mono text-[#008B68] tabular-nums">{data.topBullish.length} highlighted</span>
+                <span className="text-[10px] font-mono text-[var(--nd-accent)] tabular-nums">{data.topBullish.length} highlighted</span>
               </div>
               {data.topBullish.length === 0 ? (
-                <p className="text-xs text-[#667085] py-4">No strong bullish headlines detected in this batch.</p>
+                <p className="text-xs text-[var(--nd-muted)] py-3">No strong bullish headlines detected in this batch.</p>
               ) : (
-                <div className="divide-y divide-[#F2F4F7]">
+                <div className="divide-y divide-[var(--nd-border)]">
                   {data.topBullish.map((item) => (
                     <a
                       key={item.id}
                       href={item.link}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="group block py-2.5 hover:bg-[#F8F9FB] -mx-2 px-2 rounded-lg transition-colors"
+                      className="group block py-2 hover:bg-[var(--nd-surface-hover)] -mx-2 px-2 rounded-md transition-colors"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-[13px] font-medium text-[#1E2233] group-hover:text-[#008B68] leading-snug">
+                        <span className="text-xs font-medium text-[var(--nd-ink)] group-hover:text-[var(--nd-accent)] leading-snug">
                           {item.title}
                         </span>
-                        <span className="text-[11px] font-mono font-semibold text-[#008B68] tabular-nums shrink-0">
+                        <span className="text-[10px] font-mono font-semibold text-[var(--nd-accent)] tabular-nums shrink-0">
                           +{item.score.toFixed(1)}
                         </span>
                       </div>
-                      <div className="mt-1 flex items-center gap-2 text-[11px] text-[#667085]">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[var(--nd-muted)]">
                         <span>{item.source}</span>
                         <span aria-hidden="true">·</span>
                         <span>{item.category}</span>
@@ -415,35 +414,35 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
               )}
             </div>
 
-            <div className="rounded-2xl border border-[#E6E9EF] bg-white p-5 flex flex-col gap-3">
-              <div className="flex items-center justify-between border-b border-[#F2F4F7] pb-2.5">
-                <h3 className="text-sm font-semibold text-[#1E2233] inline-flex items-center gap-2">
-                  <TrendingDown className="w-4 h-4 text-[#EB5B3C]" />
+            <div className="rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] p-4 flex flex-col gap-2">
+              <div className="flex items-center justify-between border-b border-[var(--nd-border)] pb-2">
+                <h3 className="text-xs font-semibold text-[var(--nd-ink)] inline-flex items-center gap-1.5">
+                  <TrendingDown className="w-3.5 h-3.5 text-[var(--nd-danger)]" />
                   Top Bearish Risks
                 </h3>
-                <span className="text-xs font-mono text-[#C94126] tabular-nums">{data.topBearish.length} highlighted</span>
+                <span className="text-[10px] font-mono text-[var(--nd-danger)] tabular-nums">{data.topBearish.length} highlighted</span>
               </div>
               {data.topBearish.length === 0 ? (
-                <p className="text-xs text-[#667085] py-4">No strong bearish headlines detected in this batch.</p>
+                <p className="text-xs text-[var(--nd-muted)] py-3">No strong bearish headlines detected in this batch.</p>
               ) : (
-                <div className="divide-y divide-[#F2F4F7]">
+                <div className="divide-y divide-[var(--nd-border)]">
                   {data.topBearish.map((item) => (
                     <a
                       key={item.id}
                       href={item.link}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="group block py-2.5 hover:bg-[#F8F9FB] -mx-2 px-2 rounded-lg transition-colors"
+                      className="group block py-2 hover:bg-[var(--nd-surface-hover)] -mx-2 px-2 rounded-md transition-colors"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-[13px] font-medium text-[#1E2233] group-hover:text-[#C94126] leading-snug">
+                        <span className="text-xs font-medium text-[var(--nd-ink)] group-hover:text-[var(--nd-danger)] leading-snug">
                           {item.title}
                         </span>
-                        <span className="text-[11px] font-mono font-semibold text-[#C94126] tabular-nums shrink-0">
+                        <span className="text-[10px] font-mono font-semibold text-[var(--nd-danger)] tabular-nums shrink-0">
                           {item.score.toFixed(1)}
                         </span>
                       </div>
-                      <div className="mt-1 flex items-center gap-2 text-[11px] text-[#667085]">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[var(--nd-muted)]">
                         <span>{item.source}</span>
                         <span aria-hidden="true">·</span>
                         <span>{item.category}</span>
@@ -458,20 +457,20 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
           </section>
 
           {/* Source Comparison Grid + Category Filter Strip */}
-          <section className="rounded-2xl border border-[#E6E9EF] bg-white p-5 space-y-4">
+          <section className="rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[#1E2233]">Breakdown by Source</h3>
+              <h3 className="text-xs font-semibold text-[var(--nd-ink)]">Breakdown by Source</h3>
               {sourceFilter !== 'all' && (
                 <button
                   type="button"
                   onClick={() => setSourceFilter('all')}
-                  className="text-xs font-medium text-[#008B68] hover:underline cursor-pointer"
+                  className="text-[11px] font-medium text-[var(--nd-accent)] hover:underline cursor-pointer"
                 >
                   Clear source filter ({sourceFilter})
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
               {data.sources.map((src) => {
                 const selected = sourceFilter === src.feedName;
                 const total = Math.max(1, src.bullish + src.bearish + src.neutral);
@@ -483,23 +482,23 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
                     key={src.feedName}
                     type="button"
                     onClick={() => setSourceFilter((prev) => (prev === src.feedName ? 'all' : src.feedName))}
-                    className={`rounded-xl border p-3 text-left transition-colors cursor-pointer ${
+                    className={`nd-card-interactive rounded-lg border p-2.5 text-left cursor-pointer ${
                       selected
-                        ? 'border-[#00B386] bg-[#EBFCF7]/60'
-                        : 'border-[#ECEDF0] bg-[#FAFBFC] hover:bg-white'
+                        ? 'border-[var(--nd-accent)]/35 bg-[var(--nd-accent-soft)]'
+                        : 'border-[var(--nd-border)] bg-[var(--nd-surface-muted)] hover:bg-[var(--nd-surface-hover)]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-semibold text-[#1E2233] truncate">{src.feedName}</span>
+                      <span className="text-[11px] font-semibold text-[var(--nd-ink)] truncate">{src.feedName}</span>
                       <span
-                        className={`text-[11px] font-mono font-semibold tabular-nums ${
+                        className={`text-[10px] font-mono font-semibold tabular-nums ${
                           src.status === 'error'
-                            ? 'text-[#98A2B3]'
+                            ? 'text-[var(--nd-muted)]'
                             : src.netScore >= 10
-                            ? 'text-[#008B68]'
+                            ? 'text-[var(--nd-accent)]'
                             : src.netScore <= -10
-                            ? 'text-[#C94126]'
-                            : 'text-[#667085]'
+                            ? 'text-[var(--nd-danger)]'
+                            : 'text-[var(--nd-body)]'
                         }`}
                       >
                         {src.status === 'error'
@@ -509,12 +508,12 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
                           : src.netScore}
                       </span>
                     </div>
-                    <div className="mt-2 w-full h-1.5 rounded-full overflow-hidden flex bg-[#E5E7EB]">
-                      <div className="h-full bg-[#00B386]" style={{ width: `${bPct}%` }} />
-                      <div className="h-full bg-[#CBD5E1]" style={{ width: `${nPct}%` }} />
-                      <div className="h-full bg-[#EB5B3C]" style={{ width: `${rPct}%` }} />
+                    <div className="mt-1.5 w-full h-1.5 rounded-full overflow-hidden flex bg-[var(--nd-surface-muted)]">
+                      <div className="h-full bg-[var(--nd-accent)]" style={{ width: `${bPct}%` }} />
+                      <div className="h-full bg-[var(--nd-muted)]/35" style={{ width: `${nPct}%` }} />
+                      <div className="h-full bg-[var(--nd-danger)]" style={{ width: `${rPct}%` }} />
                     </div>
-                    <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono tabular-nums text-[#667085]">
+                    <div className="mt-1 flex items-center justify-between text-[9.5px] font-mono tabular-nums text-[var(--nd-muted)]">
                       <span>B {src.bullish}</span>
                       <span>N {src.neutral}</span>
                       <span>S {src.bearish}</span>
@@ -524,14 +523,14 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
               })}
             </div>
 
-            <div className="pt-2 border-t border-[#F2F4F7] flex flex-wrap items-center gap-1.5">
+            <div className="pt-2 border-t border-[var(--nd-border)] flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setCategoryFilter('all')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
                   categoryFilter === 'all'
-                    ? 'bg-[#1E2233] text-white'
-                    : 'bg-[#F3F4F6] text-[#475467] hover:bg-[#E5E7EB]'
+                    ? 'bg-[var(--nd-ink)] text-[var(--nd-surface)]'
+                    : 'bg-[var(--nd-surface-muted)] text-[var(--nd-body)] hover:text-[var(--nd-ink)]'
                 }`}
               >
                 All Topics ({data.totalArticles})
@@ -543,14 +542,14 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
                     key={cat.category}
                     type="button"
                     onClick={() => setCategoryFilter((prev) => (prev === cat.category ? 'all' : cat.category))}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
                       active
-                        ? 'bg-[#00B386] text-white'
-                        : 'bg-[#F3F4F6] text-[#475467] hover:bg-[#E5E7EB]'
+                        ? 'bg-[var(--nd-accent)] text-white'
+                        : 'bg-[var(--nd-surface-muted)] text-[var(--nd-body)] hover:text-[var(--nd-ink)]'
                     }`}
                   >
                     <span>{cat.category}</span>
-                    <span className={`font-mono text-[10.5px] tabular-nums ${active ? 'text-white/90' : 'text-[#667085]'}`}>
+                    <span className={`font-mono text-[10px] tabular-nums ${active ? 'text-white/90' : 'text-[var(--nd-muted)]'}`}>
                       {cat.total}
                     </span>
                   </button>
@@ -560,9 +559,9 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
           </section>
 
           {/* Filterable All-Headlines Feed */}
-          <section className="rounded-2xl border border-[#E6E9EF] bg-white overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#ECEDF0] flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F3F4F6] rounded-lg max-w-full">
+          <section className="rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-[var(--nd-border)] flex flex-wrap items-center justify-between gap-2.5 bg-[var(--nd-surface-muted)]">
+              <div className="flex flex-wrap items-center gap-0.5 p-0.5 bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] rounded-lg max-w-full">
                 {([
                   { id: 'all', label: `All (${data.totalArticles})` },
                   { id: 'bullish', label: `Bullish (${data.bullishCount})` },
@@ -573,10 +572,10 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
                     key={tab.id}
                     type="button"
                     onClick={() => setSentimentFilter(tab.id)}
-                    className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
                       sentimentFilter === tab.id
-                        ? 'bg-white text-[#1E2233] shadow-xs'
-                        : 'text-[#667085] hover:text-[#1E2233]'
+                        ? 'bg-[var(--nd-surface)] text-[var(--nd-ink)] shadow-xs'
+                        : 'text-[var(--nd-body)] hover:text-[var(--nd-ink)]'
                     }`}
                   >
                     {tab.label}
@@ -586,20 +585,20 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
 
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[#98A2B3] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-[var(--nd-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search NIFTY, RBI, crude, HDFC…"
-                    className="w-56 pl-8 pr-3 py-1.5 rounded-lg border border-[#D0D5DD] text-xs text-[#1E2233] focus:outline-none focus:border-[#00B386]"
+                    className="nd-input w-52 pl-8 pr-2.5 py-1 text-xs"
                   />
                 </div>
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as 'newest' | 'impact')}
                   aria-label="Sort news articles"
-                  className="px-2.5 py-1.5 rounded-lg border border-[#D0D5DD] bg-white text-xs text-[#1E2233] focus:outline-none cursor-pointer"
+                  className="nd-input px-2.5 py-1 text-xs cursor-pointer"
                 >
                   <option value="newest">Newest First</option>
                   <option value="impact">Highest Impact</option>
@@ -608,21 +607,21 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
             </div>
 
             {filteredArticles.length === 0 ? (
-              <div className="p-10 text-center text-sm text-[#667085]">
+              <div className="p-8 text-center text-xs text-[var(--nd-muted)]">
                 No headlines match the current filter. Try clearing the search or topic filter.
               </div>
             ) : (
-              <div className="divide-y divide-[#F2F4F7]">
+              <div className="divide-y divide-[var(--nd-border)]">
                 {filteredArticles.map((article) => {
                   const tone = sentimentTone(article.sentiment);
                   return (
                     <article
                       key={article.id}
-                      className="px-5 py-3.5 hover:bg-[#FAFBFC] transition-colors flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                      className="px-4 py-2.5 hover:bg-[var(--nd-surface-hover)] transition-colors flex flex-col sm:flex-row sm:items-start justify-between gap-2.5"
                     >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#667085]">
-                          <span className="font-medium text-[#344054]">{article.source}</span>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--nd-muted)]">
+                          <span className="font-semibold text-[var(--nd-body)]">{article.source}</span>
                           <span aria-hidden="true">·</span>
                           <span>{article.category}</span>
                           <span aria-hidden="true">·</span>
@@ -630,7 +629,7 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
                           {article.matchedSignals.length > 0 && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="text-[#475467]">
+                              <span className="text-[var(--nd-body)]">
                                 Drivers: {article.matchedSignals.join(', ')}
                               </span>
                             </>
@@ -640,25 +639,25 @@ export function NewsPulseView({ onOpenTerminal }: NewsPulseViewProps) {
                           href={article.link}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-start gap-1.5 text-[14px] font-semibold text-[#1E2233] hover:text-[#008B68] leading-snug"
+                          className="inline-flex items-start gap-1.5 text-[13px] font-semibold text-[var(--nd-ink)] hover:text-[var(--nd-accent)] leading-snug"
                         >
                           <span>{article.title}</span>
-                          <ExternalLink className="w-3.5 h-3.5 text-[#98A2B3] shrink-0 mt-1" />
+                          <ExternalLink className="w-3 h-3 text-[var(--nd-muted)] shrink-0 mt-1" />
                         </a>
                         {article.summary && (
-                          <p className="text-xs text-[#5A6072] leading-relaxed line-clamp-2">
+                          <p className="text-[11px] text-[var(--nd-body)] leading-relaxed line-clamp-2">
                             {article.summary}
                           </p>
                         )}
                       </div>
 
-                      <div className="shrink-0 flex sm:flex-col items-center sm:items-end gap-1.5 pt-0.5">
+                      <div className="shrink-0 flex sm:flex-col items-center sm:items-end gap-1 pt-0.5">
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-semibold whitespace-nowrap ${tone.bg} ${tone.border} ${tone.text}`}
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold whitespace-nowrap ${tone.bg} ${tone.border} ${tone.text}`}
                         >
                           {tone.label}
                         </span>
-                        <span className={`font-mono text-[11px] tabular-nums font-medium ${tone.text}`}>
+                        <span className={`font-mono text-[10.5px] tabular-nums font-medium ${tone.text}`}>
                           {article.score > 0 ? `+${article.score.toFixed(1)}` : article.score.toFixed(1)}
                         </span>
                       </div>

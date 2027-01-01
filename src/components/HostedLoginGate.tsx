@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Lock } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
+import { setAuthToken } from '../lib/authSession';
 
 interface HostedLoginGateProps {
   onAuthenticated: () => void;
@@ -19,12 +20,16 @@ export function HostedLoginGate({ onAuthenticated }: HostedLoginGateProps) {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ password }),
       });
-      const data = await response.json().catch(() => ({}));
+      const data = await response.json().catch(() => ({})) as { error?: string; token?: string };
       if (!response.ok) {
         setError(data.error ?? 'Login failed.');
         return;
+      }
+      if (typeof data.token === 'string' && data.token.trim().length > 0) {
+        setAuthToken(data.token);
       }
       setPassword('');
       onAuthenticated();
@@ -44,7 +49,7 @@ export function HostedLoginGate({ onAuthenticated }: HostedLoginGateProps) {
         <div className="flex items-center gap-3">
           <BrandLogo size={36} />
           <div>
-            <h1 className="text-base font-semibold text-[#1E2233]">NiftyDesk Hosted Access</h1>
+            <h1 className="text-base font-semibold text-[#1E2233]">NiftyDesk Access</h1>
             <p className="text-xs text-[#667085]">Sign in to use account and algo features.</p>
           </div>
         </div>

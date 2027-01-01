@@ -79,8 +79,8 @@ function SnipperInstrumentSelector({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {groups.map((group) => (
-        <div key={group.label} className="inline-flex items-center gap-1 rounded-lg border border-[#ECEDF0] bg-white p-1" role="tablist" aria-label={`Select ${group.label}`}>
-          <span className="px-2 text-[10px] font-semibold text-[#7C7E8C]">{group.label}</span>
+        <div key={group.label} className="inline-flex items-center gap-1 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface)] p-1" role="tablist" aria-label={`Select ${group.label}`}>
+          <span className="px-2 text-[10px] font-semibold text-[var(--nd-muted)]">{group.label}</span>
           {group.symbols.map((symbol) => {
             const selected = symbol === activeSymbol;
             return (
@@ -91,7 +91,7 @@ function SnipperInstrumentSelector({
                 aria-selected={selected}
                 onClick={() => onSelect(symbol)}
                 className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                  selected ? 'bg-[#1E2233] text-white' : 'text-[#667085] hover:text-[#1E2233]'
+                  selected ? 'bg-[var(--nd-accent)] text-white' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
                 }`}
               >
                 {SYMBOL_CATALOG[symbol].shortName}
@@ -365,11 +365,11 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
 
   if (COMMODITIES.includes(activeSymbol as CommoditySymbolId)) {
     return (
-      <main className="flex w-full flex-1 flex-col gap-5 px-4 py-5 sm:px-6 lg:px-6 nd-reveal">
+      <main className="flex w-full flex-1 flex-col gap-3.5 px-3 py-3 sm:px-4 lg:px-5 nd-reveal">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-[#1E2233]">SNIPPER & Pivot Levels</h1>
-            <p className="mt-1 text-sm text-[#7C7E8C]">Backtest-led index levels and daily commodity pivots from available market history.</p>
+            <h1 className="text-2xl font-semibold tracking-tight text-[var(--nd-ink)]">SNIPPER & Pivot Levels</h1>
+            <p className="mt-1 text-sm text-[var(--nd-muted)]">Backtest-led index levels and daily commodity pivots from available market history.</p>
           </div>
           <SnipperInstrumentSelector activeSymbol={activeSymbol} onSelect={setActiveSymbol} />
         </header>
@@ -379,14 +379,14 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
   }
 
   return (
-    <main className="flex w-full flex-1 flex-col gap-5 px-4 py-5 sm:px-6 lg:px-6 nd-reveal">
+    <main className="flex w-full flex-1 flex-col gap-3.5 px-3 py-3 sm:px-4 lg:px-5 nd-reveal">
       {/* Header */}
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#1E2233]">
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--nd-ink)]">
             SNIPPER Levels
           </h1>
-          <p className="mt-1 text-sm text-[#7C7E8C]">
+          <p className="mt-1 text-sm text-[var(--nd-muted)]">
             Prior-session inputs, next-session levels, and the 15-minute setup watch.
           </p>
         </div>
@@ -394,16 +394,16 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
         <SnipperInstrumentSelector activeSymbol={activeSymbol} onSelect={setActiveSymbol} />
       </header>
 
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#DDE4E8] bg-[#F5F8F8] px-4 py-3.5 sm:px-5">
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-4 py-3.5 sm:px-5">
         <div className="flex items-start gap-3">
-          <div className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg ${nextSessionRecord ? 'bg-[#DFF5EC] text-[#008B68]' : 'bg-[#FFF0D5] text-[#9A6500]'}`}>
+          <div className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg ${nextSessionRecord ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'}`}>
             {nextSessionRecord ? <CheckCircle2 className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
           </div>
           <div>
-            <div className="text-xs font-semibold text-[#1E2233]">
+            <div className="text-xs font-semibold text-[var(--nd-ink)]">
               {nextSessionRecord ? 'Next session levels ready' : 'Next session record missing'}
             </div>
-            <div className="mt-0.5 text-xs text-[#667085]">
+            <div className="mt-0.5 text-xs text-[var(--nd-muted)]">
               {nextSessionRecord
                 ? `Inputs from ${nextSessionRecord.inputDate ? dateLabel(nextSessionRecord.inputDate) : 'the saved session'} · ${dateLabel(nextSessionRecord.date)}`
                 : `No saved verified inputs for ${dateLabel(nextSessionDate)}. Showing the latest saved session below.`}
@@ -412,61 +412,61 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
         </div>
         {latest && (
           <div className="text-left sm:text-right">
-            <div className="text-[10px] font-medium text-[#7C7E8C]">Latest saved</div>
-            <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#1E2233]">
+            <div className="text-[10px] font-medium text-[var(--nd-muted)]">Latest saved</div>
+            <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--nd-ink)]">
               {dateLabel(latest.date)} · FF {whole(latest.fundFlow)}
             </div>
           </div>
         )}
       </section>
 
-      <section className="rounded-xl border border-[#DDE4E8] bg-white px-4 py-3.5 sm:px-5">
+      <section className="rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] px-4 py-3.5 sm:px-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#1E2233]">
-              <RefreshCw className={`h-3.5 w-3.5 ${automation?.running ? 'animate-spin text-[#5367F5]' : 'text-[#667085]'}`} />
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--nd-ink)]">
+              <RefreshCw className={`h-3.5 w-3.5 ${automation?.running ? 'animate-spin text-[var(--nd-info)]' : 'text-[var(--nd-muted)]'}`} />
               Automatic record generation
-              <span className={`rounded-full px-2 py-0.5 text-[10px] ${automation?.enabled ? 'bg-[#DFF5EC] text-[#008B68]' : 'bg-[#FFF0D5] text-[#9A6500]'}`}>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] ${automation?.enabled ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'}`}>
                 {automation?.enabled ? 'Local scheduler enabled' : 'Hosted scheduler unavailable'}
               </span>
             </div>
-            <p className="mt-1 text-xs text-[#667085]">
+            <p className="mt-1 text-xs text-[var(--nd-muted)]">
               {automation?.schedule ?? 'Checking scheduler status…'}
             </p>
-            <p className="mt-1 text-[11px] text-[#667085]">
+            <p className="mt-1 text-[11px] text-[var(--nd-muted)]">
               Forecast status: <b>{automation?.lastStatus ?? 'waiting for 20:05 IST job'}</b>{automation?.targetDate ? ` · target ${dateLabel(automation.targetDate)}` : ''} · Telegram {automation?.telegramConfigured ? 'configured' : 'not configured'}
             </p>
-            <p className="mt-1 text-[11px] text-[#7C7E8C]">
+            <p className="mt-1 text-[11px] text-[var(--nd-muted)]">
               Fundflow = nearest 100 to prior close · CE +100 · PE −100 · SNIPER = average of verified CE/PE closing premiums.
             </p>
           </div>
-          <div className="max-w-xl text-right text-[11px] text-[#667085]">
+          <div className="max-w-xl text-right text-[11px] text-[var(--nd-muted)]">
             {automation?.lastError ? (
-              <span className="text-[#B45309]">Waiting for valid source data: {automation.lastError}</span>
+              <span className="text-[var(--nd-amber)]">Waiting for valid source data: {automation.lastError}</span>
             ) : automation?.lastGenerated.length ? (
-              <span className="text-[#008B68]">Generated {automation.lastGenerated.join(', ')}</span>
+              <span className="text-[var(--nd-accent)]">Generated {automation.lastGenerated.join(', ')}</span>
             ) : automation?.lastCompletedAt ? (
               <span>Checked {new Date(automation.lastCompletedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} · no missing records</span>
             ) : automation && !automation.tokenConfigured ? (
-              <span className="text-[#B45309]">Connect Upstox locally to read verified option closing premiums.</span>
+              <span className="text-[var(--nd-amber)]">Connect Upstox locally to read verified option closing premiums.</span>
             ) : null}
           </div>
         </div>
       </section>
 
       {/* Upstox connection */}
-      <section className="rounded-xl border border-[#ECEDF0] bg-white px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+      <section className="rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-start gap-3 min-w-0">
           {upstoxState === 'connected' ? (
-            <CheckCircle2 className="w-5 h-5 text-[#00B386] shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-5 h-5 text-[var(--nd-accent)] shrink-0 mt-0.5" />
           ) : upstoxState === 'loading' ? (
-            <RefreshCw className="w-5 h-5 text-[#7C7E8C] animate-spin shrink-0 mt-0.5" />
+            <RefreshCw className="w-5 h-5 text-[var(--nd-muted)] animate-spin shrink-0 mt-0.5" />
           ) : (
-            <AlertCircle className="w-5 h-5 text-[#D97706] shrink-0 mt-0.5" />
+            <AlertCircle className="w-5 h-5 text-[var(--nd-amber)] shrink-0 mt-0.5" />
           )}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm">
-              <span className="font-semibold text-[#1E2233]">
+              <span className="font-semibold text-[var(--nd-ink)]">
                 {upstoxState === 'connected'
                   ? `Upstox Connected${verify?.accountMask ? ` · ${verify.accountMask}` : ''}`
                   : upstoxState === 'expired'
@@ -476,14 +476,14 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
                   : 'Upstox Not Connected'}
               </span>
               {upstoxState === 'connected' && (
-                <span className="text-xs text-[#7C7E8C] font-mono tabular-nums">
+                <span className="text-xs text-[var(--nd-muted)] font-mono tabular-nums">
                   {verify?.availableMargin !== null && verify?.availableMargin !== undefined
                     ? `Margin ${formatInr(verify.availableMargin)}`
                     : ''}
                   {verify?.hasStaticIp !== undefined && (
                     <>
-                      <span className="mx-1.5 text-[#CBD0D8]">·</span>
-                      <span className={verify.hasStaticIp ? 'text-[#008B68]' : 'text-[#B45309]'}>
+                      <span className="mx-1.5 text-[var(--nd-border-strong)]">·</span>
+                      <span className={verify.hasStaticIp ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-amber)]'}>
                         {verify.hasStaticIp ? 'Static IP Ready' : 'Static IP Missing'}
                       </span>
                     </>
@@ -491,19 +491,19 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
                 </span>
               )}
             </div>
-            <p className="mt-0.5 text-xs text-[#7C7E8C]">
+            <p className="mt-0.5 text-xs text-[var(--nd-muted)]">
               {oauthNotice ?? verify?.message ?? 'Verifying token validity, static IP, and available margin…'}
             </p>
             {upstoxState !== 'connected' && verify?.redirectUriHint && (
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-[#667085]">
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-[var(--nd-muted)]">
                 <span>Redirect URI:</span>
-                <code className="rounded bg-[#F8F9FB] border border-[#ECEDF0] px-2 py-0.5 font-mono text-[#1E2233] break-all">
+                <code className="rounded bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] px-2 py-0.5 font-mono text-[var(--nd-ink)] break-all">
                   {verify.redirectUriHint}
                 </code>
                 <button
                   type="button"
                   onClick={copyRedirectUri}
-                  className="inline-flex items-center gap-1 font-semibold text-[#5367F5] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 font-semibold text-[var(--nd-info)] hover:underline cursor-pointer"
                 >
                   <Copy className="w-3 h-3" />
                   {copiedUri ? 'Copied' : 'Copy'}
@@ -518,7 +518,7 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
             type="button"
             onClick={() => void checkUpstox(true)}
             disabled={checking}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#ECEDF0] bg-white px-3 py-2 text-xs font-medium text-[#44475B] hover:bg-[#F8F9FB] cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface)] px-3 py-2 text-xs font-medium text-[var(--nd-body)] hover:bg-[var(--nd-surface-muted)] cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
             Check
@@ -530,8 +530,8 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
               target="_top"
               className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
                 upstoxState === 'connected'
-                  ? 'border border-[#ECEDF0] bg-white text-[#1E2233] hover:bg-[#F8F9FB]'
-                  : 'bg-[#00B386] text-white hover:bg-[#009E76]'
+                  ? 'border border-[var(--nd-border)] bg-[var(--nd-surface)] text-[var(--nd-ink)] hover:bg-[var(--nd-surface-muted)]'
+                  : 'bg-[var(--nd-accent)] text-white hover:bg-[var(--nd-accent-hover)]'
               }`}
             >
               <Link2 className="w-3.5 h-3.5" />
@@ -548,71 +548,71 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
 
       {/* Selected-session levels */}
       {latest && latestLevels && (
-        <section className="grid grid-cols-2 md:grid-cols-6 gap-px overflow-hidden rounded-xl border border-[#ECEDF0] bg-[#ECEDF0]">
-          <div className="bg-white px-4 py-3.5">
-            <div className="text-[11px] text-[#7C7E8C]">Target Session</div>
-            <div className="mt-1 text-base font-semibold text-[#1E2233]">
+        <section className="grid grid-cols-2 md:grid-cols-6 gap-px overflow-hidden rounded-xl border border-[var(--nd-border)] bg-[var(--nd-border)]">
+          <div className="bg-[var(--nd-surface)] px-4 py-3.5">
+            <div className="text-[11px] text-[var(--nd-muted)]">Target Session</div>
+            <div className="mt-1 text-base font-semibold text-[var(--nd-ink)]">
               {dateLabel(latest.date)}
             </div>
-            <div className="mt-0.5 text-[11px] text-[#7C7E8C]">
+            <div className="mt-0.5 text-[11px] text-[var(--nd-muted)]">
               {latest.inputDate ? `From ${dateLabel(latest.inputDate)}` : 'Saved inputs'}
             </div>
           </div>
 
-          <div className="bg-white px-4 py-3.5">
-            <div className="text-[11px] text-[#7C7E8C]">Fundflow Strike</div>
-            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[#1E2233]">
+          <div className="bg-[var(--nd-surface)] px-4 py-3.5">
+            <div className="text-[11px] text-[var(--nd-muted)]">Fundflow Strike</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[var(--nd-ink)]">
               {whole(latest.fundFlow)}
             </div>
-            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#7C7E8C]">
+            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[var(--nd-muted)]">
               CE {fmt(latest.ce)} · PE {fmt(latest.pe)}
             </div>
           </div>
 
-          <div className="bg-white px-4 py-3.5">
-            <div className="text-[11px] text-[#7C7E8C]">SNIPPER Value</div>
-            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[#008B68]">
+          <div className="bg-[var(--nd-surface)] px-4 py-3.5">
+            <div className="text-[11px] text-[var(--nd-muted)]">SNIPPER Value</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[var(--nd-accent)]">
               {fmt(latestLevels.sniper, 3)}
             </div>
-            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#7C7E8C]">
+            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[var(--nd-muted)]">
               Adj ±{fmt(latestLevels.sniperFactor, 2)}
             </div>
           </div>
 
-          <div className="bg-white px-4 py-3.5">
-            <div className="text-[11px] text-[#7C7E8C]">Upside Levels</div>
-            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[#D97706]">
+          <div className="bg-[var(--nd-surface)] px-4 py-3.5">
+            <div className="text-[11px] text-[var(--nd-muted)]">Upside Levels</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[var(--nd-amber)]">
               {fmt(latestLevels.high2)}
             </div>
-            <div className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#0F766E]">
+            <div className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums text-[var(--nd-accent)]">
               H1 {fmt(latestLevels.high1)}
             </div>
           </div>
 
-          <div className="bg-white px-4 py-3.5">
-            <div className="text-[11px] text-[#7C7E8C]">Downside Levels</div>
-            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[#D97706]">
+          <div className="bg-[var(--nd-surface)] px-4 py-3.5">
+            <div className="text-[11px] text-[var(--nd-muted)]">Downside Levels</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-[var(--nd-amber)]">
               {fmt(latestLevels.low2)}
             </div>
-            <div className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#0F766E]">
+            <div className="mt-0.5 font-mono text-[11px] font-semibold tabular-nums text-[var(--nd-accent)]">
               L1 {fmt(latestLevels.low1)}
             </div>
           </div>
 
-          <div className="bg-white px-4 py-3.5">
-            <div className="text-[11px] text-[#7C7E8C]">Premium Bias</div>
+          <div className="bg-[var(--nd-surface)] px-4 py-3.5">
+            <div className="text-[11px] text-[var(--nd-muted)]">Premium Bias</div>
             <div
               className={`mt-1 text-base font-semibold ${
                 latestLevels.potential === 'CE'
-                  ? 'text-[#008B68]'
+                  ? 'text-[var(--nd-accent)]'
                   : latestLevels.potential === 'PE'
-                  ? 'text-[#C94126]'
-                  : 'text-[#667085]'
+                  ? 'text-[var(--nd-danger)]'
+                  : 'text-[var(--nd-muted)]'
               }`}
             >
               {latestLevels.potential ? `${latestLevels.potential} Tilt` : 'Neutral'}
             </div>
-            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[#7C7E8C]">
+            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-[var(--nd-muted)]">
               {latestLevels.potential ? `+${fmt(latestLevels.premiumEdge)} pts` : 'Balanced'}
             </div>
           </div>
@@ -620,42 +620,42 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
       )}
 
       {/* View navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEDF0]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--nd-border)]">
         <div className="flex items-center gap-6 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setSection('ladder')}
             className={`relative pb-3 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
-              section === 'ladder' ? 'text-[#00B386]' : 'text-[#667085] hover:text-[#1E2233]'
+              section === 'ladder' ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
             }`}
           >
             H2 / H1 · L2 / L1
             {section === 'ladder' && (
-              <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#00B386] rounded-t" />
+              <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--nd-accent)] rounded-t" />
             )}
           </button>
           <button
             type="button"
             onClick={() => setSection('auto')}
             className={`relative pb-3 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
-              section === 'auto' ? 'text-[#00B386]' : 'text-[#667085] hover:text-[#1E2233]'
+              section === 'auto' ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
             }`}
           >
             Auto 5m Pair Rule
             {section === 'auto' && (
-              <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#00B386] rounded-t" />
+              <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--nd-accent)] rounded-t" />
             )}
           </button>
           <button
             type="button"
             onClick={() => setSection('levels')}
             className={`relative pb-3 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
-              section === 'levels' ? 'text-[#00B386]' : 'text-[#667085] hover:text-[#1E2233]'
+              section === 'levels' ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
             }`}
           >
             Saved Levels ({activeRecords.length})
             {section === 'levels' && (
-              <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#00B386] rounded-t" />
+              <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--nd-accent)] rounded-t" />
             )}
           </button>
         </div>
@@ -666,7 +666,7 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
               type="button"
               onClick={() => void handleRestoreAll()}
               disabled={restoring}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#5367F5]/40 bg-[#F3F5FF] px-3.5 py-1.5 text-xs font-semibold text-[#4338CA] hover:bg-[#E8ECFF] transition-colors cursor-pointer disabled:opacity-60 shadow-xs"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--nd-info)]/35 bg-[var(--nd-info-soft)] px-3.5 py-1.5 text-xs font-semibold text-[var(--nd-info)] hover:bg-[var(--nd-info-soft)]/80 transition-colors cursor-pointer disabled:opacity-60 shadow-xs"
             >
               <RotateCcw className={`w-3.5 h-3.5 ${restoring ? 'animate-spin' : ''}`} />
               {restoring ? 'Restoring…' : 'Restore All'}
@@ -679,8 +679,8 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
         <div
           className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs font-medium ${
             restoreNotice.kind === 'success'
-              ? 'border-[#BFECE0] bg-[#EBFCF7] text-[#007457]'
-              : 'border-[#F7C7BE] bg-[#FEF2F0] text-[#B91C1C]'
+              ? 'border-[var(--nd-accent)]/35 bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
+              : 'border-[var(--nd-danger)]/35 bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -751,44 +751,44 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
             return (
               <div className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="rounded-xl border border-[#ECEDF0] bg-white px-4 py-3">
-                    <div className="text-[11px] text-[#7C7E8C]">Saved Sessions</div>
-                    <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#1E2233]">
-                      {filteredRows.length} <span className="text-xs font-normal text-[#7C7E8C]">of {records.length} total</span>
+                  <div className="rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] px-4 py-3">
+                    <div className="text-[11px] text-[var(--nd-muted)]">Saved Sessions</div>
+                    <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[var(--nd-ink)]">
+                      {filteredRows.length} <span className="text-xs font-normal text-[var(--nd-muted)]">of {records.length} total</span>
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#ECEDF0] bg-white px-4 py-3">
-                    <div className="text-[11px] text-[#7C7E8C]">H2 Trigger Hits ({SYMBOL_CATALOG[activeSymbol].shortName})</div>
-                    <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#008B68]">
-                      {h2Hits} <span className="text-xs font-normal text-[#7C7E8C]">sessions</span>
+                  <div className="rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] px-4 py-3">
+                    <div className="text-[11px] text-[var(--nd-muted)]">H2 Trigger Hits ({SYMBOL_CATALOG[activeSymbol].shortName})</div>
+                    <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[var(--nd-accent)]">
+                      {h2Hits} <span className="text-xs font-normal text-[var(--nd-muted)]">sessions</span>
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#ECEDF0] bg-white px-4 py-3">
-                    <div className="text-[11px] text-[#7C7E8C]">L2 Trigger Hits ({SYMBOL_CATALOG[activeSymbol].shortName})</div>
-                    <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#C94126]">
-                      {l2Hits} <span className="text-xs font-normal text-[#7C7E8C]">sessions</span>
+                  <div className="rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] px-4 py-3">
+                    <div className="text-[11px] text-[var(--nd-muted)]">L2 Trigger Hits ({SYMBOL_CATALOG[activeSymbol].shortName})</div>
+                    <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[var(--nd-danger)]">
+                      {l2Hits} <span className="text-xs font-normal text-[var(--nd-muted)]">sessions</span>
                     </div>
                   </div>
                 </div>
 
-                <section className="overflow-hidden rounded-xl border border-[#ECEDF0] bg-white">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEDF0] px-4 py-3 bg-[#FAFBFD]">
+                <section className="overflow-hidden rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)]">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--nd-border)] px-4 py-3 bg-[var(--nd-surface-muted)]">
                     <div className="relative flex-1 min-w-[200px] max-w-sm">
-                      <Search className="w-3.5 h-3.5 text-[#7C7E8C] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Search className="w-3.5 h-3.5 text-[var(--nd-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={levelsQuery}
                         onChange={(e) => setLevelsQuery(e.target.value)}
                         placeholder="Search date, strike or index…"
-                        className="w-full rounded-lg border border-[#DDE0E6] bg-white pl-8 pr-3 py-1.5 text-xs text-[#1E2233] focus:outline-none focus:border-[#00B386]"
+                        className="w-full rounded-lg border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] pl-8 pr-3 py-1.5 text-xs text-[var(--nd-ink)] focus:outline-none focus:border-[var(--nd-accent)]"
                       />
                     </div>
-                    <div className="inline-flex rounded-lg border border-[#DDE0E6] bg-white p-0.5 text-xs">
+                    <div className="inline-flex rounded-lg border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] p-0.5 text-xs">
                       <button
                         type="button"
                         onClick={() => setShowAllIndexes(false)}
                         className={`px-3 py-1 rounded-md font-medium cursor-pointer ${
-                          !showAllIndexes ? 'bg-[#1E2233] text-white' : 'text-[#667085] hover:text-[#1E2233]'
+                          !showAllIndexes ? 'bg-[var(--nd-accent)] text-white' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
                         }`}
                       >
                         {SYMBOL_CATALOG[activeSymbol].shortName} Only
@@ -797,7 +797,7 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
                         type="button"
                         onClick={() => setShowAllIndexes(true)}
                         className={`px-3 py-1 rounded-md font-medium cursor-pointer ${
-                          showAllIndexes ? 'bg-[#1E2233] text-white' : 'text-[#667085] hover:text-[#1E2233]'
+                          showAllIndexes ? 'bg-[var(--nd-accent)] text-white' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'
                         }`}
                       >
                         All Indexes ({records.length})
@@ -807,20 +807,20 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
 
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[980px] text-xs">
-                      <thead className="border-b border-[#ECEDF0] bg-[#F8F9FB] text-[#667085]">
+                      <thead className="border-b border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[var(--nd-muted)]">
                         <tr>
                           <th className="px-4 py-3 text-left font-semibold">Session / Input</th>
                           {showAllIndexes && <th className="px-3 py-3 text-left font-semibold">Index</th>}
                           <th className="px-3 py-3 text-right font-semibold">Fundflow</th>
                           <th className="px-3 py-3 text-right font-semibold">CE / PE (Strikes)</th>
-                          <th className="px-3 py-3 text-right font-semibold text-[#008B68]">SNIPPER</th>
+                          <th className="px-3 py-3 text-right font-semibold text-[var(--nd-accent)]">SNIPPER</th>
                           <th className="px-3 py-3 text-right font-semibold">H2 / H1</th>
                           <th className="px-3 py-3 text-right font-semibold">L2 / L1</th>
                           <th className="px-3 py-3 text-left font-semibold">Bias</th>
                           <th className="px-4 py-3 text-right font-semibold">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#F0F1F4] font-mono tabular-nums">
+                      <tbody className="divide-y divide-[var(--nd-border)] font-mono tabular-nums">
                         {filteredRows.map((record) => {
                           const lv = deriveSnipperRecord(record, SNIPPER_FACTOR, formula);
                           const hit =
@@ -829,16 +829,16 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
                             record.symbol === 'NIFTY50' &&
                             (record.ceStrike % 100 !== 0 || record.peStrike % 100 !== 0);
                           return (
-                            <tr key={record.id} className="hover:bg-[#F8F9FB]">
+                            <tr key={record.id} className="hover:bg-[var(--nd-surface-muted)]">
                               <td className="px-4 py-3 font-sans whitespace-nowrap">
-                                <div className="font-semibold text-[#1E2233]">{dateLabel(record.date)}</div>
-                                <div className="text-[10px] text-[#7C7E8C]">
+                                <div className="font-semibold text-[var(--nd-ink)]">{dateLabel(record.date)}</div>
+                                <div className="text-[10px] text-[var(--nd-muted)]">
                                   {record.inputDate ? `Input: ${dateLabel(record.inputDate)}` : 'Saved session'}
                                 </div>
                                 {hasFiftyStrike && (
                                   <span
                                     title="Older row uses 50s strike — replace with round-100 CE/PE close if needed"
-                                    className="inline-block mt-0.5 text-[9px] font-semibold text-[#9A5B00] bg-[#FFF5E8] border border-[#F2D7A5] px-1.5 rounded"
+                                    className="inline-block mt-0.5 text-[9px] font-semibold text-[var(--nd-amber)] bg-[var(--nd-amber-soft)] border border-[var(--nd-amber)]/35 px-1.5 rounded"
                                   >
                                     50s strike ({record.ceStrike}/{record.peStrike})
                                   </span>
@@ -846,38 +846,38 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
                               </td>
                               {showAllIndexes && (
                                 <td className="px-3 py-3 font-sans">
-                                  <span className="rounded bg-[#F3F4F6] px-2 py-0.5 text-[10px] font-semibold text-[#1E2233]">
+                                  <span className="rounded bg-[var(--nd-surface-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--nd-ink)]">
                                     {SYMBOL_CATALOG[record.symbol].shortName}
                                   </span>
                                 </td>
                               )}
-                              <td className="px-3 py-3 text-right font-semibold text-[#1E2233]">
+                              <td className="px-3 py-3 text-right font-semibold text-[var(--nd-ink)]">
                                 {whole(record.fundFlow)}
                               </td>
-                              <td className="px-3 py-3 text-right text-[#44475B]">
+                              <td className="px-3 py-3 text-right text-[var(--nd-body)]">
                                 <div>{fmt(record.ce)} / {fmt(record.pe)}</div>
-                                <div className="text-[10px] text-[#7C7E8C]">
+                                <div className="text-[10px] text-[var(--nd-muted)]">
                                   {record.ceStrike} / {record.peStrike}
                                 </div>
                               </td>
-                              <td className="px-3 py-3 text-right font-semibold text-[#008B68]">
+                              <td className="px-3 py-3 text-right font-semibold text-[var(--nd-accent)]">
                                 {fmt(lv.sniper, 3)}
                               </td>
                               <td className="px-3 py-3 text-right whitespace-nowrap">
-                                <span className={`text-[#B45309] ${hit?.hitH2 ? 'rounded bg-[#FFF4DF] px-1 font-bold' : ''}`}>
+                                <span className={`text-[var(--nd-amber)] ${hit?.hitH2 ? 'rounded bg-[var(--nd-amber-soft)] px-1 font-bold' : ''}`}>
                                   {fmt(lv.high2)}{hit?.hitH2 ? ' ✓' : ''}
                                 </span>
-                                <span className="mx-1 text-[#CBD0D8]">·</span>
-                                <span className={`text-[#0F766E] ${hit?.hitH1 ? 'rounded bg-[#DDF5F2] px-1 font-bold' : 'opacity-80'}`}>
+                                <span className="mx-1 text-[var(--nd-border-strong)]">·</span>
+                                <span className={`text-[var(--nd-accent)] ${hit?.hitH1 ? 'rounded bg-[var(--nd-accent-soft)] px-1 font-bold' : 'opacity-80'}`}>
                                   {fmt(lv.high1)}{hit?.hitH1 ? ' ✓' : ''}
                                 </span>
                               </td>
                               <td className="px-3 py-3 text-right whitespace-nowrap">
-                                <span className={`text-[#B45309] ${hit?.hitL2 ? 'rounded bg-[#FFF4DF] px-1 font-bold' : ''}`}>
+                                <span className={`text-[var(--nd-amber)] ${hit?.hitL2 ? 'rounded bg-[var(--nd-amber-soft)] px-1 font-bold' : ''}`}>
                                   {fmt(lv.low2)}{hit?.hitL2 ? ' ✓' : ''}
                                 </span>
-                                <span className="mx-1 text-[#CBD0D8]">·</span>
-                                <span className={`text-[#0F766E] ${hit?.hitL1 ? 'rounded bg-[#DDF5F2] px-1 font-bold' : 'opacity-80'}`}>
+                                <span className="mx-1 text-[var(--nd-border-strong)]">·</span>
+                                <span className={`text-[var(--nd-accent)] ${hit?.hitL1 ? 'rounded bg-[var(--nd-accent-soft)] px-1 font-bold' : 'opacity-80'}`}>
                                   {fmt(lv.low1)}{hit?.hitL1 ? ' ✓' : ''}
                                 </span>
                               </td>
@@ -885,10 +885,10 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
                                 <span
                                   className={`inline-flex items-center rounded px-2 py-0.5 text-[10px] font-semibold ${
                                     lv.potential === 'CE'
-                                      ? 'bg-[#EBFCF7] text-[#008B68]'
+                                      ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
                                       : lv.potential === 'PE'
-                                      ? 'bg-[#FEF2F0] text-[#C94126]'
-                                      : 'bg-[#F3F4F6] text-[#667085]'
+                                      ? 'bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]'
+                                      : 'bg-[var(--nd-surface-muted)] text-[var(--nd-muted)]'
                                   }`}
                                 >
                                   {lv.potential ? `${lv.potential} (+${fmt(lv.premiumEdge)})` : 'Neutral'}
@@ -901,7 +901,7 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
                                       type="button"
                                       onClick={() => onOpenTerminal(record.symbol)}
                                       title={`View ${SYMBOL_CATALOG[record.symbol].shortName} on Terminal`}
-                                      className="rounded-md p-1.5 text-[#4338CA] hover:bg-[#EEF2FF] cursor-pointer transition-colors"
+                                      className="rounded-md p-1.5 text-[var(--nd-info)] hover:bg-[var(--nd-info-soft)] cursor-pointer transition-colors"
                                     >
                                       <LineChart className="h-3.5 w-3.5" />
                                     </button>
@@ -912,7 +912,7 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
                                     title={records.length <= 1 ? 'At least one record must remain' : 'Delete record'}
                                     disabled={records.length <= 1}
                                     onClick={() => setPendingDelete(record)}
-                                    className="rounded-md p-1.5 text-[#7C7E8C] hover:bg-[#FEF2F0] hover:text-[#C94126] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                                    className="rounded-md p-1.5 text-[var(--nd-muted)] hover:bg-[var(--nd-danger-soft)] hover:text-[var(--nd-danger)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
@@ -923,7 +923,7 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
                         })}
                         {filteredRows.length === 0 && (
                           <tr>
-                            <td colSpan={showAllIndexes ? 9 : 8} className="px-4 py-8 text-center font-sans text-xs text-[#7C7E8C]">
+                            <td colSpan={showAllIndexes ? 9 : 8} className="px-4 py-8 text-center font-sans text-xs text-[var(--nd-muted)]">
                               No saved levels match your search.
                             </td>
                           </tr>
@@ -948,20 +948,20 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
           onClick={() => setPendingDelete(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[#E6E9EF] bg-white p-6 shadow-xl space-y-4"
+            className="w-full max-w-md nd-pop-in rounded-2xl border border-[var(--nd-border)] bg-[var(--nd-surface)] p-5 shadow-xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FEF2F0] text-[#C94126]">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]">
                 <Trash2 className="h-5 w-5" />
               </div>
               <div className="min-w-0 flex-1">
-                <h2 id="snipper-delete-title" className="text-base font-semibold text-[#1E2233]">
+                <h2 id="snipper-delete-title" className="text-base font-semibold text-[var(--nd-ink)]">
                   Delete SNIPPER Record?
                 </h2>
-                <p className="mt-1 text-xs leading-relaxed text-[#667085]">
+                <p className="mt-1 text-xs leading-relaxed text-[var(--nd-muted)]">
                   This will remove the saved levels for{' '}
-                  <span className="font-semibold text-[#1E2233]">
+                  <span className="font-semibold text-[var(--nd-ink)]">
                     {SYMBOL_CATALOG[pendingDelete.symbol].shortName} · {dateLabel(pendingDelete.date)}
                   </span>{' '}
                   (Fundflow <span className="font-mono">{whole(pendingDelete.fundFlow)}</span>). You can recover backup rows later with <b>Restore All</b>.
@@ -971,24 +971,24 @@ export function SnipperValueView({ onOpenTerminal, onLaunchPair }: SnipperValueV
                 type="button"
                 aria-label="Close confirmation"
                 onClick={() => setPendingDelete(null)}
-                className="rounded-lg p-1 text-[#7C7E8C] hover:bg-[#F3F4F6] hover:text-[#1E2233] cursor-pointer"
+                className="rounded-lg p-1 text-[var(--nd-muted)] hover:bg-[var(--nd-surface-muted)] hover:text-[var(--nd-ink)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#F0F1F4]">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--nd-border)]">
               <button
                 type="button"
                 onClick={() => setPendingDelete(null)}
-                className="rounded-lg border border-[#DDE0E6] bg-white px-4 py-2 text-xs font-semibold text-[#44475B] hover:bg-[#F8F9FB] cursor-pointer"
+                className="rounded-lg border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] px-4 py-2 text-xs font-semibold text-[var(--nd-body)] hover:bg-[var(--nd-surface-muted)] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={confirmDeleteRecord}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#C94126] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B2361D] cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--nd-danger)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--nd-danger)]/90 cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete Record

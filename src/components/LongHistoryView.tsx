@@ -109,14 +109,15 @@ export function LongHistoryView() {
   useEffect(() => {
     const host = hostRef.current;
     if (!host || visible.length < 2) return;
+    const dark = document.documentElement.classList.contains('dark');
     const chart = createChart(host, {
       width: host.clientWidth,
-      height: 430,
-      layout: { background: { type: ColorType.Solid, color: '#FFFFFF' }, textColor: '#667085', fontFamily: 'Inter, sans-serif' },
-      grid: { vertLines: { color: '#F3F5F7' }, horzLines: { color: '#F0F2F4' } },
-      rightPriceScale: { borderColor: '#E6E9EF', scaleMargins: { top: 0.1, bottom: 0.1 } },
-      timeScale: { borderColor: '#E6E9EF', timeVisible: false, rightOffset: 5 },
-      crosshair: { vertLine: { color: '#AAB4C1', width: 1, style: 2 }, horzLine: { color: '#AAB4C1', width: 1, style: 2 } },
+      height: 520,
+      layout: { background: { type: ColorType.Solid, color: dark ? '#0F172A' : '#FFFFFF' }, textColor: dark ? '#94A3B8' : '#667085', fontFamily: 'Inter, sans-serif' },
+      grid: { vertLines: { color: dark ? '#1E293B' : '#F3F5F7' }, horzLines: { color: dark ? '#1E293B' : '#F0F2F4' } },
+      rightPriceScale: { borderColor: dark ? '#1E293B' : '#E6E9EF', scaleMargins: { top: 0.08, bottom: 0.08 } },
+      timeScale: { borderColor: dark ? '#1E293B' : '#E6E9EF', timeVisible: false, rightOffset: 5 },
+      crosshair: { vertLine: { color: '#64748B', width: 1, style: 2 }, horzLine: { color: '#64748B', width: 1, style: 2 } },
     });
     chartRef.current = chart;
     const price = chart.addSeries(CandlestickSeries, {
@@ -146,33 +147,33 @@ export function LongHistoryView() {
     };
   }, [candles, visible, sma200]);
 
-  return <main className="mx-auto w-full max-w-[1600px] space-y-4 px-4 py-5 lg:px-6">
-    <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[#E6E9EF] pb-4">
+  return <main className="mx-auto w-full max-w-[1600px] space-y-3 px-3 py-3 lg:px-5 nd-reveal">
+    <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--nd-border)] pb-3">
       <div>
-        <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#7A8492]">Separate long-term research</div>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#1E2233]">15-Year Market Context</h1>
-        <p className="mt-1 text-sm text-[#667085]">Daily index history for regime, volatility, and drawdown context around option setups.</p>
+        <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--nd-muted)]">Separate long-term research</div>
+        <h1 className="mt-0.5 text-xl font-semibold tracking-tight text-[var(--nd-ink)]">15-Year Market Context</h1>
+        <p className="mt-0.5 text-xs text-[var(--nd-muted)]">Daily index history for regime, volatility, and drawdown context around option setups.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <select value={symbol} onChange={(event) => setSymbol(event.target.value as SymbolId)} className="rounded-lg border border-[#D9DEE7] bg-white px-3 py-2 text-xs font-semibold text-[#344054]">
+        <select value={symbol} onChange={(event) => setSymbol(event.target.value as SymbolId)} className="nd-input px-3 py-1.5 text-xs font-semibold">
           {symbols.map((id) => <option key={id} value={id}>{SYMBOL_CATALOG[id].displayName}</option>)}
         </select>
-        <button type="button" onClick={() => void load(true)} disabled={refreshing || loading} className="inline-flex items-center gap-1.5 rounded-lg border border-[#D9DEE7] bg-white px-3 py-2 text-xs font-semibold text-[#344054] hover:bg-[#F8F9FB] disabled:opacity-50">
+        <button type="button" onClick={() => void load(true)} disabled={refreshing || loading} className="nd-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold disabled:opacity-50">
           <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
         </button>
       </div>
     </header>
 
-    <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE8F4] bg-[#F5F9FD] px-4 py-3 text-xs text-[#40536A]">
-      <div className="flex items-start gap-2"><Database className="mt-0.5 h-4 w-4 shrink-0 text-[#476E9B]" /><span><strong>Data:</strong> provider-sourced daily spot-index OHLC · {candles.length ? `${dateLabel(candles[0].time)} to ${dateLabel(candles.at(-1)!.time)}` : 'loading archive'} · volume is not used</span></div>
-      <div className="flex gap-1 rounded-lg border border-[#E2E7EF] bg-white p-1" role="group" aria-label="Historical range">
-        {RANGES.map((item) => <button key={item.id} type="button" onClick={() => setRange(item.id)} className={`rounded-md px-2.5 py-1 font-semibold ${range === item.id ? 'bg-[#1E2233] text-white' : 'text-[#667085] hover:bg-[#F3F4F6]'}`}>{item.label}</button>)}
+    <section className="nd-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs text-[var(--nd-body)]">
+      <div className="flex items-start gap-2"><Database className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nd-info)]" /><span><strong>Archive cutoff:</strong> {candles.length ? `${dateLabel(candles[0].time)} → ${dateLabel(candles.at(-1)!.time)}` : 'loading archive'} · provider daily spot OHLC (no option premiums or volume)</span></div>
+      <div className="flex gap-1 rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] p-0.5" role="group" aria-label="Historical range">
+        {RANGES.map((item) => <button key={item.id} type="button" onClick={() => setRange(item.id)} className={`rounded px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${range === item.id ? 'bg-[var(--nd-surface)] text-[var(--nd-ink)] shadow-xs' : 'text-[var(--nd-muted)] hover:text-[var(--nd-ink)]'}`}>{item.label}</button>)}
       </div>
     </section>
 
-    {error && <div role="alert" className="flex items-center gap-2 rounded-lg border border-[#F6C8BF] bg-[#FEF2F0] px-4 py-3 text-xs text-[#C94126]"><AlertCircle className="h-4 w-4" />{error}<button type="button" onClick={() => void load()} className="ml-auto font-semibold underline">Retry</button></div>}
+    {error && <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--nd-danger)]/30 bg-[var(--nd-danger)]/5 px-4 py-2.5 text-xs text-[var(--nd-danger)]"><AlertCircle className="h-4 w-4" />{error}<button type="button" onClick={() => void load()} className="ml-auto font-semibold underline cursor-pointer">Retry</button></div>}
 
-    {stats && <section className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[#E6E9EF] bg-[#E6E9EF] md:grid-cols-3 xl:grid-cols-5">
+    {stats && <section className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-[var(--nd-border)] bg-[var(--nd-border)] md:grid-cols-3 xl:grid-cols-5">
       <Metric label="Spot trend vs 200D SMA" value={stats.sma == null ? 'Building…' : stats.trendUp ? 'Above · positive context' : 'Below · defensive context'} sub={stats.sma == null ? 'Needs 200 daily bars' : `SMA ${formatPrice(stats.sma)}`} tone={stats.trendUp ? 'up' : 'down'} icon={stats.trendUp ? TrendingUp : TrendingDown} />
       <Metric label={`${range} spot change`} value={signedPct(stats.rangeReturn)} sub={`${dateLabel(visible[0].time)} → ${dateLabel(stats.latest.time)}`} tone={stats.rangeReturn >= 0 ? 'up' : 'down'} />
       <Metric label="14D ATR / spot" value={stats.atrPct == null ? '—' : `${stats.atrPct.toFixed(2)}%`} sub="Recent daily movement" />
@@ -180,33 +181,33 @@ export function LongHistoryView() {
       <Metric label={`${range} max close drawdown`} value={signedPct(stats.maxDrawdown)} sub="Peak-to-trough close basis" tone="down" />
     </section>}
 
-    <section className="overflow-hidden rounded-xl border border-[#E6E9EF] bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEDF0] px-4 py-3">
-        <div><h2 className="text-sm font-semibold text-[#1E2233]">{response?.displayName ?? 'Index'} · Daily candles</h2><p className="mt-0.5 text-[11px] text-[#7A8492]">200-session simple moving average · {range} view</p></div>
-        <span className="rounded-md border border-[#DCE8F4] bg-[#F5F9FD] px-2 py-1 text-[10px] font-semibold text-[#476E9B]">{loading ? 'Fetching archive…' : `${visible.length.toLocaleString('en-IN')} daily bars`}</span>
+    <section className="nd-panel overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nd-border)] px-4 py-2.5">
+        <div><h2 className="text-sm font-semibold text-[var(--nd-ink)]">{response?.displayName ?? 'Index'} · Daily candles</h2><p className="text-[11px] text-[var(--nd-muted)]">200-session SMA · {range} view · cutoff {candles.length ? dateLabel(candles.at(-1)!.time) : '—'}</p></div>
+        <span className="font-mono text-[11px] text-[var(--nd-muted)] tabular-nums">{loading ? 'Fetching archive…' : `${visible.length.toLocaleString('en-IN')} daily bars`}</span>
       </div>
-      <div className="relative min-h-[430px] p-2"><div ref={hostRef} className="h-[430px] w-full" />{loading && <div className="absolute inset-0 grid place-items-center bg-white/75 text-sm font-medium text-[#667085]">Loading daily market archive…</div>}{!loading && !error && candles.length === 0 && <div className="absolute inset-0 grid place-items-center text-sm text-[#667085]">No archive candles returned.</div>}</div>
+      <div className="relative min-h-[520px] p-2"><div ref={hostRef} className="h-[520px] w-full" />{loading && <div className="absolute inset-0 grid place-items-center bg-[var(--nd-surface)]/75 text-sm font-medium text-[var(--nd-muted)]">Loading daily market archive…</div>}{!loading && !error && candles.length === 0 && <div className="absolute inset-0 grid place-items-center text-sm text-[var(--nd-muted)]">No archive candles returned.</div>}</div>
     </section>
 
-    <section className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
-      <article className="rounded-xl border border-[#E6E9EF] bg-white p-4">
-        <h2 className="text-sm font-semibold text-[#1E2233]">How option buyers can use this</h2>
-        <ul className="mt-3 space-y-2 text-xs leading-relaxed text-[#536173]">
+    <section className="grid gap-3 lg:grid-cols-[1.2fr_0.8fr]">
+      <article className="nd-card-interactive rounded-xl p-3.5">
+        <h2 className="text-sm font-semibold text-[var(--nd-ink)]">How option buyers can use this</h2>
+        <ul className="mt-2.5 space-y-1.5 text-xs leading-relaxed text-[var(--nd-body)]">
           <li>Use the 200D trend as a broad context check; use intraday structure, volatility, and a defined premium risk plan for the actual entry.</li>
           <li>Use ATR and realized volatility to compare whether the current market is quiet or unusually active relative to recent history.</li>
           <li>Use drawdown and long-range swings to stress-test how your intraday rules behave across different market regimes.</li>
         </ul>
       </article>
-      <aside className="rounded-xl border border-[#F1DEAA] bg-[#FFFBEE] p-4 text-xs leading-relaxed text-[#6F5A22]">
-        <h2 className="font-semibold text-[#5E4B18]">What this history can and cannot tell you</h2>
-        <p className="mt-2">This archive is daily index spot data, matching the Newtrade project’s 15-year market-history approach. It does not contain historical option premiums, implied volatility, strike selection, expiry decay, or bid/ask spreads, so it cannot produce a valid 15-year option-buying win rate or premium P&amp;L.</p>
-        <p className="mt-2">Source note: {response?.sourceNote ?? 'Waiting for provider data.'}</p>
+      <aside className="rounded-xl border border-[var(--nd-amber)]/35 bg-[var(--nd-amber-soft)] p-3.5 text-xs leading-relaxed text-[var(--nd-body)]">
+        <h2 className="font-semibold text-[var(--nd-amber)]">What this history can and cannot tell you</h2>
+        <p className="mt-1.5">This archive is daily index spot data, matching the Newtrade project’s 15-year market-history approach. It does not contain historical option premiums, implied volatility, strike selection, expiry decay, or bid/ask spreads, so it cannot produce a valid 15-year option-buying win rate or premium P&amp;L.</p>
+        <p className="mt-1.5 text-[var(--nd-muted)]">Source note: {response?.sourceNote ?? 'Waiting for provider data.'}</p>
       </aside>
     </section>
   </main>;
 }
 
 function Metric({ label, value, sub, tone = 'neutral', icon: Icon }: { label: string; value: string; sub: string; tone?: 'neutral' | 'up' | 'down'; icon?: typeof TrendingUp }) {
-  const color = tone === 'up' ? 'text-[#008B68]' : tone === 'down' ? 'text-[#B63C2B]' : 'text-[#1E2233]';
-  return <div className="bg-white px-4 py-3.5"><div className="flex items-center justify-between gap-2 text-[11px] text-[#667085]"><span>{label}</span>{Icon && <Icon className={`h-3.5 w-3.5 ${color}`} />}</div><div className={`mt-2 text-sm font-semibold tabular-nums ${color}`}>{value}</div><div className="mt-1 text-[10px] text-[#8A93A2]">{sub}</div></div>;
+  const color = tone === 'up' ? 'text-[var(--nd-accent)]' : tone === 'down' ? 'text-[var(--nd-danger)]' : 'text-[var(--nd-ink)]';
+  return <div className="bg-[var(--nd-surface)] px-3.5 py-2.5"><div className="flex items-center justify-between gap-2 text-[11px] text-[var(--nd-muted)]"><span>{label}</span>{Icon && <Icon className={`h-3.5 w-3.5 ${color}`} />}</div><div className={`mt-1.5 text-sm font-semibold tabular-nums ${color}`}>{value}</div><div className="mt-0.5 text-[10px] text-[var(--nd-muted)]">{sub}</div></div>;
 }

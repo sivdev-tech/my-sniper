@@ -45,15 +45,28 @@ function safeEqual(a, b) {
 function isAppConfigured() {
   return Boolean(process.env.APP_PASSWORD?.trim());
 }
-function isAppAuthenticated(req) {
-  if (!isAppConfigured()) return false;
-  const token = parseCookies(req.headers.cookie)[SESSION_COOKIE] ?? "";
+function createSessionToken() {
+  const expires = Date.now() + SESSION_MAX_AGE_MS;
+  return `${expires}.${signSession(expires)}`;
+}
+function verifySessionToken(token) {
+  if (!isAppConfigured() || !token) return false;
   const dot = token.indexOf(".");
   if (dot < 0) return false;
   const expires = Number(token.slice(0, dot));
   const signature = token.slice(dot + 1);
   if (!Number.isSafeInteger(expires) || expires <= Date.now()) return false;
   return safeEqual(signature, signSession(expires));
+}
+function isAppAuthenticated(req) {
+  if (!isAppConfigured()) return false;
+  const authHeader = req.get?.("authorization") ?? (typeof req.headers?.authorization === "string" ? req.headers.authorization : "");
+  if (authHeader.startsWith("Bearer ")) {
+    const bearerToken = authHeader.slice(7).trim();
+    if (verifySessionToken(bearerToken)) return true;
+  }
+  const cookieToken = parseCookies(req.headers?.cookie)[SESSION_COOKIE] ?? "";
+  return verifySessionToken(cookieToken);
 }
 function isLoopbackRequest(req) {
   const address = req.socket.remoteAddress?.toLowerCase().split("%")[0] ?? "";
@@ -69,13 +82,16 @@ function verifyPassword(candidate) {
   return safeEqual(candidate, password);
 }
 function cookieFlags(req, maxAgeSec) {
-  const secure = process.env.VERCEL || req.get("x-forwarded-proto") === "https" || req.secure;
-  return `Path=/; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
+  const forwardedProto = (req.get("x-forwarded-proto") ?? "").split(",")[0].trim().toLowerCase();
+  const isHttps = forwardedProto === "https" || req.secure;
+  if (isHttps) {
+    return `Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`;
+  }
+  return `Path=/; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax${process.env.VERCEL ? "; Secure" : ""}`;
 }
-function setSessionCookie(res, req) {
-  const expires = Date.now() + SESSION_MAX_AGE_MS;
-  const value = `${expires}.${signSession(expires)}`;
-  res.append("Set-Cookie", `${SESSION_COOKIE}=${encodeURIComponent(value)}; ${cookieFlags(req, SESSION_MAX_AGE_MS / 1e3)}`);
+function setSessionCookie(res, req, token = createSessionToken()) {
+  res.append("Set-Cookie", `${SESSION_COOKIE}=${encodeURIComponent(token)}; ${cookieFlags(req, SESSION_MAX_AGE_MS / 1e3)}`);
+  return token;
 }
 function setUpstoxTokenCookie(res, req, token) {
   res.append("Set-Cookie", `${TOKEN_COOKIE}=${encodeURIComponent(token)}; ${cookieFlags(req, TOKEN_MAX_AGE_SEC)}`);
@@ -10526,6 +10542,25 @@ async function createApp() {
   };
   const brokerSession = () => sharedBrokerStore?.loadBrokerSessionState() ?? null;
   const verifiedAccessToken = () => brokerSession()?.status === "AUTHENTICATED" ? process.env.UPSTOX_ACCESS_TOKEN?.trim() ?? "" : "";
+  app2.use(["/api/upstox", "/api/snipper", "/api/algo", "/api/automation", "/api/research", "/api/auth"], (req, res, next) => {
+    const origin = req.get("origin");
+    if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS" && origin) {
+      const forwardedHost = (req.get("x-forwarded-host") ?? "").split(",")[0].trim();
+      const host = forwardedHost || (req.get("host") ?? "");
+      try {
+        const originHost = new URL(origin).host;
+        if (host && originHost !== host) {
+          res.status(403).json({ error: "Cross-origin request blocked." });
+          return;
+        }
+      } catch {
+        res.status(403).json({ error: "Invalid Origin header." });
+        return;
+      }
+    }
+    res.set("Cache-Control", "no-store");
+    next();
+  });
   const loginAttempts = /* @__PURE__ */ new Map();
   app2.get("/api/auth/session", (req, res) => {
     res.json({ configured: isAppConfigured(), authenticated: isAppAuthenticated(req) });
@@ -10545,31 +10580,12 @@ async function createApp() {
       return;
     }
     loginAttempts.delete(ip);
-    setSessionCookie(res, req);
-    res.json({ authenticated: true });
+    const token = setSessionCookie(res, req);
+    res.json({ authenticated: true, token });
   });
   app2.post("/api/auth/logout", (req, res) => {
     clearAuthCookies(res, req);
     res.json({ authenticated: false });
-  });
-  app2.use(["/api/upstox", "/api/snipper", "/api/algo"], (req, res, next) => {
-    const origin = req.get("origin");
-    if (req.method !== "GET" && origin) {
-      const forwardedHost = (req.get("x-forwarded-host") ?? "").split(",")[0].trim();
-      const host = forwardedHost || (req.get("host") ?? "");
-      try {
-        const originHost = new URL(origin).host;
-        if (host && originHost !== host) {
-          res.status(403).json({ error: "Cross-origin request blocked." });
-          return;
-        }
-      } catch {
-        res.status(403).json({ error: "Invalid Origin header." });
-        return;
-      }
-    }
-    res.set("Cache-Control", "no-store");
-    next();
   });
   const orderDirectory = path5.join(__dirname, "data", ".hlc-orders");
   const autoActive = mountPairTrading(app2, SYMBOLS, orderDirectory);

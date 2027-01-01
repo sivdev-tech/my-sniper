@@ -1,5 +1,24 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Link2, CheckCircle2, ShieldAlert, X } from 'lucide-react';
+import {
+  Activity,
+  AlertCircle,
+  BarChart3,
+  BriefcaseBusiness,
+  ChevronDown,
+  FileText,
+  FlaskConical,
+  Globe,
+  HelpCircle,
+  LineChart,
+  Link2,
+  Menu,
+  Newspaper,
+  Search,
+  Settings2,
+  ShieldAlert,
+  TrendingUp,
+  X,
+} from 'lucide-react';
 import {
   ALL_SYMBOL_IDS,
   DEFAULT_STRATEGY_PARAMS,
@@ -21,8 +40,15 @@ import {
   type UpstoxStatus,
 } from './types/trading';
 import { runStrategyAnalysis } from './engine/strategies';
-import { computeLastNDaysLevels } from './engine/indicators';
+import { computeLastNDaysLevels, formatPrice } from './engine/indicators';
 import { runBacktest } from './engine/backtester';
+import { isIstMarketOpenNow } from './engine/strategyDisplay';
+import {
+  applyThemePreference,
+  readThemePreference,
+  saveThemePreference,
+  type ThemePreference,
+} from './lib/theme';
 const LandingView = lazy(() => import('./components/LandingView').then((m) => ({ default: m.LandingView })));
 const GrowwTerminal = lazy(() => import('./components/GrowwTerminal').then((m) => ({ default: m.GrowwTerminal })));
 const StrategyLabView = lazy(() => import('./components/StrategyLabView').then((m) => ({ default: m.StrategyLabView })));
@@ -38,13 +64,51 @@ const GiftNiftyView = lazy(() => import('./components/GiftNiftyView').then((m) =
 const SignalOutcomesView = lazy(() => import('./components/SignalOutcomesView').then((m) => ({ default: m.SignalOutcomesView })));
 const PerformanceView = lazy(() => import('./components/PerformanceView').then((m) => ({ default: m.PerformanceView })));
 const LongHistoryView = lazy(() => import('./components/LongHistoryView').then((m) => ({ default: m.LongHistoryView })));
+const FundFlowResearchPanel = lazy(() => import('./components/FundFlowResearchPanel').then((m) => ({ default: m.FundFlowResearchPanel })));
 import { BrandLogo } from './components/BrandLogo';
+import { CommandPalette, type PaletteTab } from './components/CommandPalette';
 import { HostedLoginGate } from './components/HostedLoginGate';
+import { ThemeToggle } from './components/ThemeToggle';
 import { readSnipperRecords, SNIPPER_RECORD_EVENT, type SnipperRecord } from './engine/snipper';
 import type { AlgoMode } from './types/algo';
 
-type ActiveTab = 'landing' | 'terminal' | 'orders' | 'positions' | 'outcomes' | 'performance' | 'automation' | 'settings' | 'algo' | 'backtest' | 'strategies' | 'history' | 'snipper' | 'gift' | 'news' | 'guide';
-const ACTIVE_TABS: ActiveTab[] = ['landing', 'terminal', 'orders', 'positions', 'outcomes', 'performance', 'automation', 'settings', 'backtest', 'strategies', 'history', 'snipper', 'gift', 'news', 'guide'];
+type ActiveTab =
+  | 'landing'
+  | 'terminal'
+  | 'orders'
+  | 'positions'
+  | 'outcomes'
+  | 'performance'
+  | 'research'
+  | 'automation'
+  | 'settings'
+  | 'algo'
+  | 'backtest'
+  | 'strategies'
+  | 'history'
+  | 'snipper'
+  | 'gift'
+  | 'news'
+  | 'guide';
+
+const ACTIVE_TABS: ActiveTab[] = [
+  'landing',
+  'terminal',
+  'orders',
+  'positions',
+  'outcomes',
+  'performance',
+  'research',
+  'automation',
+  'settings',
+  'backtest',
+  'strategies',
+  'history',
+  'snipper',
+  'gift',
+  'news',
+  'guide',
+];
 const SYMBOL_IDS: SymbolId[] = ALL_SYMBOL_IDS;
 const TIMEFRAME_IDS: TimeframeId[] = ['5m', '15m', '1h', '1d'];
 const RANGE_IDS: RangeId[] = ['5d', '1mo', '3mo', '6mo', '1y'];
@@ -53,7 +117,9 @@ function readActiveTabFromUrl(): ActiveTab {
   const requested = window.location.hash.slice(1);
   if (requested === 'data' || requested === 'algo') return 'settings';
   if (requested === 'signals') return 'outcomes';
-  return ACTIVE_TABS.includes(requested as ActiveTab) ? (requested as ActiveTab) : 'landing';
+  if (requested === 'help') return 'guide';
+  if (requested === 'landing') return 'terminal';
+  return ACTIVE_TABS.includes(requested as ActiveTab) ? (requested as ActiveTab) : 'terminal';
 }
 
 function readSessionSetting<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
@@ -90,7 +156,56 @@ export default function App() {
   const [liveSwitchOpen, setLiveSwitchOpen] = useState(false);
   const [liveSwitchChecked, setLiveSwitchChecked] = useState(false);
   const [modeBusy, setModeBusy] = useState(false);
+  const [themePref, setThemePref] = useState<ThemePreference>(() => readThemePreference());
+  const [effectiveTheme, setEffectiveTheme] = useState<'light' | 'dark'>(() =>
+    applyThemePreference(readThemePreference())
+  );
+  const [openMenu, setOpenMenu] = useState<'analytics' | 'insights' | null>(null);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
+  const navMenuRef = useRef<HTMLDivElement>(null);
   const [authState, setAuthState] = useState<'checking' | 'authenticated' | 'login-required'>('checking');
+
+  const handleThemeChange = useCallback((next: ThemePreference) => {
+    setThemePref(next);
+    setEffectiveTheme(saveThemePreference(next));
+  }, []);
+
+  useEffect(() => {
+    if (themePref !== 'system' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => setEffectiveTheme(applyThemePreference('system'));
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, [themePref]);
+
+  useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (navMenuRef.current && !navMenuRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setOpenMenu(null);
+        setMobileMoreOpen(false);
+        setCmdPaletteOpen((prev) => !prev);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setMobileMoreOpen(false);
+        setCmdPaletteOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -479,173 +594,313 @@ export default function App() {
     navigateToTab('settings');
   }, [enabledStrategies, navigateToTab, params, symbol, timeframe]);
 
-  const navItems: Array<{ id: ActiveTab; label: string }> = [
-    { id: 'terminal', label: 'Terminal' },
-    { id: 'orders', label: 'Orders' },
-    { id: 'positions', label: 'Positions' },
-    { id: 'outcomes', label: 'Signals' },
-    { id: 'performance', label: 'Performance' },
-    { id: 'automation', label: 'Automation' },
-    { id: 'settings', label: 'Settings' },
-    { id: 'backtest', label: 'Backtest' },
-    { id: 'history', label: '15Y Context' },
-    { id: 'snipper', label: 'SNIPPER' },
-    { id: 'gift', label: 'GIFT Nifty' },
-    { id: 'news', label: 'News' },
-    { id: 'guide', label: 'Guide' },
+  const analyticsTabs: Array<{ id: ActiveTab; label: string; desc: string }> = [
+    { id: 'performance', label: 'Performance', desc: 'Separated execution ledgers & curves' },
+    { id: 'backtest', label: 'Backtest', desc: 'Estimated spot/delta simulation' },
+    { id: 'strategies', label: 'Strategy Lab', desc: 'Tune ORB, Sniper & OB parameters' },
+    { id: 'research', label: 'Actual Option Research', desc: 'Persisted CE/PE candle replay' },
+    { id: 'history', label: '15-Year Context', desc: 'Long-term daily regime archive' },
   ];
-
+  const insightTabs: Array<{ id: ActiveTab; label: string; desc: string }> = [
+    { id: 'snipper', label: 'SNIPPER Levels', desc: 'Formulas, ladders & session inputs' },
+    { id: 'gift', label: 'GIFT Nifty', desc: 'Premarket futures & 9:14 indication' },
+    { id: 'news', label: 'News', desc: 'Headline feed & sentiment overview' },
+  ];
+  const isAnalyticsActive = analyticsTabs.some((t) => t.id === activeTab) || activeTab === 'strategies';
+  const isInsightsActive = insightTabs.some((t) => t.id === activeTab);
+  const marketOpenNow = isIstMarketOpenNow();
+  const hasAnyLiveQuote = quotes.some((q) => q.live);
   const hideChrome = activeTab === 'terminal' && terminalFullscreen;
 
+  const selectTab = (tab: ActiveTab) => {
+    setOpenMenu(null);
+    setMobileMoreOpen(false);
+    navigateToTab(tab);
+  };
+
   if (authState === 'login-required') {
-    return <HostedLoginGate onAuthenticated={() => window.location.reload()} />;
+    return (
+      <HostedLoginGate
+        onAuthenticated={() => {
+          setAuthState('authenticated');
+          void fetchUpstoxStatus();
+          void fetchQuotes();
+        }}
+      />
+    );
   }
 
   if (authState === 'checking') {
-    return <div className="min-h-screen bg-[#0D1321]" />;
+    return <div className="min-h-screen bg-[var(--nd-canvas)]" />;
   }
 
   return (
-    <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-[#F8F9FB] text-sm text-[#667085]">Loading view…</div>}>
-    <div className="min-h-screen min-w-0 flex flex-col overflow-x-hidden bg-[#F8F9FB] text-[#1E2233]">
-      {/* Clean White Groww-style Top Bar */}
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-[var(--nd-canvas)] text-sm text-[var(--nd-muted)]">Loading view…</div>}>
+    <div className="min-h-screen min-w-0 flex flex-col overflow-x-hidden bg-[var(--nd-canvas)] text-[var(--nd-ink)] pb-14 md:pb-0">
+      {/* NiftyDesk PRO Compact Broker Shell Header */}
       {!hideChrome && (
-      <header className="sticky top-0 z-40 h-auto min-h-[60px] px-4 py-2 lg:py-0 lg:h-[60px] lg:px-6 bg-white/95 backdrop-blur-md border-b border-[#E6E9EF] flex flex-wrap items-center justify-between gap-x-3 gap-y-1 lg:flex-nowrap lg:gap-6">
-        <button
-          type="button"
-          onClick={() => navigateToTab('landing')}
-          className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-[#1E2233] whitespace-nowrap shrink-0 cursor-pointer group"
-          style={{ fontFamily: 'var(--font-display)' }}
-        >
-          <BrandLogo size={28} className="transition-transform duration-200 group-hover:scale-105" />
-          <span>NiftyDesk</span>
-        </button>
+      <header className="sticky top-0 z-40 h-12 px-2.5 sm:px-3 lg:px-4 bg-[var(--nd-surface)] border-b border-[var(--nd-border)] flex items-center justify-between gap-2 lg:gap-3">
+        <div className="flex items-center gap-2 lg:gap-4 min-w-0 shrink" ref={navMenuRef}>
+          <button
+            type="button"
+            onClick={() => selectTab('terminal')}
+            className="inline-flex items-center gap-1.5 lg:gap-2 text-[14.5px] font-bold tracking-tight text-[var(--nd-ink)] whitespace-nowrap shrink-0 cursor-pointer"
+            style={{ fontFamily: 'var(--font-display)' }}
+          >
+            <BrandLogo size={22} />
+            <span className="hidden sm:inline">NiftyDesk</span>
+          </button>
 
-        <div className="nd-nav-scroll order-3 w-full min-w-0 lg:order-none lg:w-auto" aria-label="Primary navigation">
-        <nav className="flex min-w-0 items-center gap-3 overflow-x-auto no-scrollbar sm:gap-4 lg:gap-5 xl:gap-7">
-          {navItems.map((item) => {
-            const isActive =
-              activeTab === item.id || (item.id === 'backtest' && activeTab === 'strategies');
-            return (
+          <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 min-w-0" aria-label="Primary navigation">
+            {([
+              ['terminal', 'Terminal'],
+              ['orders', 'Orders'],
+              ['positions', 'Positions'],
+              ['outcomes', 'Signals'],
+            ] as const).map(([id, label]) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => selectTab(id)}
+                  className={`relative px-2 xl:px-2.5 h-12 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active ? 'text-[var(--nd-accent)] font-semibold' : 'text-[var(--nd-body)] hover:text-[var(--nd-ink)]'
+                  }`}
+                >
+                  {label}
+                  {active && <span className="absolute bottom-0 left-1.5 right-1.5 h-[2px] bg-[var(--nd-accent)]" aria-hidden="true" />}
+                </button>
+              );
+            })}
+
+            {/* Analytics Menu */}
+            <div className="relative shrink-0">
               <button
-                key={item.id}
                 type="button"
-                onClick={() => navigateToTab(item.id)}
-                className={`relative py-[15px] text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer lg:py-[19px] lg:text-[13px] xl:text-sm ${
-                  isActive ? 'text-[#00B386]' : 'text-[#44475B] hover:text-[#1E2233]'
+                aria-haspopup="menu"
+                aria-expanded={openMenu === 'analytics'}
+                onClick={() => setOpenMenu((m) => (m === 'analytics' ? null : 'analytics'))}
+                className={`relative inline-flex items-center gap-0.5 px-2 xl:px-2.5 h-12 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  isAnalyticsActive ? 'text-[var(--nd-accent)] font-semibold' : 'text-[var(--nd-body)] hover:text-[var(--nd-ink)]'
                 }`}
               >
-                <span className="inline-flex items-center gap-1.5">
-                  {item.label}
-                  {item.id === 'settings' && algoState.armed && (
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        algoState.mode === 'live' ? 'bg-[#EB5B3C]' : 'bg-[#00B386]'
-                      }`}
-                      aria-label={algoState.mode === 'live' ? 'Live algo armed' : 'Paper algo running'}
-                    />
-                  )}
-                </span>
-                {isActive && (
-                  <span
-                    className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#00B386] rounded-t"
-                    aria-hidden="true"
-                  />
-                )}
+                <span>Analytics</span>
+                <ChevronDown className="h-3 w-3 opacity-70" />
+                {isAnalyticsActive && <span className="absolute bottom-0 left-1.5 right-1.5 h-[2px] bg-[var(--nd-accent)]" aria-hidden="true" />}
               </button>
-            );
-          })}
-        </nav>
+              {openMenu === 'analytics' && (
+                <div role="menu" className="absolute top-full left-0 mt-1 w-60 rounded-lg border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] p-1 shadow-xl z-50 nd-pop-in">
+                  {analyticsTabs.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => selectTab(item.id)}
+                      className={`w-full rounded-md px-2.5 py-2 text-left cursor-pointer transition-colors ${
+                        activeTab === item.id ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'hover:bg-[var(--nd-surface-hover)] text-[var(--nd-ink)]'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold">{item.label}</div>
+                      <div className="text-[11px] text-[var(--nd-muted)]">{item.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Market Insights Menu */}
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={openMenu === 'insights'}
+                onClick={() => setOpenMenu((m) => (m === 'insights' ? null : 'insights'))}
+                className={`relative inline-flex items-center gap-0.5 px-2 xl:px-2.5 h-12 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  isInsightsActive ? 'text-[var(--nd-accent)] font-semibold' : 'text-[var(--nd-body)] hover:text-[var(--nd-ink)]'
+                }`}
+              >
+                <span className="2xl:hidden">Insights</span>
+                <span className="hidden 2xl:inline">Market Insights</span>
+                <ChevronDown className="h-3 w-3 opacity-70" />
+                {isInsightsActive && <span className="absolute bottom-0 left-1.5 right-1.5 h-[2px] bg-[var(--nd-accent)]" aria-hidden="true" />}
+              </button>
+              {openMenu === 'insights' && (
+                <div role="menu" className="absolute top-full left-0 mt-1 w-60 rounded-lg border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] p-1 shadow-xl z-50 nd-pop-in">
+                  {insightTabs.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => selectTab(item.id)}
+                      className={`w-full rounded-md px-2.5 py-2 text-left cursor-pointer transition-colors ${
+                        activeTab === item.id ? 'bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'hover:bg-[var(--nd-surface-hover)] text-[var(--nd-ink)]'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold">{item.label}</div>
+                      <div className="text-[11px] text-[var(--nd-muted)]">{item.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {([
+              ['automation', 'Automation'],
+              ['settings', 'Settings'],
+            ] as const).map(([id, label]) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => selectTab(id)}
+                  className={`hidden lg:inline-flex items-center relative px-2 xl:px-2.5 h-12 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active ? 'text-[var(--nd-accent)] font-semibold' : 'text-[var(--nd-body)] hover:text-[var(--nd-ink)]'
+                  }`}
+                >
+                  {label}
+                  {active && <span className="absolute bottom-0 left-1.5 right-1.5 h-[2px] bg-[var(--nd-accent)]" aria-hidden="true" />}
+                </button>
+              );
+            })}
+
+            {/* Tablet-only More trigger so Automation/Settings never collide at 768px-1023px */}
+            <button
+              type="button"
+              onClick={() => setMobileMoreOpen(true)}
+              className="inline-flex lg:hidden items-center gap-1 px-2 h-12 text-xs font-medium text-[var(--nd-body)] hover:text-[var(--nd-ink)] whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label="More navigation links"
+            >
+              <Menu className="h-3.5 w-3.5" />
+              <span>More</span>
+            </button>
+          </nav>
         </div>
 
-        <div className="shrink-0 flex items-center gap-2.5">
-          {/* Global Paper / Live Trading Switch (Strongly Highlighted) */}
-          <div
-            className={`inline-flex items-center p-0.5 rounded-lg border transition-colors ${
-              algoState.mode === 'paper'
-                ? 'border-[#00B386]/50 bg-[#EBFCF7]'
-                : 'border-[#EB5B3C]/60 bg-[#FEF2F0]'
-            }`}
-            role="group"
-            aria-label="Global Trading Mode"
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCmdPaletteOpen(true)}
+            className="inline-flex items-center gap-1.5 h-8 px-2 xl:px-2.5 rounded-md border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] hover:bg-[var(--nd-surface-hover)] hover:border-[var(--nd-border-strong)] text-[11px] text-[var(--nd-muted)] hover:text-[var(--nd-ink)] cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            title="Quick jump (Ctrl+K / ⌘K)"
+            aria-label="Open quick jump command palette"
           >
-            <button
-              type="button"
-              disabled={modeBusy}
-              onClick={() => requestModeChange('paper')}
-              className={`px-3 py-1 text-[11px] font-bold tracking-wide rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                algoState.mode === 'paper'
-                  ? 'bg-[#00B386] text-white shadow-sm'
-                  : 'text-[#667085] hover:text-[#008B68]'
-              }`}
-            >
-              PAPER
-            </button>
-            <button
-              type="button"
-              disabled={modeBusy}
-              onClick={() => requestModeChange('live')}
-              className={`px-3 py-1 text-[11px] font-bold tracking-wide rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                algoState.mode === 'live'
-                  ? 'bg-[#C94126] text-white shadow-sm'
-                  : 'text-[#667085] hover:text-[#C94126]'
-              }`}
-            >
-              LIVE
-            </button>
+            <Search className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden 2xl:inline">Jump</span>
+            <span className="hidden xl:inline nd-kbd">⌘K</span>
+          </button>
+
+          <div className="hidden 2xl:flex items-center gap-1.5 text-[11px] text-[var(--nd-muted)] px-2 border-r border-[var(--nd-border)] whitespace-nowrap shrink-0">
+            <span className={marketOpenNow ? 'text-[var(--nd-accent)] font-medium' : 'text-[var(--nd-muted)]'}>
+              {marketOpenNow ? 'Market open' : 'Market closed'}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className={algoState.mode === 'paper' ? 'text-[var(--nd-accent)] font-semibold' : 'text-[var(--nd-danger)] font-semibold'}>
+              {algoState.mode.toUpperCase()} {algoState.armed ? 'Armed' : 'Disarmed'}
+            </span>
           </div>
 
           <button
             type="button"
-            onClick={() => navigateToTab('automation')}
-            className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+            onClick={() => selectTab('automation')}
+            className={`hidden sm:inline-flex items-center gap-1.5 h-8 px-2 lg:px-2.5 rounded-md border text-[11px] font-medium cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
               upstoxVerified === 'connected'
-                ? 'bg-[#EBFCF7] border-[#CFEFE5] text-[#008B68]'
-                : 'bg-[#FFF8E8] border-[#F6D98A] text-[#8A6500]'
+                ? 'border-[var(--nd-accent)]/35 bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
+                : 'border-[var(--nd-amber)]/35 bg-[var(--nd-amber-soft)] text-[var(--nd-amber)]'
             }`}
             title={
               upstoxVerified === 'connected'
-                ? 'Upstox session verified and active'
+                ? 'Upstox broker session authenticated'
                 : upstoxVerified === 'expired'
-                ? 'Daily Upstox session expired — click to reconnect'
+                ? 'Upstox session expired — open Automation to reconnect'
                 : 'Upstox not connected'
             }
           >
-            {upstoxVerified === 'connected' ? (
-              <CheckCircle2 className="w-3.5 h-3.5" />
-            ) : (
-              <span className="w-1.5 h-1.5 rounded-full bg-[#D97706]" />
-            )}
-            <span>
-              {upstoxVerified === 'connected'
-                ? 'Upstox Live'
-                : upstoxVerified === 'expired'
-                ? 'Session Expired'
-                : 'Upstox Off'}
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${upstoxVerified === 'connected' ? 'bg-[var(--nd-accent)]' : 'bg-[var(--nd-amber)]'}`} />
+            <span className="hidden xl:inline">
+              {upstoxVerified === 'connected' ? 'Upstox Auth' : upstoxVerified === 'expired' ? 'Token Expired' : 'Upstox Off'}
+            </span>
+            <span className="xl:hidden">
+              {upstoxVerified === 'connected' ? 'Auth' : upstoxVerified === 'expired' ? 'Expired' : 'Off'}
             </span>
           </button>
+
           {upstoxVerified !== 'connected' && (
             <button
               type="button"
-              onClick={() => upstoxStatus?.hasApiKey && upstoxStatus.hasApiSecret ? void handleConnectUpstox() : navigateToTab('automation')}
+              onClick={() =>
+                upstoxStatus?.hasApiKey && upstoxStatus.hasApiSecret
+                  ? void handleConnectUpstox()
+                  : selectTab('automation')
+              }
               disabled={upstoxConnecting}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold text-[#5367F5] bg-[#F3F5FF] border border-[#DCE2FF] hover:bg-[#EAEFFF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              title="Reconnect Upstox session"
+              className="hidden sm:inline-flex items-center gap-1 h-8 px-2 xl:px-2.5 rounded-md border border-[var(--nd-border-strong)] bg-[var(--nd-surface)] hover:bg-[var(--nd-surface-hover)] text-[11px] font-semibold text-[var(--nd-ink)] cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 transition-colors"
             >
-              <Link2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{upstoxConnecting ? 'Connecting…' : upstoxStatus?.hasApiKey && upstoxStatus.hasApiSecret ? upstoxVerified === 'expired' ? 'Reconnect' : 'Connect Upstox' : 'Configure Upstox'}</span>
-              <span className="sm:hidden">{upstoxVerified === 'expired' ? 'Reconnect' : 'Upstox'}</span>
+              <Link2 className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden xl:inline">{upstoxConnecting ? 'Connecting…' : 'Reconnect'}</span>
             </button>
           )}
+
           <button
             type="button"
-            onClick={() => navigateToTab(activeTab === 'landing' ? 'terminal' : 'backtest')}
-            className="inline-flex px-3 sm:px-4 py-2 text-[11px] sm:text-xs font-semibold text-white bg-[#00B386] hover:bg-[#009E76] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => selectTab('guide')}
+            title="Help & Signal Guide"
+            aria-label="Help and signal guide"
+            className={`hidden md:inline-flex items-center justify-center w-8 h-8 rounded-md border transition-colors cursor-pointer shrink-0 ${
+              activeTab === 'guide'
+                ? 'border-[var(--nd-accent)]/40 bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
+                : 'border-[var(--nd-border)] bg-[var(--nd-surface-muted)] text-[var(--nd-muted)] hover:text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)]'
+            }`}
           >
-            <span className="hidden sm:inline">{activeTab === 'landing' ? 'Open Terminal' : 'View Backtest'}</span>
-            <span className="sm:hidden">{activeTab === 'landing' ? 'Terminal' : 'Backtest'}</span>
+            <HelpCircle className="h-3.5 w-3.5" />
           </button>
+
+          <ThemeToggle value={themePref} onChange={handleThemeChange} compact />
         </div>
       </header>
+      )}
+
+      {/* Compact Global Market & Data Status Strip (non-terminal views get concise market context) */}
+      {!hideChrome && activeTab !== 'terminal' && (
+        <div className="h-8 px-3 lg:px-4 border-b border-[var(--nd-border)] bg-[var(--nd-surface-muted)] flex items-center justify-between gap-4 overflow-x-auto no-scrollbar text-[11px] font-mono tabular-nums">
+          <div className="flex items-center gap-4 shrink-0">
+            {(quotes.length > 0 ? quotes.slice(0, 4) : OPTION_SYMBOL_IDS.map((id) => ({
+              id,
+              label: SYMBOL_CATALOG[id].shortName,
+              price: SYMBOL_CATALOG[id].basePrice,
+              change: 0,
+              changePct: 0,
+              live: false,
+            }))).map((q) => {
+              const up = q.change >= 0;
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => {
+                    setSymbol(q.id as SymbolId);
+                    selectTab('terminal');
+                  }}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer text-[var(--nd-body)] hover:text-[var(--nd-ink)]"
+                >
+                  <span className="font-sans font-semibold">{q.label}</span>
+                  <span>{formatPrice(q.price)}</span>
+                  <span className={up ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}>
+                    {up ? '+' : ''}{q.changePct.toFixed(2)}%
+                  </span>
+                  {!q.live && <span className="font-sans text-[10px] text-[var(--nd-amber)]">prev</span>}
+                </button>
+              );
+            })}
+          </div>
+          <div className="hidden sm:flex items-center gap-2 font-sans text-[10px] text-[var(--nd-muted)] whitespace-nowrap shrink-0">
+            <span>{hasAnyLiveQuote ? (marketOpenNow ? 'Fresh quotes' : 'Previous-session quotes') : 'Quotes unavailable'}</span>
+            <span aria-hidden="true">·</span>
+            <span>{algoState.mode === 'paper' ? 'Paper mode · Live trading disabled' : 'Live mode requested'}</span>
+          </div>
+        </div>
       )}
 
       {activeTab === 'landing' && (
@@ -660,7 +915,7 @@ export default function App() {
       {activeTab === 'terminal' && (
         <div className="flex-1 flex flex-col">
           {error && (
-            <div className="px-4 py-2 border-b border-[#EB5B3C]/40 bg-[#FEF2F0] flex items-center justify-between gap-3 text-xs text-[#C94126]">
+            <div className="px-3.5 py-2 border-b border-[var(--nd-danger)]/35 bg-[var(--nd-danger-soft)] flex items-center justify-between gap-3 text-xs text-[var(--nd-danger)]">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                 <span>Could not load market data: {error}</span>
@@ -668,7 +923,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => fetchHistory(symbol, timeframe, range)}
-                className="px-2.5 py-0.5 font-semibold border border-[#EB5B3C]/50 rounded hover:bg-[#EB5B3C]/10 cursor-pointer"
+                className="px-2.5 py-0.5 font-semibold border border-[var(--nd-danger)]/45 rounded hover:bg-[var(--nd-danger)]/10 cursor-pointer"
               >
                 Retry
               </button>
@@ -718,6 +973,7 @@ export default function App() {
             tradingMode={algoState.mode}
             algoArmed={algoState.armed}
             onRequestModeChange={requestModeChange}
+            theme={effectiveTheme}
           />
         </div>
       )}
@@ -739,9 +995,9 @@ export default function App() {
       {activeTab === 'gift' && <GiftNiftyView />}
 
       {activeTab !== 'landing' && activeTab !== 'terminal' && activeTab !== 'snipper' && activeTab !== 'gift' && (
-        <main className="flex-1 min-w-0 w-full overflow-x-hidden px-4 lg:px-6 py-4">
+        <main className="flex-1 min-w-0 w-full overflow-x-hidden px-3 lg:px-5 py-3">
           {error && (
-            <div className="mb-4 px-4 py-3 rounded-lg border border-[#EB5B3C]/40 bg-[#FEF2F0] flex flex-wrap items-center justify-between gap-3 text-sm text-[#C94126]">
+            <div className="mb-3 px-3.5 py-2.5 rounded-lg border border-[var(--nd-danger)]/35 bg-[var(--nd-danger-soft)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--nd-danger)]">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>Could not load market data: {error}</span>
@@ -749,7 +1005,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => fetchHistory(symbol, timeframe, range)}
-                className="px-3 py-1 text-xs font-semibold border border-[#EB5B3C]/50 rounded-md hover:bg-[#EB5B3C]/10 cursor-pointer"
+                className="px-3 py-1 text-xs font-semibold border border-[var(--nd-danger)]/45 rounded-md hover:bg-[var(--nd-danger)]/10 cursor-pointer"
               >
                 Retry
               </button>
@@ -778,6 +1034,16 @@ export default function App() {
 
           {activeTab === 'performance' && <PerformanceView />}
 
+          {activeTab === 'research' && (
+            <div className="mx-auto w-full max-w-[1500px] space-y-4">
+              <div className="border-b border-[var(--nd-border)] pb-3">
+                <h1 className="text-xl font-semibold tracking-tight text-[var(--nd-ink)]">Actual Option Research</h1>
+                <p className="mt-1 text-xs text-[var(--nd-muted)]">Persisted CE/PE candle replay kept strictly separate from estimated backtests and paper execution P&amp;L.</p>
+              </div>
+              <FundFlowResearchPanel />
+            </div>
+          )}
+
           {activeTab === 'automation' && <AutomationView />}
 
           {activeTab === 'settings' && (
@@ -786,6 +1052,8 @@ export default function App() {
               onNavigateTab={(tab) => navigateToTab(tab)}
               onRequestModeChange={requestModeChange}
               globalMode={algoState.mode}
+              themePreference={themePref}
+              onThemeChange={handleThemeChange}
             />
           )}
 
@@ -813,41 +1081,144 @@ export default function App() {
         </main>
       )}
 
+      {/* Mobile Bottom Navigation (Terminal, Orders, Positions, Signals, More) */}
+      {!hideChrome && (
+        <nav
+          aria-label="Mobile navigation"
+          className="fixed bottom-0 left-0 right-0 z-40 h-14 border-t border-[var(--nd-border)] bg-[var(--nd-surface)] flex items-center justify-around md:hidden"
+        >
+          {([
+            ['terminal', 'Terminal', LineChart],
+            ['orders', 'Orders', FileText],
+            ['positions', 'Positions', BriefcaseBusiness],
+            ['outcomes', 'Signals', Activity],
+          ] as const).map(([id, label, Icon]) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => selectTab(id)}
+                className={`flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-[10px] font-medium cursor-pointer ${
+                  active ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-muted)]'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMoreOpen(true)}
+            className={`flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-[10px] font-medium cursor-pointer ${
+              isAnalyticsActive || isInsightsActive || activeTab === 'automation' || activeTab === 'settings' || activeTab === 'guide'
+                ? 'text-[var(--nd-accent)]'
+                : 'text-[var(--nd-muted)]'
+            }`}
+          >
+            <Menu className="h-4 w-4" />
+            <span>More</span>
+          </button>
+        </nav>
+      )}
+
+      {/* Mobile More Sheet */}
+      {mobileMoreOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 md:hidden flex flex-col justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="More navigation"
+          onClick={() => setMobileMoreOpen(false)}
+        >
+          <div
+            className="rounded-t-2xl border-t border-[var(--nd-border)] bg-[var(--nd-surface)] p-4 space-y-3.5 max-h-[82vh] overflow-y-auto nd-slide-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[var(--nd-ink)]">More</h2>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                className="p-1.5 rounded-md text-[var(--nd-muted)] hover:bg-[var(--nd-surface-hover)] cursor-pointer"
+                aria-label="Close menu"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--nd-border)]">
+              <span className="text-xs font-medium text-[var(--nd-body)]">Appearance</span>
+              <ThemeToggle value={themePref} onChange={handleThemeChange} />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                ['performance', 'Performance', BarChart3],
+                ['backtest', 'Backtest', TrendingUp],
+                ['strategies', 'Strategy Lab', FlaskConical],
+                ['research', 'Option Research', BarChart3],
+                ['history', '15Y Context', LineChart],
+                ['snipper', 'SNIPPER', Activity],
+                ['gift', 'GIFT Nifty', Globe],
+                ['news', 'News', Newspaper],
+                ['automation', 'Automation', Settings2],
+                ['settings', 'Settings', Settings2],
+                ['guide', 'Help / Guide', HelpCircle],
+              ] as const).map(([id, label, Icon]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => selectTab(id)}
+                  className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-medium cursor-pointer ${
+                    activeTab === id
+                      ? 'border-[var(--nd-accent)] bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]'
+                      : 'border-[var(--nd-border)] text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Mandatory Confirmation Modal when switching Global Mode from PAPER -> LIVE */}
       {liveSwitchOpen && (
         <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-[#1E2233]/45 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="live-mode-title"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white border border-[#F6C8BF] shadow-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#F6C8BF] bg-[#FEF2F0] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-[#C94126]">
-                <ShieldAlert className="w-5 h-5 shrink-0" />
-                <h2 id="live-mode-title" className="text-base font-semibold">
+          <div className="w-full max-w-md rounded-xl bg-[var(--nd-surface)] border border-[var(--nd-danger)]/40 shadow-2xl overflow-hidden nd-pop-in">
+            <div className="px-4 py-3 border-b border-[var(--nd-danger)]/30 bg-[var(--nd-danger-soft)] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[var(--nd-danger)]">
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+                <h2 id="live-mode-title" className="text-sm font-semibold">
                   Confirm Switch to LIVE Trading
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setLiveSwitchOpen(false)}
-                className="p-1 text-[#7A271A] hover:bg-white/60 rounded cursor-pointer"
+                className="p-1 text-[var(--nd-danger)] hover:bg-[var(--nd-surface)]/40 rounded cursor-pointer"
                 aria-label="Cancel"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-4 text-xs text-[#344054]">
+            <div className="p-4 space-y-3 text-xs text-[var(--nd-body)]">
               <p className="leading-relaxed">
-                You are switching NiftyDesk from <b>Paper Mode (dry-run)</b> to <b>LIVE Real-Money Mode</b>. Any orders placed from Terminal or an armed Algo will send real trades to your connected Upstox account.
+                You are switching NiftyDesk from <b className="text-[var(--nd-ink)]">Paper Mode (dry-run)</b> to <b className="text-[var(--nd-ink)]">LIVE Real-Money Mode</b>. Any orders placed from Terminal or an armed Algo will send real trades to your connected Upstox account.
               </p>
-              <div className="rounded-lg bg-[#F8F9FB] border border-[#ECEDF0] p-3 space-y-1 text-[11px] text-[#475467]">
-                <div>• Auto-execution stays <b>DISARMED</b> until you click Arm Live Algo.</div>
+              <div className="rounded-lg bg-[var(--nd-surface-muted)] border border-[var(--nd-border)] p-3 space-y-1 text-[11px] text-[var(--nd-muted)]">
+                <div>• Auto-execution stays <b className="text-[var(--nd-ink)]">DISARMED</b> until you click Arm Live Algo.</div>
                 <div>• Daily Loss Limit &amp; Daily Profit Lock remain active.</div>
                 <div>• Upstox session must be connected before live orders fire.</div>
               </div>
-              <label className="flex items-start gap-2.5 cursor-pointer pt-1 text-[#1E2233] font-medium">
+              <label className="flex items-start gap-2.5 cursor-pointer pt-1 text-[var(--nd-ink)] font-medium">
                 <input
                   type="checkbox"
                   checked={liveSwitchChecked}
@@ -856,11 +1227,11 @@ export default function App() {
                 />
                 <span>I understand real money is at risk and want to switch to LIVE trading mode.</span>
               </label>
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setLiveSwitchOpen(false)}
-                  className="px-4 py-2 text-xs font-medium text-[#475467] bg-[#F3F4F6] hover:bg-[#E5E7EB] rounded-lg cursor-pointer"
+                  className="nd-btn-secondary px-3.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer"
                 >
                   Stay on Paper
                 </button>
@@ -868,7 +1239,7 @@ export default function App() {
                   type="button"
                   disabled={!liveSwitchChecked || modeBusy}
                   onClick={() => void applyGlobalMode('live')}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-[#C94126] hover:bg-[#B3351C] rounded-lg disabled:opacity-40 cursor-pointer"
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#C94126] hover:bg-[#B3351C] rounded-lg disabled:opacity-40 cursor-pointer transition-colors"
                 >
                   {modeBusy ? 'Switching…' : 'Confirm LIVE Mode'}
                 </button>
@@ -877,6 +1248,22 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <CommandPalette
+        open={cmdPaletteOpen}
+        onClose={() => setCmdPaletteOpen(false)}
+        onSelectTab={(tab: PaletteTab) => selectTab(tab)}
+        onSelectSymbol={(sym) => setSymbol(sym)}
+        onThemeChange={handleThemeChange}
+        onReconnectUpstox={() =>
+          upstoxStatus?.hasApiKey && upstoxStatus.hasApiSecret
+            ? void handleConnectUpstox()
+            : selectTab('automation')
+        }
+        currentTab={activeTab}
+        currentSymbol={symbol}
+        themePreference={themePref}
+      />
     </div>
     </Suspense>
   );

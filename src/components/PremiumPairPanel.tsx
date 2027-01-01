@@ -9,7 +9,7 @@ export type UpstoxVerifyState = 'loading' | 'connected' | 'expired' | 'disconnec
 type View = PairSnapshot & PairState;
 const clock = (time: number) => formatIstDateTime(time).slice(-5);
 const inputCls =
-  'mt-1 block w-full rounded-lg border border-[#DDE0E6] bg-[#F8F9FB] px-3 py-2 text-sm text-[#1E2233] font-mono tabular-nums focus:outline-none focus:border-[#00B386] focus:bg-white';
+  'mt-1 block w-full rounded-lg border border-[var(--nd-border-strong)] bg-[var(--nd-surface-muted)] px-3 py-2 text-sm text-[var(--nd-ink)] font-mono tabular-nums focus:outline-none focus:border-[var(--nd-accent)] focus:bg-[var(--nd-surface)]';
 
 async function api<T>(route: string, body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch('/api/snipper/pair/' + route, {
@@ -54,23 +54,23 @@ function PairLegChart({
   const bar = candles[selected];
 
   return (
-    <div className="min-w-0 bg-white px-4 py-3.5">
+    <div className="min-w-0 bg-[var(--nd-surface)] px-4 py-3.5">
       <div className="flex items-baseline justify-between gap-2 text-xs">
-        <span className="font-semibold text-[#1E2233]">
+        <span className="font-semibold text-[var(--nd-ink)]">
           {plan.strike} {leg === 'CE' ? 'Call' : 'Put'}
         </span>
-        <span className="font-mono tabular-nums text-[#7C7E8C]">
-          Trigger line <b className="text-[#B45309]">₹{price(plan[leg])}</b>
+        <span className="font-mono tabular-nums text-[var(--nd-muted)]">
+          Trigger line <b className="text-[var(--nd-amber)]">₹{price(plan[leg])}</b>
         </span>
       </div>
       {bar ? (
         <>
-          <div className="mt-1.5 flex flex-wrap gap-x-3 text-[11px] text-[#7C7E8C] font-mono tabular-nums">
-            <span className="text-[#344054] font-medium">{clock(bars[selected].time + 300)}</span>
+          <div className="mt-1.5 flex flex-wrap gap-x-3 text-[11px] text-[var(--nd-muted)] font-mono tabular-nums">
+            <span className="text-[var(--nd-body)] font-medium">{clock(bars[selected].time + 300)}</span>
             <span>O {price(bar.open)}</span>
             <span>H {price(bar.high)}</span>
             <span>L {price(bar.low)}</span>
-            <span className="text-[#1E2233] font-medium">C {price(bar.close)}</span>
+            <span className="text-[var(--nd-ink)] font-medium">C {price(bar.close)}</span>
           </div>
           <svg
             viewBox="0 0 568 206"
@@ -149,7 +149,7 @@ function PairLegChart({
           </svg>
         </>
       ) : (
-        <div className="h-[140px] grid place-items-center text-xs text-[#7C7E8C]">
+        <div className="h-[140px] grid place-items-center text-xs text-[var(--nd-muted)]">
           No live 5-minute candles yet
         </div>
       )}
@@ -283,14 +283,14 @@ export function PremiumPairPanel({
     );
 
   return (
-    <section className="overflow-hidden rounded-xl border border-[#ECEDF0] bg-white text-xs text-[#1E2233]">
+    <section className="overflow-hidden rounded-xl border border-[var(--nd-border)] bg-[var(--nd-surface)] text-xs text-[var(--nd-ink)]">
       {/* Clean Single Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEDF0] px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--nd-border)] px-5 py-3.5">
         <div>
-          <h2 className="text-sm font-semibold text-[#1E2233]">
+          <h2 className="text-sm font-semibold text-[var(--nd-ink)]">
             5-Minute Auto Entry Rule · {SYMBOL_CATALOG[symbol].shortName}
           </h2>
-          <p className="mt-0.5 text-xs text-[#7C7E8C]">
+          <p className="mt-0.5 text-xs text-[var(--nd-muted)]">
             {example
               ? 'Historical sample · NIFTY 25,500 (24 Dec 2026) · Orders disabled'
               : view
@@ -318,7 +318,7 @@ export function PremiumPairPanel({
                   label: example ? '24 Dec Example Pair' : 'Live 5m Pair Rule',
                 })
               }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#00B386] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#009E76] cursor-pointer shadow-xs"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--nd-accent)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--nd-accent-hover)] cursor-pointer shadow-xs"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               Open Both Charts in Terminal
@@ -328,7 +328,7 @@ export function PremiumPairPanel({
             <button
               type="button"
               onClick={() => setEditLevels((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#ECEDF0] bg-white px-3 py-1.5 text-xs font-medium text-[#44475B] hover:bg-[#F8F9FB] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface)] px-3 py-1.5 text-xs font-medium text-[var(--nd-body)] hover:bg-[var(--nd-surface-hover)] cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               {hasCustom ? 'Custom Levels' : 'Edit Levels'}
@@ -345,7 +345,7 @@ export function PremiumPairPanel({
                 setError('');
                 setMessage('');
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE2FF] bg-[#F3F5FF] px-3 py-1.5 text-xs font-semibold text-[#4338CA] hover:bg-[#E8ECFF] cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--nd-info)]/35 bg-[var(--nd-info-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--nd-info)] hover:bg-[var(--nd-info-soft)]/80 cursor-pointer disabled:opacity-50"
             >
               <BarChart2 className="w-3.5 h-3.5" />
               {example ? 'Back to Live' : '24 Dec Example'}
@@ -358,13 +358,13 @@ export function PremiumPairPanel({
       {armed && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F6D98A] bg-[#FFF8E8] px-5 py-3 text-xs text-[#7C4D00]"
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--nd-amber)]/35 bg-[var(--nd-amber-soft)] px-5 py-3 text-xs text-[#7C4D00]"
         >
           <div>
             <strong>
               Live Auto-Trade Armed · {armed.plan.symbol} {armed.plan.strike}
             </strong>
-            <span className="ml-2 text-[#9A5B00]">
+            <span className="ml-2 text-[var(--nd-amber)]">
               Budget {formatInr(armed.budget, 0)} · Risk {formatInr(armed.risk, 0)} · {armed.message}
             </span>
           </div>
@@ -372,7 +372,7 @@ export function PremiumPairPanel({
             type="button"
             disabled={busy}
             onClick={() => void changeMode(false)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#EB5B3C] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#D1482A] cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--nd-danger)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#D1482A] cursor-pointer disabled:opacity-50"
           >
             <Square className="w-3 h-3 fill-current" />
             Stop Entries
@@ -383,7 +383,7 @@ export function PremiumPairPanel({
       {/* Custom Levels Inline Editor */}
       {editLevels && !example && !armed && !attempt && (
         <form
-          className="flex flex-wrap items-end gap-3 border-b border-[#ECEDF0] bg-[#F8F9FB] px-5 py-3.5"
+          className="flex flex-wrap items-end gap-3 border-b border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-5 py-3.5"
           onSubmit={(e) => {
             e.preventDefault();
             const values = new FormData(e.currentTarget);
@@ -398,7 +398,7 @@ export function PremiumPairPanel({
             setCursor(null);
           }}
         >
-          <label className="w-36 text-[11px] font-medium text-[#667085]">
+          <label className="w-36 text-[11px] font-medium text-[var(--nd-muted)]">
             Common Strike
             <input
               className={inputCls}
@@ -410,7 +410,7 @@ export function PremiumPairPanel({
               defaultValue={settings.strike}
             />
           </label>
-          <label className="w-36 text-[11px] font-medium text-[#667085]">
+          <label className="w-36 text-[11px] font-medium text-[var(--nd-muted)]">
             CE Line (₹)
             <input
               className={inputCls}
@@ -422,7 +422,7 @@ export function PremiumPairPanel({
               defaultValue={settings.CE}
             />
           </label>
-          <label className="w-36 text-[11px] font-medium text-[#667085]">
+          <label className="w-36 text-[11px] font-medium text-[var(--nd-muted)]">
             PE Line (₹)
             <input
               className={inputCls}
@@ -448,7 +448,7 @@ export function PremiumPairPanel({
                 setSettings({});
                 setEditLevels(false);
               }}
-              className="py-2 text-xs font-medium text-[#7C7E8C] hover:text-[#1E2233] cursor-pointer"
+              className="py-2 text-xs font-medium text-[var(--nd-muted)] hover:text-[var(--nd-ink)] cursor-pointer"
             >
               Reset
             </button>
@@ -459,19 +459,19 @@ export function PremiumPairPanel({
       {/* Quiet Placeholder When Upstox Not Connected */}
       {!example && !canQueryLive && (
         <div className="px-5 py-10 text-center space-y-3">
-          <div className="text-sm font-semibold text-[#1E2233]">
+          <div className="text-sm font-semibold text-[var(--nd-ink)]">
             {upstoxState === 'loading'
               ? 'Checking Upstox session…'
               : 'Live 5-minute option pair requires an active Upstox session'}
           </div>
-          <p className="text-xs text-[#7C7E8C] max-w-md mx-auto">
+          <p className="text-xs text-[var(--nd-muted)] max-w-md mx-auto">
             Your saved fundflow levels are shown above. Reconnect Upstox above to load live CE/PE candles and arm automatic bracket orders.
           </p>
           {symbol === 'NIFTY50' && (
             <button
               type="button"
               onClick={() => setExample(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#ECEDF0] bg-[#F8F9FB] px-4 py-2 text-xs font-semibold text-[#1E2233] hover:bg-[#ECEDF0] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-4 py-2 text-xs font-semibold text-[var(--nd-ink)] hover:bg-[var(--nd-border)] cursor-pointer"
             >
               <BarChart2 className="w-3.5 h-3.5" />
               View 24 Dec Working Example
@@ -481,13 +481,13 @@ export function PremiumPairPanel({
       )}
 
       {error && canQueryLive && !example && (
-        <div role="alert" className="px-5 py-4 text-xs text-[#C94126] bg-[#FEF2F0]">
+        <div role="alert" className="px-5 py-4 text-xs text-[var(--nd-danger)] bg-[var(--nd-danger-soft)]">
           {error}
         </div>
       )}
 
       {message && (
-        <p role="status" className="border-b border-[#ECEDF0] bg-[#F8F9FB] px-5 py-2.5 text-xs text-[#44475B]">
+        <p role="status" className="border-b border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-5 py-2.5 text-xs text-[var(--nd-body)]">
           {message}
         </p>
       )}
@@ -495,21 +495,21 @@ export function PremiumPairPanel({
       {/* Active Charts & Execution Block */}
       {view && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECEDF0] bg-[#F8F9FB] px-5 py-2.5 text-xs">
-            <span className="font-semibold text-[#1E2233]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-5 py-2.5 text-xs">
+            <span className="font-semibold text-[var(--nd-ink)]">
               {example ? 'Example Chart' : armed ? 'Live Monitoring' : view.open ? 'Ready to Arm' : 'Market Closed'}
             </span>
-            <span className="text-[#667085]">{view.message}</span>
+            <span className="text-[var(--nd-muted)]">{view.message}</span>
           </div>
 
-          <div className="grid gap-px bg-[#ECEDF0] md:grid-cols-2">
+          <div className="grid gap-px bg-[var(--nd-border)] md:grid-cols-2">
             {LEGS.map((leg) => (
               <PairLegChart key={leg} leg={leg} view={view} cursor={cursor} onMove={setCursor} example={example} />
             ))}
           </div>
 
           {signal && (
-            <div className="border-t border-[#CBEFE5] bg-[#EBFCF7] px-5 py-3.5 text-xs tabular-nums flex flex-wrap items-center justify-between gap-3">
+            <div className="border-t border-[#CBEFE5] bg-[var(--nd-accent-soft)] px-5 py-3.5 text-xs tabular-nums flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="font-semibold text-[#006D56]">
                   {clock(signal.time)} IST · Buy {signal.side} at ₹{price(signal.entry)}
@@ -518,7 +518,7 @@ export function PremiumPairPanel({
                   <span className="mx-2 text-[#80CBB7]">·</span>
                   Target ₹{price(signal.target)}
                 </div>
-                <div className="mt-0.5 text-[#344054]">
+                <div className="mt-0.5 text-[var(--nd-body)]">
                   {signal.side === 'PE' ? 'CE' : 'PE'} crossed below line (₹{price(signal.weak)}) · Spot {price(signal.spot)}
                   {exit &&
                     ` · First hit at ${clock(exit.time)}–${clock(exit.time + 300)} (${
@@ -526,18 +526,18 @@ export function PremiumPairPanel({
                     })`}
                 </div>
               </div>
-              <span className="font-mono text-[#008B68] font-semibold">
+              <span className="font-mono text-[var(--nd-accent)] font-semibold">
                 Risk {price(signal.entry - signal.stop)} / Reward {price(signal.target - signal.entry)} pts
               </span>
             </div>
           )}
 
           {attempt && (
-            <div className="border-t border-[#F6D98A] bg-[#FFF8E8] px-5 py-3.5 text-xs">
+            <div className="border-t border-[var(--nd-amber)]/35 bg-[var(--nd-amber-soft)] px-5 py-3.5 text-xs">
               <div className="font-semibold text-[#7C4D00]">
                 {attempt.contract} · {attempt.id ?? 'Check Upstox Orders'}
               </div>
-              <div className="mt-0.5 text-[#9A5B00] font-mono tabular-nums">
+              <div className="mt-0.5 text-[var(--nd-amber)] font-mono tabular-nums">
                 Limit ₹{price(attempt.limit)} · Stop ₹{price(attempt.signal.stop)} · Target ₹{price(attempt.target)} · {attempt.status}
               </div>
             </div>
@@ -547,14 +547,14 @@ export function PremiumPairPanel({
           {!example && !armed && !attempt && (
             <form
               key={JSON.stringify(view.plan)}
-              className="border-t border-[#ECEDF0] px-5 py-4 space-y-3"
+              className="border-t border-[var(--nd-border)] px-5 py-4 space-y-3"
               onSubmit={(e) => {
                 e.preventDefault();
                 void changeMode(true, new FormData(e.currentTarget));
               }}
             >
               <div className="flex flex-wrap items-end gap-4">
-                <label className="w-44 text-[11px] font-medium text-[#667085]">
+                <label className="w-44 text-[11px] font-medium text-[var(--nd-muted)]">
                   Max Budget / Lot (₹)
                   <input
                     name="budget"
@@ -567,7 +567,7 @@ export function PremiumPairPanel({
                     placeholder="15000"
                   />
                 </label>
-                <label className="w-44 text-[11px] font-medium text-[#667085]">
+                <label className="w-44 text-[11px] font-medium text-[var(--nd-muted)]">
                   Max Loss at Stop (₹)
                   <input
                     name="risk"
@@ -583,14 +583,14 @@ export function PremiumPairPanel({
                 <button
                   type="submit"
                   disabled={busy || !view.open}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#00B386] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#009E76] disabled:opacity-40 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--nd-accent)] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[var(--nd-accent-hover)] disabled:opacity-40 cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5" />
                   {view.open ? 'Arm Live Auto-Trade' : 'Session Closed'}
                 </button>
               </div>
-              <label className="flex items-center gap-2 text-[11px] text-[#667085] cursor-pointer">
-                <input type="checkbox" name="consent" required disabled={!view.open} className="accent-[#00B386]" />
+              <label className="flex items-center gap-2 text-[11px] text-[var(--nd-muted)] cursor-pointer">
+                <input type="checkbox" name="consent" required disabled={!view.open} className="accent-[var(--nd-accent)]" />
                 Authorize one intraday Upstox GTT buy + linked stop and target for {SYMBOL_CATALOG[symbol].shortName} {view.plan.strike} on {view.plan.date} before 15:00 IST.
               </label>
             </form>

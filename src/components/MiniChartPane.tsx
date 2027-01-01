@@ -629,28 +629,28 @@ export function MiniChartPane({
   return (
     <div
       onMouseDown={onActivate}
-      className={`flex flex-col h-full min-h-[240px] md:min-h-[190px] bg-white overflow-hidden transition-shadow ${
+      className={`flex flex-col h-full min-h-[240px] md:min-h-[190px] bg-[var(--nd-surface)] overflow-hidden transition-shadow ${
         isActive ? 'ring-2 ring-inset ring-[#00B386]' : 'hover:ring-1 hover:ring-inset hover:ring-[#CBD5E1]'
       }`}
     >
       <div
-        className={`min-h-9 h-auto px-2.5 py-1 border-b border-[#ECEDF0] flex flex-wrap items-center justify-between gap-x-2 gap-y-1 shrink-0 ${
-          isActive ? 'bg-[#EBFCF7]/75' : 'bg-[#FAFBFC]'
+        className={`min-h-9 h-auto px-2.5 py-1 border-b border-[var(--nd-border)] flex flex-wrap items-center justify-between gap-x-2 gap-y-1 shrink-0 ${
+          isActive ? 'bg-[var(--nd-accent-soft)]/75' : 'bg-[var(--nd-surface-muted)]'
         }`}
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <span
             className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide shrink-0 ${
-              isActive ? 'bg-[#00B386] text-white' : 'bg-[#E5E7EB] text-[#475467]'
+              isActive ? 'bg-[var(--nd-accent)] text-white' : 'bg-[#E5E7EB] text-[var(--nd-body)]'
             }`}
           >
             {paneLabel}
           </span>
           {assignedOption ? (
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-xs font-semibold text-[#1E2233] truncate">
+              <span className="text-xs font-semibold text-[var(--nd-ink)] truncate">
                 {SYMBOL_CATALOG[assignedOption.symbol].shortName} {assignedOption.strike}{' '}
-                <span className={assignedOption.type === 'CE' ? 'text-[#008B68]' : 'text-[#C94126]'}>
+                <span className={assignedOption.type === 'CE' ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}>
                   {assignedOption.type}
                 </span>
               </span>
@@ -661,7 +661,7 @@ export function MiniChartPane({
                     e.stopPropagation();
                     onClearOption();
                   }}
-                  className="text-[10px] font-semibold text-[#5367F5] hover:underline cursor-pointer shrink-0"
+                  className="text-[10px] font-semibold text-[var(--nd-info)] hover:underline cursor-pointer shrink-0"
                 >
                   Spot
                 </button>
@@ -677,7 +677,7 @@ export function MiniChartPane({
               }}
               onMouseDown={(e) => e.stopPropagation()}
               aria-label={`${paneLabel} chart symbol`}
-              className="min-w-0 max-w-[8rem] text-xs font-semibold text-[#1E2233] bg-transparent focus:outline-none focus:ring-1 focus:ring-[#00B386] rounded cursor-pointer"
+              className="min-w-0 max-w-[8rem] text-xs font-semibold text-[var(--nd-ink)] bg-transparent focus:outline-none focus:ring-1 focus:ring-[#00B386] rounded cursor-pointer"
             >
               {SYMS.map((s) => (
                 <option key={s} value={s}>
@@ -696,7 +696,7 @@ export function MiniChartPane({
                   setTf(t);
                 }}
                 className={`px-1.5 py-0.5 text-[10px] font-mono rounded cursor-pointer ${
-                  tf === t ? 'bg-[#00B386] text-white font-semibold' : 'text-[#667085] hover:bg-[#ECEFF3]'
+                  tf === t ? 'bg-[var(--nd-accent)] text-white font-semibold' : 'text-[var(--nd-muted)] hover:bg-[#ECEFF3]'
                 }`}
               >
                 {t}
@@ -706,11 +706,11 @@ export function MiniChartPane({
         </div>
         <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums shrink-0 ml-auto">
           {!assignedOption && source === 'upstox_live' && (
-            <span className="h-1.5 w-1.5 rounded-full bg-[#00B386]" title="Upstox live candles" />
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--nd-accent)]" title="Upstox live candles" />
           )}
           <span className="text-[9px] text-amber-700">{assignedOption ? (optionCandles?.length ? 'UPSTOX' : 'SIMULATED') : source === 'calibrated_archive' ? 'SIMULATED' : source === 'yahoo_live' ? 'YAHOO · delayed' : ''}</span>
           {activeBar && (
-            <span className={`font-semibold ${up ? 'text-[#008B68]' : 'text-[#C94126]'}`}>
+            <span className={`font-semibold ${up ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-danger)]'}`}>
               {assignedOption ? `₹${activeBar.close.toFixed(1)}` : formatPrice(activeBar.close)}
             </span>
           )}
@@ -723,7 +723,7 @@ export function MiniChartPane({
               }}
               title={`Remove ${paneLabel} layout`}
               aria-label={`Remove ${paneLabel} layout`}
-              className="ml-0.5 p-0.5 rounded text-[#7C7E8C] hover:bg-[#FEE2E2] hover:text-[#B91C1C] cursor-pointer transition-colors"
+              className="ml-0.5 p-0.5 rounded text-[var(--nd-muted)] hover:bg-[#FEE2E2] hover:text-[var(--nd-danger)] cursor-pointer transition-colors"
             >
               <X className="w-3.5 h-3.5" />
             </button>

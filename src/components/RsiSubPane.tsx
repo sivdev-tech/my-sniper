@@ -32,12 +32,12 @@ export function RsiSubPane({
   }, [candles, period]);
 
   const cue = useMemo(() => {
-    if (latestRsi === null) return { text: 'Warming up', tone: 'text-[#667085]', bg: 'bg-[#F3F4F6]' };
-    if (latestRsi >= 70) return { text: 'Overbought · Watch PE', tone: 'text-[#B91C1C]', bg: 'bg-[#FEE2E2]' };
+    if (latestRsi === null) return { text: 'Warming up', tone: 'text-[var(--nd-muted)]', bg: 'bg-[var(--nd-surface-muted)]' };
+    if (latestRsi >= 70) return { text: 'Overbought · Watch PE', tone: 'text-[var(--nd-danger)]', bg: 'bg-[#FEE2E2]' };
     if (latestRsi <= 30) return { text: 'Oversold · Watch CE', tone: 'text-[#047857]', bg: 'bg-[#D1FAE5]' };
-    if (latestRsi >= 60) return { text: 'Bullish Momentum · CE', tone: 'text-[#047857]', bg: 'bg-[#EBFCF7]' };
-    if (latestRsi <= 40) return { text: 'Bearish Momentum · PE', tone: 'text-[#B91C1C]', bg: 'bg-[#FEF2F0]' };
-    return { text: 'Neutral Zone (40–60)', tone: 'text-[#475467]', bg: 'bg-[#F3F4F6]' };
+    if (latestRsi >= 60) return { text: 'Bullish Momentum · CE', tone: 'text-[#047857]', bg: 'bg-[var(--nd-accent-soft)]' };
+    if (latestRsi <= 40) return { text: 'Bearish Momentum · PE', tone: 'text-[var(--nd-danger)]', bg: 'bg-[var(--nd-danger-soft)]' };
+    return { text: 'Neutral Zone (40–60)', tone: 'text-[var(--nd-body)]', bg: 'bg-[var(--nd-surface-muted)]' };
   }, [latestRsi]);
 
   useEffect(() => {
@@ -166,16 +166,16 @@ export function RsiSubPane({
 
   return (
     <div
-      className="border-t border-[#ECEDF0] bg-white flex flex-col shrink-0 select-none"
+      className="border-t border-[var(--nd-border)] bg-[var(--nd-surface)] flex flex-col shrink-0 select-none"
       style={{ height }}
     >
       <div className="h-6 px-3 flex items-center justify-between gap-2 text-[10px] border-b border-[#F3F4F6]">
         <div className="flex items-center gap-2 font-mono tabular-nums">
-          <span className="font-sans font-semibold text-[#1E2233]">RSI ({period})</span>
+          <span className="font-sans font-semibold text-[var(--nd-ink)]">RSI ({period})</span>
           <span className="text-[#4F46E5] font-semibold">
             {latestRsi !== null ? latestRsi.toFixed(2) : '—'}
           </span>
-          <span className="text-[#D97706]">
+          <span className="text-[var(--nd-amber)]">
             Sig {latestSig !== null ? latestSig.toFixed(2) : '—'}
           </span>
           <span className={`font-sans font-semibold px-1.5 py-0.5 rounded ${cue.bg} ${cue.tone}`}>
@@ -186,7 +186,7 @@ export function RsiSubPane({
           <button
             type="button"
             onClick={onClose}
-            className="text-[#7C7E8C] hover:text-[#1E2233] cursor-pointer px-1"
+            className="text-[var(--nd-muted)] hover:text-[var(--nd-ink)] cursor-pointer px-1"
             aria-label="Hide RSI"
           >
             ×

@@ -33,13 +33,13 @@ export function OperationsCenterView({ initialPanel, onPanelChange, onStatusChan
           <h1 className="mt-1 text-xl font-semibold tracking-tight md:text-2xl">One control center for paper trading</h1>
           <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[#C5E5DC]">Keep strategy decisions, worker health, broker readiness and safety controls in one predictable place.</p>
         </div>
-        <div className="flex shrink-0 items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-[11px] text-[#D5F2EA]">
+        <div className="flex shrink-0 items-center gap-2 rounded-xl border border-white/15 bg-[var(--nd-surface)]/10 px-3 py-2 text-[11px] text-[#D5F2EA]">
           <ShieldCheck className="h-4 w-4 text-[#8FE3CA]" /> PAPER-first control surface
         </div>
       </div>
       <div className="flex gap-1 border-t border-white/10 px-3 py-2 md:px-5" role="tablist" aria-label="Operations sections">
-        <button type="button" role="tab" aria-selected={panel === 'algo'} onClick={() => selectPanel('algo')} className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${panel === 'algo' ? 'bg-white text-[#102A2A]' : 'text-[#C5E5DC] hover:bg-white/10 hover:text-white'}`}><Settings2 className="h-3.5 w-3.5" />Algo &amp; risk</button>
-        <button type="button" role="tab" aria-selected={panel === 'automation'} onClick={() => selectPanel('automation')} className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${panel === 'automation' ? 'bg-white text-[#102A2A]' : 'text-[#C5E5DC] hover:bg-white/10 hover:text-white'}`}><Activity className="h-3.5 w-3.5" />Automation &amp; health</button>
+        <button type="button" role="tab" aria-selected={panel === 'algo'} onClick={() => selectPanel('algo')} className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${panel === 'algo' ? 'bg-[var(--nd-surface)] text-[#102A2A]' : 'text-[#C5E5DC] hover:bg-[var(--nd-surface-hover)]/10 hover:text-white'}`}><Settings2 className="h-3.5 w-3.5" />Algo &amp; risk</button>
+        <button type="button" role="tab" aria-selected={panel === 'automation'} onClick={() => selectPanel('automation')} className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${panel === 'automation' ? 'bg-[var(--nd-surface)] text-[#102A2A]' : 'text-[#C5E5DC] hover:bg-[var(--nd-surface-hover)]/10 hover:text-white'}`}><Activity className="h-3.5 w-3.5" />Automation &amp; health</button>
       </div>
     </section>
     <div className="mt-4">
