@@ -30,7 +30,7 @@ const ALL_SYMBOLS: SymbolId[] = ['NIFTY50', 'BANKNIFTY', 'SENSEX'];
 
 interface AlgoDeskViewProps {
   onStatusChange?: (armed: boolean, mode: AlgoMode) => void;
-  onNavigateTab: (tab: 'backtest' | 'snipper' | 'automation') => void;
+  onNavigateTab: (tab: 'backtest' | 'snipper') => void;
   onRequestModeChange?: (mode: AlgoMode) => void;
   globalMode?: AlgoMode;
 }
@@ -49,19 +49,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
   const [evalTimeframe, setEvalTimeframe] = useState<'5m' | '15m'>('5m');
   const [evalBusy, setEvalBusy] = useState(false);
   const [evalResult, setEvalResult] = useState<StrategyEvalResponse | null>(null);
-  const [automation, setAutomation] = useState<Record<string, unknown> | null>(null);
-  const [automationBusy, setAutomationBusy] = useState(false);
-  const automationAction = async (action: string, method = 'POST') => {
-    setAutomationBusy(true);
-    try {
-      const response = await fetch(`/api/automation/${action}`, { method, headers: { 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : '{}', cache: 'no-store', signal: AbortSignal.timeout(8000) });
-      const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
-      if (!response.ok) throw new Error(String(payload.error ?? `HTTP ${response.status}`));
-      if (action === 'status') setAutomation(payload);
-      else { setNotice({ tone: 'ok', text: action === 'start' ? 'Monitoring enabled; trading remains unchanged.' : `${action} completed.` }); const refresh = await fetch('/api/automation/status'); if (refresh.ok) setAutomation(await refresh.json() as Record<string, unknown>); }
-    } catch (error) { setNotice({ tone: 'warn', text: error instanceof Error ? error.message : 'Automation request failed.' }); }
-    finally { setAutomationBusy(false); }
-  };
+  const [profitLockInput, setProfitLockInput] = useState('');
   const applyServerStatus = useCallback(
     (data: AlgoStatusResponse, forceDraft = false) => {
       setStatus(data);
@@ -100,12 +88,17 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
 
   useEffect(() => {
     void fetchStatus(true);
-    void automationAction('status', 'GET');
     const id = window.setInterval(() => {
       void fetchStatus(false);
     }, 8000);
     return () => window.clearInterval(id);
   }, [fetchStatus]);
+
+  useEffect(() => {
+    if (draft && !dirty) {
+      setProfitLockInput(String(draft.dailyProfitLockRs));
+    }
+  }, [draft?.dailyProfitLockRs, dirty]);
 
   const callAction = async (
     endpoint: string,
@@ -139,7 +132,17 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
 
   const handleSaveConfig = async () => {
     if (!draft) return;
-    await callAction('config', draft, 'Algo strategy & risk settings saved.', true);
+    const trimmed = profitLockInput.trim();
+    if (!trimmed || !Number.isFinite(Number(trimmed))) {
+      setNotice({ tone: 'warn', text: 'Enter a Daily Profit Lock amount before saving.' });
+      return;
+    }
+    const nextDraft = {
+      ...draft,
+      dailyProfitLockRs: Math.max(0, Number(trimmed)),
+    };
+    setDraft(nextDraft);
+    await callAction('config', nextDraft, 'Algo strategy & risk settings saved.', true);
   };
 
   const handleScanNow = async () => {
@@ -251,6 +254,28 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
     await callAction('config', nextConfig, label, true);
   };
 
+  const handlePaperExecutionPolicy = (enabled: boolean) => {
+    if (!draft) return;
+    if (draft.mode !== 'paper') {
+      setNotice({ tone: 'warn', text: 'Switch the mode to Paper before enabling automatic paper entries.' });
+      return;
+    }
+    const patternStrategies = ALL_ALGO_STRATEGY_IDS.filter((id) => id.startsWith('pattern_'));
+    const nextStrategies = enabled
+      ? Array.from(new Set([...draft.strategies, ...patternStrategies]))
+      : draft.strategies;
+    const nextConfig = { ...draft, strategies: nextStrategies, acceptAllSignals: enabled };
+    setDraft(nextConfig);
+    void callAction(
+      'config',
+      nextConfig,
+      enabled
+        ? 'Paper auto-entry is ON. Pattern strategies are enabled for fresh paper signals.'
+        : 'Paper auto-entry is OFF. Signals remain available for review.',
+      true
+    );
+  };
+
   const toggleSymbol = (sym: SymbolId) => {
     if (!draft) return;
     const exists = draft.symbols.includes(sym);
@@ -346,7 +371,7 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
               }`}
             >
               <Play className="w-3.5 h-3.5" />
-              {draft.mode === 'live' ? 'Arm Live Algo' : 'Start Paper Algo'}
+              {draft.mode === 'live' ? 'Arm Live Algo' : 'Start Paper Trading'}
             </button>
           ) : (
             <button
@@ -361,11 +386,6 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           )}
         </div>
       </div>
-
-      <section aria-label="Automation status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D8EAE5] bg-[#F7FCFA] px-4 py-3">
-        <div className="min-w-0"><p className="text-xs font-semibold text-[#1E2233]">Automation · {automation ? (automation.enabled ? 'Monitoring ON' : 'Monitoring OFF') : 'status unavailable'}</p><p className="mt-1 truncate text-[11px] text-[#667085]">Worker {String(automation?.scheduler ?? 'unavailable')} · Telegram alerts {automation?.telegramEnabled ? 'ON' : 'OFF'} · Trading PAPER {automation?.armed === false && automation?.killSwitch === true ? 'disarmed, kill switch active' : 'safety state unavailable'}</p>{Boolean(automation?.lastError) && <p role="status" className="mt-1 text-[11px] text-[#C94126]">{String(automation?.lastError)}</p>}</div>
-        <div className="flex shrink-0 items-center gap-2"><button type="button" disabled={automationBusy} onClick={() => void automationAction('status', 'GET')} className="rounded-lg border border-[#CBD5D1] bg-white px-3 py-2 text-xs font-semibold disabled:opacity-50">{automationBusy ? 'Refreshing…' : 'Refresh'}</button><button type="button" onClick={() => onNavigateTab('automation')} className="rounded-lg bg-[#00B386] px-3 py-2 text-xs font-semibold text-white">Open Automation Center</button></div>
-      </section>
 
       {notice && (
         <div
@@ -535,8 +555,8 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
             title: 'Entry Confirmation',
             detail: draft.acceptAllSignals
               ? draft.candleCloseConfirm
-                ? 'All enabled · Candle-close filter ON'
-                : 'All enabled · Instant trigger'
+                ? 'Every eligible PAPER signal · candle-close ON'
+                : 'Every eligible PAPER signal · instant trigger'
               : 'Strict filter · Manual review only',
             active: draft.acceptAllSignals,
           },
@@ -578,9 +598,49 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
         ))}
       </section>
 
-      {/* Simple Algo Discipline Controls: Max Loss, Profit Lock, Lots, Auto-Accept & Anti-SL-Hunt */}
+      {/* Simple Algo Discipline Controls: the only place for quick paper settings */}
       <section className="bg-white border border-[#ECEDF0] rounded-xl p-5 space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-[#1E2233]">Paper trading controls</h2>
+              <span className="rounded-full bg-[#EBFCF7] px-2 py-0.5 text-[10px] font-semibold text-[#008B68]">SAFE MODE</span>
+            </div>
+            <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-[#667085]">
+              Choose whether signals wait for your review or automatically open a PAPER position. The kill switch, fresh-data check, entry window, risk limits and duplicate-position guard still apply.
+            </p>
+          </div>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:min-w-[340px]">
+            <span className="text-[11px] font-medium text-[#667085]">When a qualifying signal appears</span>
+            <div className="grid grid-cols-2 gap-1 rounded-lg border border-[#ECEDF0] bg-[#F8F9FB] p-1">
+              <button
+                type="button"
+                onClick={() => handlePaperExecutionPolicy(false)}
+                disabled={busy}
+                className={`rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                  !draft.acceptAllSignals ? 'bg-white text-[#1E2233] shadow-sm' : 'text-[#667085] hover:text-[#1E2233]'
+                }`}
+              >
+                Review first
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePaperExecutionPolicy(true)}
+                disabled={busy || draft.mode !== 'paper'}
+                className={`rounded-md px-3 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                  draft.acceptAllSignals ? 'bg-[#00B386] text-white shadow-sm' : 'text-[#667085] hover:text-[#1E2233]'
+                }`}
+              >
+                Execute every PAPER signal
+              </button>
+            </div>
+            <span className="text-[10px] text-[#7C7E8C]">
+              {draft.acceptAllSignals ? 'ON · eligible signals create paper positions automatically' : 'OFF · no automatic paper entries'}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-end justify-between gap-4 border-t border-[#F0F1F4] pt-4">
           <div className="flex flex-wrap items-end gap-3.5">
             <label className="block space-y-1">
               <span className="text-[11px] font-medium text-[#667085]">Max Daily Loss (₹)</span>
@@ -602,12 +662,24 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 type="number"
                 min={0}
                 step={500}
-                value={draft.dailyProfitLockRs}
-                onChange={(e) =>
-                  updateDraft('dailyProfitLockRs', Math.max(0, Number(e.target.value) || 0))
-                }
+                value={profitLockInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setProfitLockInput(raw);
+                  if (raw.trim() === '') {
+                    setDirty(true);
+                    return;
+                  }
+                  const value = Number(raw);
+                  if (Number.isFinite(value)) updateDraft('dailyProfitLockRs', Math.max(0, value));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleSaveConfig();
+                }}
+                aria-label="Daily Profit Lock in rupees"
                 className="w-32 px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg text-[#047857] focus:outline-none focus:border-[#00B386]"
               />
+              <span className="block text-[10px] text-[#7C7E8C]">Press Enter or Save Settings</span>
             </label>
 
             <label className="block space-y-1">
@@ -620,34 +692,6 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 onChange={(e) => updateDraft('lots', Math.max(1, Math.min(25, Number(e.target.value) || 1)))}
                 className="w-20 px-3 py-2 text-sm font-mono font-semibold tabular-nums bg-[#F8F9FB] border border-[#DDE0E6] rounded-lg text-[#1E2233] focus:outline-none focus:border-[#00B386]"
               />
-            </label>
-
-            <label
-              className={`flex items-center gap-2.5 px-3.5 py-2 rounded-lg border cursor-pointer text-xs font-semibold transition-colors ${
-                draft.acceptAllSignals
-                  ? 'border-[#00B386] bg-[#EBFCF7] text-[#007457]'
-                  : 'border-[#DDE0E6] bg-[#F8F9FB] text-[#475467] hover:bg-[#EEF0F4]'
-              }`}
-              title="Saves immediately when toggled"
-            >
-              <input
-                type="checkbox"
-                checked={draft.acceptAllSignals}
-                disabled={busy}
-                onChange={(e) =>
-                  void handleInstantToggle(
-                    'acceptAllSignals',
-                    e.target.checked,
-                    e.target.checked
-                      ? 'Auto-Execute ON and saved. All enabled strategies will enter automatically when guards pass.'
-                      : 'Auto-Execute OFF and saved. New signals will require filtering/manual review.'
-                  )
-                }
-                className="w-4 h-4 accent-[#00B386] cursor-pointer"
-              />
-              <span>
-                Auto-Execute All Enabled Signals ({draft.acceptAllSignals ? 'ON' : 'OFF'})
-              </span>
             </label>
 
             <div className="space-y-1">
@@ -872,6 +916,32 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
                 );
               })}
             </div>
+            {draft.strategies.includes('fundflow_opposite_premium_sniper') && (
+              <div className="mt-3 rounded-xl border border-[#F3D5A6] bg-[#FFFBF3] p-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold text-[#7A4B00]">Fund Flow Opposite Premium Sniper · v1.0.0</div>
+                    <p className="mt-1 text-[11px] leading-snug text-[#8A6500]">Previous close → nearest 100 Fund Flow → exact reference CE/PE premiums → H2/L2. A CE setup needs rising monitored CE plus falling monitored PE at or below Snipper + 8; PE is symmetric.</p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-[#FFF0C2] px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-[#8A6500]">Research only</span>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] text-[#6B5A3B] sm:grid-cols-4">
+                  <span><b className="text-[#7A4B00]">H1</b> FF + Snipper</span>
+                  <span><b className="text-[#7A4B00]">H2</b> FF + 26.11%</span>
+                  <span><b className="text-[#7A4B00]">L2</b> FF − 26.11%</span>
+                  <span><b className="text-[#7A4B00]">L1</b> FF − Snipper</span>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#F3D5A6] pt-3">
+                  <label className="text-[11px] font-medium text-[#7A4B00]">Confirmation</label>
+                  <select value={draft.sniperStrategyMode} onChange={(event) => updateDraft('sniperStrategyMode', event.target.value as AlgoConfig['sniperStrategyMode'])} className="rounded-lg border border-[#EBCB93] bg-white px-2.5 py-1.5 text-[11px] text-[#5E4300]">
+                    <option value="AGGRESSIVE">Aggressive · provisional</option>
+                    <option value="BALANCED">Balanced · completed 5m</option>
+                    <option value="CONSERVATIVE">Conservative · next close</option>
+                  </select>
+                  <span className="text-[10px] text-[#8A6500]">No auto orders, paper fills, or Telegram trading alerts in Phase 1.</span>
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3 pt-3 border-t border-[#ECEDF0]">
               <label className="space-y-1 block">
                 <span className="text-[11px] text-[#7C7E8C]">Dual Sniper confirmation</span>

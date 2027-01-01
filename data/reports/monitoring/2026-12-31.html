@@ -1,0 +1,78 @@
+<!doctype html><html><head><meta charset="utf-8"><title>NiftyDesk observation report</title></head><body><h1>NiftyDesk observation report</h1><p>Observation only. No orders or fills were created.</p><pre>{
+  "version": 2,
+  "generatedAt": "2026-12-31T10:30:09.000Z",
+  "sessionDate": "2026-12-31",
+  "market": {
+    "status": "TRADING_DAY",
+    "source": "UNAVAILABLE",
+    "complete": false,
+    "missingCandles": 75,
+    "interruptions": 466,
+    "dataStats": {
+      "expectedBars": 75,
+      "synchronizedBars": 0,
+      "spotBars": 0,
+      "missingSynchronizedBars": 75,
+      "byContract": {},
+      "complete": false
+    }
+  },
+  "strategies": {
+    "observedProvisionalOpportunities": 0,
+    "observedConfirmedOpportunities": 0,
+    "invalidatedOpportunities": 0,
+    "ceSignals": 0,
+    "peSignals": 0,
+    "categories": {
+      "CONNECTION_FAILURE": 466
+    },
+    "meanConfirmationDelaySeconds": null
+  },
+  "outcomes": {
+    "observedTargetTouches": 0,
+    "observedStopTouches": 0,
+    "unresolved": 0,
+    "ambiguousIntrabar": 0,
+    "mfePoints": null,
+    "maePoints": null,
+    "dataSufficient": false
+  },
+  "hypotheticalPerformance": null,
+  "actualPaperFills": null,
+  "liveTrades": null,
+  "connectionFailures": 466,
+  "system": {
+    "monitoringOnly": true,
+    "runtime": {
+      "session": {
+        "status": "FINALIZED",
+        "started_at": "2026-12-31T03:45:06.049Z",
+        "ended_at": "2026-12-31T10:00:09.163Z"
+      },
+      "worker": {
+        "status": "RUNNING",
+        "heartbeat_at": "2026-12-31T10:30:09.380Z",
+        "payload_json": "{\"armed\":false,\"lastScanAt\":1798712409,\"broker\":\"configured\",\"marketOpen\":false}"
+      },
+      "notificationDelivery": {
+        "DELIVERED": 466
+      }
+    },
+    "dataFreshness": {
+      "expectedBars": 75,
+      "synchronizedBars": 0,
+      "spotBars": 0,
+      "missingSynchronizedBars": 75,
+      "byContract": {},
+      "complete": false
+    }
+  },
+  "eventCount": 466,
+  "safety": {
+    "mode": "paper",
+    "armed": false,
+    "killSwitch": true,
+    "monitoringOnly": true
+  },
+  "note": "Observed strategy events only. Outcomes and hypothetical P&amp;L are null where validated post-signal market observations are unavailable. No order or fill was created."
+}</pre></body></html>

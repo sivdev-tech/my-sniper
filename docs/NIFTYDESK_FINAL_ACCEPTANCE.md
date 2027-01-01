@@ -6,11 +6,43 @@
 
 > **Status note:** the earlier Phase 5 tables in this document are historical snapshots. The “Daily automation runtime completion” and “Final monitoring acceptance” sections below are the current status for monitoring. Those later results supersede earlier partial monitoring statuses; they do not supersede unrelated trading-engine blockers.
 
+> **Final Phase 2 status:** the authoritative recovery and replay result is [docs/FUNDFLOW_SNIPER_PHASE2_ACCEPTANCE.md](FUNDFLOW_SNIPER_PHASE2_ACCEPTANCE.md). The final local validation run reports **112 passing tests**, successful typecheck/build, and clean diff validation. Historical Dec 30/31 recovery is complete, while current unattended monitoring remains blocked until an active Upstox session is restored.
+
+> **Phase 3 status:** the opportunity lifecycle, duplicate suppression, exact option-candle research replay and compact Fund Flow controls are documented in [docs/FUNDFLOW_SNIPER_PHASE3_ACCEPTANCE.md](FUNDFLOW_SNIPER_PHASE3_ACCEPTANCE.md). Phase 3 remains research-only and does not create execution records.
+
 ## Acceptance summary
 
 The checkout contains a shared strategy catalog/registry, local SQLite storage, centralized risk checks at PAPER entry boundaries, broker-only checks for Algo Desk execution, and a Dual-Side Sniper scanner path. Independent review found that pending forward exits could be filled from a later candle’s OHLC. Forward exits now require a fresh post-entry Upstox quote; replay retains the candle fill model. Added tests cover this delayed-reversal case and child-process SQLite/lease behavior. API, persistence, strategy-manager, regression, typecheck, and production-build checks ran as listed below.
 
 This is **not an accepted broker-data PAPER trading system yet**. The forward scanner carries manager state and advances from the saved candle watermark. Forward entries and exits use fresh quote timestamps; synthetic tests cover warm-up rejection, repeated scans, trailing-state retention, both reversal directions, and delayed reversal fills. Process tests verify SQLite snapshot recovery, rollback, duplicate-worker rejection, monotonic lease expiry/fencing, and graceful release. The actual Algo server scanner has a temporary-database mock-broker child-process test; no real Upstox session was run. PAPER stays disarmed with the kill switch active.
+
+## Data Health and Missing-Candle Recovery — 31 December 2026
+
+The Automation Center now exposes authenticated local-worker endpoints at `/api/automation/data-health`, `/api/automation/recover-missing`, and `/api/automation/recovery/:jobId`. Data Health is calculated from the persisted SQLite `monitoring_candles` rows and the authoritative `monitored_contract_pairs` mapping: it reports the completed session grid, per-instrument counts and exact missing timestamps, synchronized candles, percentages, last collection/recovery, worker heartbeat age, broker state, next scheduled job, persisted recovery errors, and the latest persisted SNIPPER preparation event. Missing mappings and absent preparation records remain unavailable/null rather than being inferred.
+
+Recover Missing Data runs the existing fenced historical recovery engine. A recovery job is durably claimed in `automation_jobs`, so a second request returns `409 RUNNING`; lease ownership, fencing epochs, bounded retries, broker-source validation, and the existing request spacing remain in force. The job status records `PENDING`, `RUNNING`, `COMPLETED`, `PARTIALLY_RECOVERED`, `FAILED`, or `NO_GAPS_FOUND`, with before/after health projections and actual persisted counts. Recovery never creates orders, fills, positions, or fresh historical Telegram alerts.
+
+AutomationView includes responsive Spot/CE/PE completeness cards, synchronization, gap counts, recovery progress and action, worker heartbeat, broker status, exact contracts, next-session preparation, and recent recovery errors. It displays unavailable/authentication/network/partial states explicitly and disables duplicate recovery submissions. The Snipper formula and safety state were not changed: PAPER remains disarmed, `killSwitch=true`, `Auto-Execute All=false`, and `liveTradingEnabled=false`.
+
+## Two-session reversal references — 31 December 2026
+
+The terminal now has one shared reference model for the two most recent available candle sessions. The record-wise `2-session reversal map` and engine-chart overlays use observed session High, Low, per-session POC/VAH/VAL from the actual candle slice, and the persisted SNIPPER center/pivot when available. Missing records remain `—`; the UI does not substitute the premium-derived SNIPPER magnitude or invent a price level. The same High/Low/POC/VAH/VAL layer is drawn on each split chart pane, with a single Indicators toggle and horizontal scrolling on narrow screens. Existing SNIPPER H1/H2/L1/L2 formula logic remains unchanged.
+
+Regression coverage includes `tests/referenceLevels.test.ts` for two-session ordering, actual High/Low values, calculated profile levels, and unavailable SNIPPER handling. Final local verification after this UI change: 85 tests passed, typecheck passed, production build passed, and `git diff --check` passed. Browser verification confirmed the table rendered for 30 Dec/29 Dec and the two-chart layout remained usable.
+
+## Terminal split-layout usability — 31 December 2026
+
+The terminal now gives the main chart and every split pane a persistent, compact header. Each pane identifies its role, symbol, timeframe, data source and active focus state; 3-chart and 4-chart layouts use minimum readable rows and stack cleanly on narrow screens. The symbol picker uses one shared selection path for the top ticker and main header, closes deterministically, and remains usable above the chart grid. Browser verification opened the symbol menu in the 4-chart layout, switched to BANKNIFTY, and exercised both the 4-quad and 3-grid layouts.
+
+The terminal still shows `PAPER · AUTO OFF` while the durable safety state is disarmed. To execute every qualifying fresh signal as a paper position, the user must explicitly choose `Execute every PAPER signal` in Algo Desk and arm PAPER; the kill switch, session, freshness, risk, duplicate-position, cooldown, and worker-lease guards remain active. No live order path, historical recovery alert, or safety flag was changed by the layout work.
+
+Independent validation for this iteration: `npm test` — **85 passed**; `npm run typecheck` — **PASS**; `npm run build` — **PASS** with only the existing Vite native-config-loader `__dirname` warning; and `git diff --check` — **PASS**.
+
+## Terminal clarity and drawing controls — 31 December 2026
+
+The terminal layer menu now uses plain labels (`SNIPPER levels`, `High / Low`, `2-session levels`, `FVG zones`, `VWAP`, and similar) with quick views for `Clean`, `Levels`, `All layers`, and `Hide all`. Keyboard shortcuts are shown in the menu: `I` opens Layers, `E` hides or restores markings, `F` toggles fullscreen, and `R` refreshes candles.
+
+Manual drawing colors now carry meaning: blue for trend, orange for levels/POC, red for risk, teal for targets/support, purple for focus, and slate for measurement. While drawing, the chart renders a guide line with the cursor price, current spot or option premium, and candle time so the value remains visible before the drawing is placed.
 
 ## Safety and data preservation
 
@@ -189,7 +221,38 @@ Vercel is not a supported durable PAPER execution environment in this implementa
 
 No profitability or production-readiness claim is made.
 
+## Phase 4 — Unified execution and performance boundary (1 January 2027)
+
+Phase 4 added an explicit execution coordinator in `src/engine/executionCoordinator.ts`, durable SQLite-backed paper order/fill/position records, idempotent manual paper entry, a dedicated Performance page, and unified-paper read models in Orders and Positions. New Terminal instant buys and order-ticket buys now use the fenced backend coordinator instead of creating new browser-only records.
+
+The coordinator separates `OBSERVATION_ONLY`, `HISTORICAL_RESEARCH`, `MANUAL_PAPER`, `AUTOMATED_PAPER` and `LIVE_DISABLED`. Observation and historical research cannot create orders or fills; live execution remains unconditionally disabled. The existing Sniper position manager and central risk checks were preserved, and the strategy formula was not changed.
+
+The implementation audit found legacy `pairTrading.ts` and `hlcTrading.ts` routes still mounted, but their live submission remains hard-blocked. Existing pre-Phase4 localStorage paper records are displayed as legacy records and were not silently migrated or deleted. New durable records carry exact contract identity, expiry, strike, option type, lots, quantity, price basis, data source, provenance and idempotency key.
+
+The active systemd worker was inspected and not restarted during this change. The new endpoints and UI therefore require an operator-approved service restart before runtime acceptance. No real order, fill, Telegram message, deployment or historical-data mutation was performed.
+
+Phase 4 validation completed independently:
+
+| Check | Result |
+| --- | --- |
+| `npm test` | **PASS — 124 tests, 0 failed, 0 skipped** |
+| `npm run typecheck` | **PASS** |
+| `npm run build` | **PASS**; existing Vite `__dirname` native-config warning only |
+| `git diff --check` | **PASS** |
+| SQLite checkpoint | **PASS** — `data/checkpoints/phase4-20270101-0530/niftydesk.sqlite`, SHA-256 `4d253dfb37a34af81e331ec06d54552e60abf724bfc66d43e178a91260e61148` |
+| Browser desktop smoke | **PASS for source UI** — Performance, Orders and Positions render; tables remain usable with horizontal scrolling. Mobile viewport resize was unavailable in this environment. |
+
+Current runtime evidence remains separate from source validation: the existing `niftydesk.service` owns port 3000 and reports healthy SQLite/background execution, but its in-memory server predates the Phase 4 API routes. A read-only request to `/api/algo/execution/performance` returned `404 Unknown API route`; the service was intentionally not restarted without explicit approval. The current runtime reports `PAPER`, `armed=false`, `acceptAllSignals=false`, `killSwitch=true`, `liveTradingEnabled=false`, broker `NOT_CONFIGURED`, and Telegram disabled. No unattended execution readiness claim is made.
+
 ## Incremental execution changes in this recovery
+
+## Phase 2 — Fund Flow Opposite Premium Sniper acceptance — 31 December 2026
+
+> **Superseded by the final recovery evidence:** the older Phase 2 notes below recorded the pre-reconstruction state, before verified Upstox metadata was available. The authoritative current Phase 2 result is [docs/FUNDFLOW_SNIPER_PHASE2_ACCEPTANCE.md](FUNDFLOW_SNIPER_PHASE2_ACCEPTANCE.md): exact Dec 30/31 mappings were reconstructed and persisted, both sessions recovered to 75/75/75 synchronized candles, and the final validation suite passed 111 tests. The historical statements below are retained as an audit trail and are not the current status.
+
+Phase 2 adds the authoritative broker-session projection, verified-token gating, persisted Fund Flow preparation, observation transition events, Automation counters and explicit recovery truthfulness. The full evidence, changed behavior, actual Dec 30/31 recovery results, browser verification, systemd inspection and blockers are recorded in [docs/FUNDFLOW_SNIPER_PHASE2_ACCEPTANCE.md](FUNDFLOW_SNIPER_PHASE2_ACCEPTANCE.md).
+
+The final Phase 2 validation run is **107 tests passed**, typecheck passed, production build passed with the existing Vite `__dirname` warning, and `git diff --check` passed. The local Upstox read-only profile verified successfully, but Dec 30/31 exact Fund Flow mapping is absent from SQLite, so those sessions remain unavailable and recovery correctly finalized as failed without changing candles, orders, fills, positions or historical alerts. The systemd unit was inspected but not activated; PAPER remains disarmed with the kill switch active.
 
 Before this change, the local forward scanner passed the full fetched candle history to a fresh batch manager on every scan. The manager had no durable cursor or internal position state, so prior setups and candles could be evaluated again.
 
@@ -551,3 +614,306 @@ Final local evidence: `rtk npm test` exited 0 with **59 passed, 0 failed, 0 skip
 ### Remaining blocker
 
 The token must be renewed by the account owner selecting **Reconnect Upstox** in Automation and completing Upstox's own sign-in/consent. That browser authorization was not performed here. Until a fresh token is verified, broker data remains unavailable for monitoring and order paths remain disabled. See [NIFTYDESK_UPSTOX_CONNECTION.md](NIFTYDESK_UPSTOX_CONNECTION.md) for local setup and exact-URI steps. Browser UI interaction was not independently verified because no browser/CDP surface was available; API/OAuth redirect behavior was tested directly.
+
+## Final operational acceptance — 31 December 2026
+
+This addendum is the current acceptance record and supersedes earlier verification counts or browser-availability statements above.
+
+### Independent validation
+
+| Check | Result |
+| --- | --- |
+| `npm test` | PASS — 83 passed, 0 failed, 0 skipped |
+| `npm run typecheck` | PASS |
+| `npm run build` | PASS; existing Vite native config-loader `__dirname` warning only |
+| `git diff --check` | PASS |
+
+The commands were run independently with npm and git. The test suite uses deterministic local/mock paths and does not require live Upstox access.
+
+### Broker and 30 December recovery evidence
+
+- The configured Upstox read-only profile request returned HTTP 401, `UDAPI100050`, `Invalid token used to access API`.
+- The application verifier independently reported `EXPIRED`; the broker status therefore remains `CONFIGURED_NOT_VERIFIED`.
+- SQLite contains candles for 30 December, but no persisted authoritative monitored CE/PE contract-pair mapping for that session. The acceptance run does not infer contracts from raw instrument keys.
+- An actual recovery request for `2026-12-30` was submitted through the authenticated endpoint. It ended `FAILED` with `No persisted monitored contract mapping exists for the requested session.` Before and after mapped candle counts are therefore `unavailable`; recovered candles: **0**.
+- The recovery path performed no order, fill, or historical Telegram-alert action. The temporary acceptance server had Telegram transport disabled, and the recovery implementation has no alert side effect.
+- The latest persisted next-session preparation is present for `2026-12-31`, status `READY`, observation-only, with zero orders and zero fills.
+
+### Browser acceptance
+
+The local Automation page was opened and exercised on desktop. Verified UI states included Data Health cards, unavailable-data rendering, failed recovery rendering, worker heartbeat, expired broker status, exact absence of a persisted contract mapping, next-session preparation, Telegram history, report history, safety state, and the recovery action control. Report generation succeeded; JSON, CSV and HTML download controls were activated. The browser automation surface did not expose a viewport-resize capability, so mobile layout remains a manual check.
+
+### Background service readiness
+
+The service template and installer were inspected. They resolve the actual Node/npm installation, project working directory, optional environment file, SQLite project data path, `npm run start`, and port 3000. The unit specifies `Restart=on-failure`, SIGINT shutdown, a 30-second stop timeout, restrictive file permissions, and write access limited to the project data directory. The application itself was started and stopped cleanly during acceptance; no duplicate NiftyDesk process remained and port 3000 was free afterward. The systemd user manager is running, but `niftydesk.service` is not installed or active. Automatic restart under systemd is consequently **configured but not operationally exercised**.
+
+Do not claim unattended monitoring readiness until the user renews Upstox, persists the exact monitored contract mapping, installs/activates the service, and observes a live worker heartbeat and scheduled-job recovery under that service.
+
+Observed persisted schedule differences were retained: preparation 09:10 (not 09:00/09:15 collection), archive 15:50 (not 15:35), daily report 16:00 (not 15:45), Telegram summary 16:10 (not 16:00). The independent next-session SNIPPER job is 20:05. No schedule was silently overwritten.
+
+### Exact user-approved service activation commands
+
+The service was **not activated** during acceptance. After reviewing the rendered unit and approving activation, run:
+
+```bash
+cd ~/my-sniper
+./scripts/install-user-service.sh
+systemctl --user daemon-reload
+systemctl --user enable --now niftydesk.service
+systemctl --user status niftydesk.service --no-pager
+journalctl --user -u niftydesk.service -f
+```
+
+For operation without an interactive login session, the account owner may additionally run `loginctl enable-linger "$USER"`. The installer does not start the service by itself.
+
+Safety at acceptance remained PAPER, `armed=false`, `killSwitch=true`, `acceptAllSignals=false`, `liveTradingEnabled=false`, observation-only, with no automatic orders or fills and no deployment.
+
+### Signal history and outcome listing — 31 December 2026
+
+- The Signals page now presents one durable signal listing with generated time, direction, entry, stop loss, target, risk/reward, source and result.
+- SQLite preserves level revisions instead of overwriting them. Each revision records the changed fields and the prior/current entry, stop and target values.
+- Outcomes are calculated only from persisted paper positions or persisted candles. The page shows `Win · +points`, `Loss · -points`, `Breakeven`, `Ambiguous`, `Open`, or `Tracking`; it never invents an exit for an unresolved signal.
+- The terminal signal card now shows the entry beside stop, T1 and T2. The responsive Signals page was checked at desktop and 390×844 mobile width.
+- Regression coverage includes revision history and point-based outcome calculation. The final suite passed 84 tests.
+
+### Option-buyer signal clarity — 31 December 2026
+
+The durable signal listing is now explicitly option-buyer oriented:
+
+- Every CE/PE signal is presented as `BUY CE` or `BUY PE`.
+- Underlying levels are labelled `Spot trigger`, `Spot SL`, and `Spot target`; they are not represented as option-premium prices.
+- Exact strike and expiry are shown only when persisted. Otherwise the page states `Wait for contract selection` and does not infer a contract.
+- Option-premium points and rupee P&L are shown only when persisted option entry and exit premiums exist. Historical candle outcomes remain labelled `spot pts`.
+- When premium prices exist, the win/loss status is based on option-premium points; the underlying result remains available separately.
+- Original levels and every later revision remain expandable in the same listing, so an entry changing from 100 to 90 or a stop changing from 90 to 80 is auditable.
+
+The local browser acceptance pass rendered real persisted examples including `Win · +56.87 spot pts`, `Loss · -21.55 spot pts`, unresolved tracking signals, and the explicit `Option premium result · Not measured` state. The responsive level cards collapse to one column on narrow screens. No option profit was fabricated for signals lacking exact contract and premium records.
+
+The final independent validation after this change remains: `npm test` — **84 passed**; `npm run typecheck` — **PASS**; `npm run build` — **PASS** with only the existing Vite native-config-loader `__dirname` warning; and `git diff --check` — **PASS**. The updated regression also proves that when persisted option premium movement conflicts with underlying movement, the signal status follows the option-premium result.
+
+### Algo controls usability — 31 December 2026
+
+- The Algo page now has one compact `Paper trading controls` section with a clear `Review first` / `Execute every PAPER signal` choice. It does not silently arm the worker or clear the kill switch.
+- `Daily Profit Lock (₹)` is a controlled editable field with Enter-to-save and an explicit `Save Settings` action. The live API was verified by changing ₹2,000 to ₹3,500 and restoring ₹2,000 without changing positions, fills or trading history.
+- The execution copy correctly says `every eligible PAPER signal`: freshness, session, kill switch, risk limits, cooldown, duplicate-position and worker-lease guards remain active.
+- The durable safety state was normalized after verification to PAPER, `armed=false`, `killSwitch=true`, `acceptAllSignals=false`, and `liveTradingEnabled=false`.
+- The local browser rendered the revised controls at `/#algo`; the production bundle and TypeScript checks passed.
+
+The latest independent validation is: `npm test` — **86 passed**; `npm run typecheck` — **PASS**; `npm run build` — **PASS** with only the existing Vite native-config-loader `__dirname` warning; and `git diff --check` — **PASS**.
+
+### Broker fill truth — 31 December 2026
+
+- Outcomes now loads the Upstox order book independently from the durable signal ledger, so a slow broker request does not delay the signal history.
+- Completed orders expose the broker's executed `average_price` as **Fill**. The submitted limit/request price is shown separately, and a live LTP is never used as an entry or exit fill.
+- Completed BUY and SELL fills are paired FIFO by exact trading symbol. Gross option points are shown only when both real fills and filled quantities exist; fees are not inferred.
+- The current local read-only session returned `connected: true` with zero broker orders and zero open broker positions. No PE ₹125/₹135 fill was persisted in this session, so no price or profit was fabricated.
+- Regression coverage verifies a PE bought at ₹125 and sold at ₹135 remains `+₹10`/unit even when the requested price or live mark is ₹137.
+
+### Tick-by-tick paper option marks — 31 December 2026
+
+- Open option-chain paper buys subscribe to Upstox Market Data Feed V3 using the exact persisted option `instrumentKey` for each CE/PE row.
+- The Outcomes table separates `Entry fill`, `Current tick`, and `Gross P&L`. Open rows show the latest tick time and `LIVE TICK`; closed rows keep their persisted exit fill unchanged.
+- The existing 8-second option-chain request remains a clearly labelled fallback when the broker stream is unavailable. A fresh WebSocket tick is never overwritten by that fallback refresh.
+- If the broker stream cannot be authorized or no exact instrument key is persisted, the UI reports `Polling fallback` or unavailable data instead of inventing a price.
+- Tick updates are paper marks only. They do not create broker orders, fills, Telegram alerts, or live-trading side effects.
+
+### Responsiveness and market-data performance — 31 December 2026
+
+- The terminal uses one Upstox WebSocket stream as the fast path for spot and option LTP updates. Incoming ticks are coalesced into one browser-frame update so a burst of ticks does not cause a React redraw for every packet.
+- The option-chain HTTP request is now a 10-second structural/OI fallback instead of competing with the tick stream every 3 seconds. In-flight requests are aborted when a newer request or symbol change starts.
+- Mini-chart history refreshes are controlled at 15 seconds and cancel stale requests. The chart remains interactive while the background refresh completes.
+- Header quote requests cancel stale requests and pause while the browser tab is hidden, preventing duplicate/background work on mobile.
+- These changes reduce duplicate broker requests and unnecessary chart redraws while keeping live prices on the WebSocket path. Actual end-to-end latency still depends on the authorized Upstox feed and network.
+
+### Backend-owned Upstox feed — 31 December 2026
+
+- `src/engine/upstoxMarketFeed.ts` now owns one Upstox Market Data Feed V3 connection per local Node process. The terminal and Outcomes page consume compact local Server-Sent Events and do not connect directly to Upstox.
+- All subscribed contracts use LTPC by default. The active CE/PE chart contracts and paper-buy contracts request full quotes so bid/ask data is available for execution decisions.
+- The same in-memory tick cache is available to the algo engine. It is preferred over an extra REST quote request, and a quote is considered fresh only when the backend-received/exchange tick is within the 2-second execution window.
+- The local feed status endpoint reported `connected: true` with a populated cache during acceptance, and the browser terminal displayed `TICK LIVE` after the server restart.
+- This architecture reduces the path to `Upstox → Node feed/cache → strategy or browser`; it does not bypass exchange/broker network latency and it does not enable live orders.
+
+### Broker-style page separation — 31 December 2026
+
+- Primary navigation is now separated into `Terminal`, `Orders`, `Positions`, `Signals`, `Automation`, and `Settings`.
+- `Terminal` is reserved for charts, option-chain context, levels and paper trade entry. `Orders` shows the actual Upstox order book separately from browser paper orders. `Positions` separates broker positions, durable Algo paper positions and chain paper buys. `Signals` remains the persistent signal/outcome ledger.
+- `Automation` contains worker health, data health, recovery and operational readiness. `Settings` is the single strategy, paper-execution and risk-control surface; the former combined Operations tab is no longer the primary access path.
+- Orders and Positions refresh independently from the active page, use responsive tables that collapse cleanly on narrow screens, and display unavailable broker data as unavailable rather than substituting marks.
+- Existing `#algo` links are normalized to `#settings` for backward compatibility. No strategy formula, trading history, safety state, broker data or execution behavior was changed by the navigation split.
+- Final validation after the navigation split: `npm test` — **86 passed**; `npm run typecheck` — **PASS**; `npm run build` — **PASS** with only the existing Vite native-config-loader `__dirname` warning; and `git diff --check` — **PASS**.
+
+The Orders page now places the same browser-local `Option chain paper buys` ledger used by Signals at the top of the page. It shows the exact contract, lots/quantity, entry fill, current tick, MTM or realized gross P&L, and open/closed state. Open paper rows subscribe to the local backend tick stream when an exact instrument key exists. If the rows are absent, the page explicitly identifies the browser-profile boundary: paper orders created in another browser profile or private window are not available to this browser-local ledger.
+
+### Signals page performance separation — 31 December 2026
+
+- `Signals` is now signal-only: it loads the durable signal ledger and algo status, then renders generated levels, revisions, contract mapping and observed outcomes.
+- Broker fills, browser-local option-chain paper buys, live paper ticks and the trade ledger are no longer fetched or rendered on `Signals`; `Orders` is the single page for order/fill and paper-buy records, while `Positions` owns position views.
+- The `pairBrokerFills` helper remains exported for regression coverage, but the Signals page no longer starts broker-order polling, option-chain fallback polling or a duplicate tick stream.
+- This removes the duplicate order tables and the extra network/render work that caused the Outcomes page to feel slow while preserving the original signal-history records.
+
+### Orders and Positions semantics — 31 December 2026
+
+- `Orders` is the lifecycle and history surface: Upstox order requests and statuses, browser-local paper order history, and completed Algo paper executions.
+- `Positions` is the current exposure surface: only non-zero broker positions and open paper positions are shown there. Closed Algo and closed paper records are not positions.
+- Zero-quantity broker position rows are filtered out before rendering, so a broker's settled/empty row cannot look like an active position.
+- Open paper marks and P&L are shown only when a fresh broker tick is present. An entry price is never reused as a current mark; missing ticks are shown as unavailable.
+- Existing paper orders, SQLite records, market data and trading history are preserved. This UI separation does not submit, close or alter any order.
+
+### Local option-pattern signal generation — 31 December 2026
+
+- The Terminal now preloads the selected ATM CE/PE pair's exact Upstox candle histories while the main chart remains on Spot mode. The Signals dock therefore shows the same actionable pattern format locally without requiring the user to switch the chart to an option first.
+- Cards include the pattern, setup time, exact strike and CE/PE side, next-candle option entry, stop, target, risk per lot, delta, chart jump and paper trade action.
+- Values come from the exact synchronized broker contract candle after the underlying pattern closes. If the pair keys or exact broker candles are unavailable, the local UI remains empty/blocked rather than using modelled premiums as trade evidence.
+- Local browser verification displayed 9 exact-contract pattern cards: Shooting Star, Hammer / Pin Bar, Bearish Engulfing and Morning Star, with `Trade PE`/`Trade CE` actions and no live order side effect.
+
+### Paper auto-execution for generated signals — 31 December 2026
+
+- The existing server-side paper execution path remains the single execution path. It uses the durable worker lease, fresh Upstox quote requirement, session window, risk limits, duplicate-position guard, cooldown, daily loss/profit lock and idempotent processed-signal IDs.
+- Choosing `Execute every PAPER signal` now also enables all six candlestick strategies (`ENG+`, `ENG-`, `M-STR`, `E-STR`, `HMR`, `S-STR`) in the same saved Algo configuration. A fresh eligible pattern signal can therefore be converted into one paper position by the worker without a second browser-side trade engine.
+- The control does not arm the worker or clear the kill switch. The operator must still explicitly clear the kill switch and press `Start Paper Trading`; PAPER mode remains mandatory and live trading remains disabled.
+- Historical/stale cards are not replayed as new paper trades. Only a newly confirmed signal with a fresh broker quote can enter the paper path.
+
+### Live candle formation and instant chain paper buys — 31 December 2026
+
+- In-progress candles now merge by their calculated timeframe bucket instead of assuming the last history row is the active bar. This prevents a delayed history response from dropping or mis-shaping the live candle body.
+- The terminal consumes the stream's cached first tick immediately and then coalesces subsequent ticks into the active candle. New bars start with a valid open/high/low/close body, while pre-market and out-of-session ticks are ignored.
+- Option-chain call and put rows now expose a visible one-lot `B` action instead of hiding the buy behind hover-only controls. It records a browser-local PAPER buy immediately using the freshest available live quote; when no fresh broker tick or exact instrument key exists, the action is rejected with a clear message rather than using an old price.
+- Manual lot sizing remains available through the full order ticket opened from the signal cards. The instant chain action is intentionally fixed at one lot to remove a manual input step and avoid accidental oversized paper entries.
+
+### Chart scale recovery, refresh races and feed failure handling — 31 December 2026
+
+- The terminal now detects when the visible right price axis is detached from the active candles, such as a 25,000 NIFTY chart retaining an 82,000 SENSEX range, and automatically restores the correct price scale.
+- Switching symbol, option contract, timeframe or range resets the price axis and visible window for the new instrument. Valid user zoom/pan is preserved during ordinary background tick updates.
+- Overlay high/low levels are filtered to the current candle domain, so stale levels from a previous instrument cannot make the chart appear blank or vertically compressed.
+- History requests use `no-store`, abort older requests and ignore late responses. A slow response for a previous symbol can no longer overwrite the newly selected chart, and manual Refresh updates the chart without a full page reload.
+- The backend Upstox WebSocket no longer calls `close()` recursively from its error handler. A feed error is fenced to the failed connection and schedules reconnect while the Node worker stays alive.
+- Browser smoke acceptance verified live NIFTY and BANKNIFTY scale alignment, in-place Refresh, symbol switching, and the 4-Quad layout. The charts remained readable with live prices and contract panels visible.
+- Final validation after this fix: `npm test` — **90 passed**; `npm run typecheck` — **PASS**; `npm run build` — **PASS** with only the existing Vite native-config-loader `__dirname` warning; and `git diff --check` — **PASS**.
+
+### Positions total P&L and chain buy modes — 31 December 2026
+
+- Positions now shows a `Total open P&L` card combining broker, Algo paper and live-marked chain paper exposure. Positions waiting for a fresh tick are explicitly excluded instead of being estimated.
+- The option chain now has two explicit buy modes: `Standard` opens the review ticket for lots, fill type and price confirmation; `Instant` places a one-lot browser-local PAPER buy using the freshest ask/LTP.
+- Instant mode is clearly selected, changes the chain buy action label, rejects stale/missing broker ticks, and never submits a broker order.
+- Browser smoke acceptance verified the total P&L card, Standard ticket opening, Instant mode activation, and responsive chain controls. Safety state remains PAPER, disarmed, kill switch active and live trading disabled.
+
+### Option-chain tick recovery and editable lots — 31 December 2026
+
+- Older browser-local paper orders without an Upstox instrument key are now resolved from their saved symbol, expiry, strike and CE/PE side. The exact key is persisted in local storage so Positions and Orders can subscribe to the same contract feed.
+- The terminal keeps the backend WebSocket as the primary path. When it is connecting or unavailable, the local Node API polls the requested Upstox contracts every 2.5 seconds and labels the UI `Refreshing ticks`; stale cache entries are not presented as fresh marks.
+- HTTP chain refreshes preserve the newest tick values instead of overwriting them with an older structural/OI snapshot. Browser smoke showed changing CE/PE prices and a live MTM mark while the backend feed was in fallback polling.
+- The Standard paper ticket now accepts direct whole-lot keyboard input from 1 to 25 lots in addition to the +/- controls. Instant remains intentionally one lot and requires a fresh usable contract quote.
+
+### Expanded white option-chain panel — 31 December 2026
+
+- The Terminal chain drawer now has a dedicated expand/collapse control. Expanded mode uses a wide white side panel so the chart and chain remain visible together, matching the expected broker-terminal workflow.
+- The expanded table keeps the strike column centered, shows Call LTP and Put LTP on opposite sides, preserves OI bars and ATM spot context, and stretches the Greeks layout instead of leaving unused space.
+- The panel remains responsive: desktop uses a wide side drawer and mobile falls back to a full-width sheet with horizontal table scrolling where the optional Greeks columns need more room.
+- The change is presentation-only. Existing live/polling ticks, Standard/Instant paper-buy behavior, paper safety state and instrument selection are unchanged.
+
+### Page-shell overflow hardening — 31 December 2026
+
+- The application shell, Positions page and Orders page now allow the page itself to shrink to the viewport. Wide data tables retain their own horizontal scroll region instead of pushing the entire page beyond the right edge.
+- This preserves all table columns on desktop while making the same pages usable on narrow/mobile screens.
+
+### Shared quote cache and broker-throttle handling — 31 December 2026
+
+- The Node backend now owns the REST quote fallback. Terminal, Orders and Positions consume the same local SSE/cache path instead of each browser tab independently calling Upstox.
+- The backend attempts the Upstox WebSocket first and falls back to the shared REST quote refresh when websocket authorization is unavailable. Fresh broker timestamps remain the only input accepted by Instant paper buys.
+- Older saved paper contracts are normalized from their exact contract label, strike, CE/PE side and expiry, then mapped to the persisted Upstox instrument key. This prevents duplicate legacy rows from remaining permanently at `Awaiting tick` when the contract is resolvable.
+- Positions now show an actual older broker quote as `stale · Ns` rather than replacing it with an entry-price estimate. Stale P&L is visible for context but is excluded from the `Total open P&L` live-mark total.
+- During this acceptance run Upstox returned HTTP 429 `UDAPI10005` for market-quote and websocket authorization after the broker request limit was reached. The local app stayed safe and responsive, showed the last verified data where available, and did not fabricate a fresh tick or submit any order. A genuine `TICK LIVE` state requires the broker throttle to clear or a refreshed authorized feed session.
+
+### Underlying-level Snipper entry correction — 31 December 2026
+
+- The dual-side Snipper previously compared the persisted index-level value (for example, 25,100) directly with CE/PE premiums (for example, ₹120). That made the touch/reclaim conditions impossible for real NIFTY records and explains why a visible PE move could produce no Snipper trade.
+- Production records now use the actual underlying candle for SNIPPER, H1, H2, L1 and L2 reactions. The corresponding exact CE/PE candle remains the source for executable premium entry, stop, target and quote validation; the fixed Snipper formula is unchanged.
+- A confirmed upper-wick rejection at H1/H2 or a confirmed break below L1/L2 can now produce a PE long-premium signal. A falling PE premium alone never creates a PE buy. A support reclaim/breakout produces the matching CE signal.
+- Conservative mode still requires the next option candle to break the setup high. Balanced mode can confirm at the completed underlying candle. Stale/missing broker quotes, disarmed state, `acceptAllSignals=false`, kill switch and risk limits continue to block execution and are logged as such.
+- The persisted local state remains PAPER, `armed=false`, `killSwitch=true`, `acceptAllSignals=false`, and `liveTradingEnabled=false`; no order or fill was created by this correction.
+- Regression coverage includes index-vs-premium scale separation, H1 PE rejection, and the rule that a PE premium fall without an underlying level confirmation is not a buy. Final validation after this correction: `npm test` — **97 passed**; `npm run typecheck` — **PASS**.
+
+### H1/H2/L1/L2 plus premium-SNIPPER confirmation — 31 December 2026
+
+The level-entry path now follows the intended option-buyer sequence instead of treating a single level touch as an entry:
+
+1. After the session, the persisted SNIPPER preparation supplies the next session's fund-flow center, premium SNIPPER value, H1, H2, L1 and L2. Missing session records remain unavailable.
+2. During the next session, the underlying must confirm the side: CE after a support reclaim or H2/H1 break; PE after an H1/H2 rejection or L1/L2 breakdown. A falling PE premium is never itself a PE buy.
+3. The selected option premium must then cross above that session's saved premium SNIPPER value (for example, ₹109.08) before a signal becomes entry-eligible. If the level setup occurs first, it is held for up to three completed candles and is invalidated if the option stop fails or the premium confirmation does not arrive.
+4. Conservative mode adds the next option-candle high-break confirmation. Algo execution still requires a fresh backend-owned Upstox quote and explicit PAPER arming; the durable local state remains disarmed with the kill switch active.
+
+This prevents the false interpretation where a PE premium falling from ₹135 to ₹125 is treated as a PE buy. The underlying bearish level confirmation and PE premium breakout must agree. The 31 December persisted levels are H1 25,209.08, H2 25,128.48, fund-flow/SNIPPER center 25,100, L2 25,071.52 and L1 24,990.93; the separate premium SNIPPER confirmation is ₹109.08. The 30 December center/fund-flow context remains 25,300 with its own session-specific levels.
+
+Regression coverage includes delayed premium confirmation after an H2 breakout and delayed PE confirmation after an H1/H2 rejection. No live order, fill, Telegram message, or historical record was created by this change.
+
+### Fund Flow Opposite Premium Sniper Phase 1 — 31 December 2026
+
+- Added the canonical `fundflow_opposite_premium_sniper` strategy at version `1.0.0` as a separate observation-only path. The existing dual-side Sniper formula and execution behavior were not replaced.
+- The authoritative preparation is persisted with full precision: previous close → nearest-100 Fund Flow → reference CE/PE at FF+100/FF−100 → premium SNIPPER → H1/H2/L2/L1. Reference and monitored contracts are stored as separate exact metadata mappings; dynamic ATM substitution is rejected.
+- CE requires H2 breakout/retest, rising monitored CE and falling monitored PE at or below SNIPPER + 8. PE is symmetric below L2. The threshold has no lower boundary and never signals by itself. Same-side premium crossing is not required.
+- S1–S6 setups, synchronized/fresh data checks, aggressive/balanced/conservative confirmation, level-aware target registry, explicit state transitions and deterministic deduplication are implemented in `src/engine/fundflowOppositePremiumSniper.ts`.
+- The Algo Desk includes a dedicated formula/confirmation panel. Candidates are written to the signal ledger with predicate traces and `observationOnly=true`; the scan loop explicitly excludes this strategy from all order/fill execution.
+- New regression coverage validates full-precision levels, exact mappings, CE/PE symmetry, tolerance behavior, incomplete sessions, confirmation modes, level registries and risk/reward rejection. The suite reports 104 passing tests.
+- Complete acceptance evidence and the live-data boundary are documented in `docs/FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_V1.md` and `docs/FUNDFLOW_SNIPER_PHASE1_ACCEPTANCE.md`.
+
+### Phase 5 professional terminal and canonical execution acceptance — 1 January 2027
+
+- Automated PAPER signal entries now use the durable SQLite execution coordinator with deterministic idempotency, exact contract identity, fresh broker pricing and existing lease/risk gates. Manual paper simulation uses the same boundary. Canonical position updates and idempotent exit fills prevent duplicate legacy rows across Orders, Positions and Performance.
+- Performance is now ledger-only and includes realized/open/net P&L, wins/losses, win rate, profit factor, expectancy, maximum drawdown, average duration and strategy/CE-vs-PE breakdowns. Derived values remain unavailable when no closed execution exists.
+- The Terminal has a compact Decision Map showing Spot, orange POC/SNIPPER, H1/H2/L1/L2, feed state, synchronized CE/PE readiness and the next entry/SL/target plan. Existing levels and the Snipper formula are unchanged.
+- Browser acceptance inspected Terminal, Positions, Performance and Automation. The active pages showed the decision map, Standard/Instant chain modes, open-vs-history separation, ledger performance, persisted completeness, worker heartbeat, exact contracts, next-session preparation, schedule and safety state.
+- Independent validation: `npm test` **125 passed**; `npm run typecheck` **PASS**; `npm run build` **PASS**; `git diff --check` **PASS**.
+- Runtime evidence: `niftydesk.service` is active on port 3000 with one Node worker, the configured working directory and SQLite path, `Restart=on-failure`, SIGINT graceful shutdown and fenced worker lease. It was inspected but not restarted without explicit user approval.
+- Genuine broker blocker: the service-owned environment has configured API key/secret/redirect URI but a blank Upstox access token. The local app therefore reports `NOT_CONFIGURED`, and the live option feed/exact broker candles cannot be claimed as verified. No credentials were changed and no live request/order was sent.
+- Full evidence, exact service commands and the preserved SQLite checkpoint are in `docs/FUNDFLOW_SNIPER_PHASE5_ACCEPTANCE.md`.
+## Phase 6 — Actual option research and strategy validation
+
+Phase 6 adds the evidence-first actual option research path documented in
+`docs/FUNDFLOW_SNIPER_PHASE6_ACCEPTANCE.md` and
+`docs/FUNDFLOW_STRATEGY_RESEARCH_REPORT.md`. The local archive has two complete
+75/75/75 synchronized sessions after combining persisted actual broker/live
+captures for Dec 30 and historical broker candles for Dec 30/31. Modelled or
+delta-derived option prices are rejected by the research loader.
+
+The staged 3-mode × 6-tolerance matrix produces hypothetical replay results
+only. It is explicitly **INSUFFICIENT DATA** for a robust parameter choice:
+there are two independent sessions, not the requested 20/60/120 sessions. No
+profitability or future-performance claim is made. Research snapshots are
+stored separately from canonical orders, fills and positions, and the new
+Backtest panel exports the research ledger as CSV.
+
+Phase 6 validation: `npm test` **129 passed**, typecheck **PASS**, build
+**PASS**, and `git diff --check` **PASS**. The existing worker is currently
+healthy on port 3000 and the read-only Upstox status is authenticated, but the
+worker predates the Phase 6 source edits; the new research API/UI therefore
+requires an operator-approved service reload before active-browser runtime
+verification. Safety remains PAPER, disarmed, kill switch active, automatic
+execution disabled and live trading disabled.
+
+## Phase 7 — final security, reliability and release acceptance — 1 January 2027
+
+Phase 7 completed a source, runtime, browser, security, resource and release
+audit. The implementation now adds an authorization boundary for local mutation
+routes, applies the canonical execution gate to manual paper entries, uses one
+idempotency key for manual orders and excludes legacy non-coordinator rows from
+canonical Orders so Orders, Positions and Performance share one definition.
+
+The safe SQLite checkpoint is
+`data/checkpoints/phase7-20270101-060249/niftydesk.sqlite`; its integrity check
+returned `ok` and its SHA-256 is
+`c99d7a5b595125fbd9244c6ab84f128732cdbdd71a5a9c9ed826899d0e111758`.
+
+Independent browser inspection confirmed the Orders, Positions, Signals,
+Performance and Automation pages render and show the required PAPER safety
+state, persisted data health, heartbeat, mapping and schedule. Backtest renders
+the existing trend research, but its Actual Option Research section reports a
+404 because the active worker predates the Phase 6/7 source. The service was
+not restarted without approval. Mobile viewport acceptance remains a manual
+release gate.
+
+Phase 7 acceptance details, the operations runbook and the release checklist
+are in `docs/NIFTYDESK_PHASE7_FINAL_ACCEPTANCE.md`,
+`docs/NIFTYDESK_OPERATIONS_RUNBOOK.md` and
+`docs/NIFTYDESK_RELEASE_CHECKLIST.md`. The final decision is conditional: the
+source is safe and validated, but unattended monitoring, forward-session
+acceptance and live trading remain blocked.

@@ -15,7 +15,9 @@ export interface StrategyDefinition {
 export const STRATEGY_REGISTRY: Readonly<Record<RegisteredStrategyId, StrategyDefinition>> = Object.freeze(
   Object.fromEntries(ALL_ALGO_STRATEGY_IDS.map((id) => {
     const metadata = ALGO_STRATEGY_CATALOG[id];
-    const implementation = id === 'sniper_dual_side'
+    const implementation = id === 'fundflow_opposite_premium_sniper'
+      ? 'evaluateFundFlowOppositePremium (observation-only)'
+      : id === 'sniper_dual_side'
       ? 'analyzeSniperPair + manageSniperPositions'
       : id.startsWith('pattern_')
         ? 'detectCandlePatterns'

@@ -147,3 +147,101 @@ test('aggressive mode requires a fresh live quote and never replays OHLC-only in
   assert.equal(candleOnly.signals.some((signal) => signal.provisional), false);
   assert.equal(backtestSniperPair(candleOnly, { lotSize: 65 }).trades.length, 0);
 });
+
+test('underlying SNIPPER levels drive CE/PE entries instead of comparing 25,100 index points to option premiums', () => {
+  const times = [baseTime, baseTime + 300, baseTime + 600, baseTime + 900];
+  const ce = [
+    candle(times[0], 100, 102, 98, 100),
+    candle(times[1], 100, 110, 99, 108),
+    candle(times[2], 108, 109, 106, 107),
+    candle(times[3], 107, 109, 104, 105),
+  ];
+  const pe = [
+    candle(times[0], 100, 102, 98, 100),
+    candle(times[1], 100, 101, 94, 95),
+    candle(times[2], 95, 110, 94, 108),
+    candle(times[3], 108, 112, 106, 110),
+  ];
+  const underlying = [
+    candle(times[0], 25120, 25130, 25110, 25120),
+    candle(times[1], 25105, 25120, 25090, 25115),
+    candle(times[2], 25190, 25210, 25175, 25180),
+    candle(times[3], 25180, 25185, 25140, 25150),
+  ];
+  const input = inputFor(ce, pe, underlying);
+  input.levelSource = 'underlying';
+  input.sniperLevel = 25100;
+  input.levelSet = { sniper: 25100, high1: 25200, low1: 25050, high2: 25150, low2: 25075 };
+  input.settings = { strategyMode: 'BALANCED', oppositeMomentumConfirmation: false, wickBasedTouch: true };
+  const result = analyzeSniperPair(input);
+  assert.ok(result.signals.some((signal) => signal.optionType === 'CE' && signal.type === 'SNIPER_SUPPORT_BOUNCE' && signal.levelSource === 'underlying'));
+  assert.ok(result.signals.some((signal) => signal.optionType === 'PE' && signal.type === 'SNIPER_RESISTANCE_REJECTION' && signal.sniperLevel === 25200));
+  assert.ok(result.signals.every((signal) => signal.triggerPrice < 1000));
+});
+
+test('a falling PE premium alone does not create a PE buy without an underlying level confirmation', () => {
+  const times = [baseTime, baseTime + 300, baseTime + 600];
+  const ce = times.map((time) => candle(time, 100, 101, 99, 100));
+  const pe = [candle(times[0], 110, 111, 109, 110), candle(times[1], 110, 111, 100, 102), candle(times[2], 102, 103, 90, 92)];
+  const underlying = times.map((time) => candle(time, 25150, 25160, 25140, 25150));
+  const input = inputFor(ce, pe, underlying);
+  input.levelSource = 'underlying';
+  input.sniperLevel = 25100;
+  input.levelSet = { sniper: 25100, high1: 25200, low1: 25050, high2: 25150, low2: 25075 };
+  input.settings = { strategyMode: 'BALANCED', oppositeMomentumConfirmation: false };
+  const result = analyzeSniperPair(input);
+  assert.equal(result.signals.filter((signal) => signal.optionType === 'PE').length, 0);
+});
+
+test('underlying level setup waits for the same-session option SNIPPER premium break', () => {
+  const times = [baseTime, baseTime + 300, baseTime + 600];
+  const ce = [
+    candle(times[0], 100, 101, 99, 100),
+    candle(times[1], 100, 104, 99, 103),
+    candle(times[2], 103, 109, 102, 107),
+  ];
+  const pe = times.map((time) => candle(time, 100, 101, 99, 100));
+  const underlying = [
+    candle(times[0], 25120, 25130, 25110, 25120),
+    candle(times[1], 25120, 25170, 25110, 25160),
+    candle(times[2], 25160, 25190, 25150, 25180),
+  ];
+  const input = inputFor(ce, pe, underlying);
+  input.levelSource = 'underlying';
+  input.sniperLevel = 25100;
+  input.premiumSniperLevel = 105;
+  input.levelSet = { sniper: 25100, high1: 25200, low1: 25050, high2: 25150, low2: 25075 };
+  input.settings = { strategyMode: 'BALANCED', oppositeMomentumConfirmation: false };
+  const result = analyzeSniperPair(input);
+  const signal = result.signals.find((item) => item.optionType === 'CE');
+  assert.ok(signal);
+  assert.equal(signal?.barIndex, 2);
+  assert.match(signal?.confirmationReason ?? '', /saved SNIPPER value ₹105\.00/);
+});
+
+test('a PE entry requires H1/H2 rejection or L1/L2 breakdown plus a PE premium SNIPPER break', () => {
+  const times = [baseTime, baseTime + 300, baseTime + 600];
+  const ce = times.map((time) => candle(time, 100, 101, 99, 100));
+  const pe = [
+    candle(times[0], 100, 101, 99, 100),
+    candle(times[1], 100, 101, 98, 99),
+    candle(times[2], 99, 110, 98, 107),
+  ];
+  const underlying = [
+    candle(times[0], 25120, 25130, 25110, 25120),
+    candle(times[1], 25150, 25180, 25130, 25140),
+    candle(times[2], 25140, 25155, 25120, 25130),
+  ];
+  const input = inputFor(ce, pe, underlying);
+  input.levelSource = 'underlying';
+  input.sniperLevel = 25100;
+  input.premiumSniperLevel = 105;
+  input.levelSet = { sniper: 25100, high1: 25200, low1: 25050, high2: 25150, low2: 25075 };
+  input.settings = { strategyMode: 'BALANCED', oppositeMomentumConfirmation: false };
+  const result = analyzeSniperPair(input);
+  const signal = result.signals.find((item) => item.optionType === 'PE');
+  assert.ok(signal);
+  assert.equal(signal?.type, 'SNIPER_RESISTANCE_REJECTION');
+  assert.equal(signal?.barIndex, 2);
+  assert.match(signal?.confirmationReason ?? '', /saved SNIPPER value ₹105\.00/);
+});

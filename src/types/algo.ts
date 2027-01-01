@@ -7,6 +7,7 @@ export type AlgoStrategyId =
   | 'order_blocks'
   | 'sniper'
   | 'sniper_dual_side'
+  | 'fundflow_opposite_premium_sniper'
   | 'hlc_fundflow'
   | 'hlc_rejection'
   | 'pattern_engulfing_bullish'
@@ -52,8 +53,8 @@ export const ALGO_STRATEGY_CATALOG: Record<AlgoStrategyId, AlgoStrategyMeta> = {
   },
   sniper: {
     id: 'sniper',
-    name: 'Trend Sniper Pullback',
-    shortName: 'Sniper',
+    name: 'Spot Trend Sniper Pullback',
+    shortName: 'Spot Sniper',
     category: 'Liquidity Sweep',
     timeframes: '5m, 15m',
     summary: 'Enters when a pullback sweeps short-term liquidity and snaps back in the trend direction.',
@@ -64,6 +65,18 @@ export const ALGO_STRATEGY_CATALOG: Record<AlgoStrategyId, AlgoStrategyMeta> = {
     id: 'sniper_dual_side', name: 'Premium Dual-Side Sniper', shortName: 'Dual Sniper', category: 'Option Premium Reversal',
     timeframes: '5m', summary: 'Synchronized CE and PE premium break, reclaim, support reversal and momentum transfer. Requires fresh broker candles.',
     source: 'snipper', version: '1.0.0', validation: 'EXPERIMENTAL', executionBasis: 'PREMIUM_PAIR',
+  },
+  fundflow_opposite_premium_sniper: {
+    id: 'fundflow_opposite_premium_sniper',
+    name: 'Fund Flow Opposite Premium Sniper',
+    shortName: 'FF Opposite Sniper',
+    category: 'Fund Flow Confirmation',
+    timeframes: '5m, 15m',
+    summary: 'Uses the previous close Fund Flow, exact reference premiums, H2/L2 confirmation and opposite-premium momentum to research CE/PE entries.',
+    source: 'snipper',
+    version: '1.0.0',
+    validation: 'RESEARCH_ONLY',
+    executionBasis: 'PREMIUM_PAIR',
   },
   hlc_fundflow: {
     id: 'hlc_fundflow',
@@ -98,6 +111,7 @@ export const ALL_ALGO_STRATEGY_IDS: AlgoStrategyId[] = [
   'order_blocks',
   'sniper',
   'sniper_dual_side',
+  'fundflow_opposite_premium_sniper',
   'hlc_fundflow',
   'hlc_rejection',
   'pattern_engulfing_bullish', 'pattern_engulfing_bearish', 'pattern_morning_star', 'pattern_evening_star', 'pattern_hammer_pinbar', 'pattern_shooting_star',

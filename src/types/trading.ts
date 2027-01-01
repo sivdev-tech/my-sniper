@@ -40,6 +40,20 @@ export interface DailyLevel {
   lowTime: number;
 }
 
+/** Two most recent session references used by the terminal and split charts. */
+export interface SessionReferenceLevel {
+  dateKey: string;
+  label: string;
+  shortLabel: string;
+  rank: number;
+  high: number;
+  low: number;
+  sniper: number | null;
+  poc: number | null;
+  vah: number | null;
+  val: number | null;
+}
+
 export interface HistoryResponse {
   symbol: SymbolId;
   displayName: string;
@@ -311,6 +325,7 @@ export interface CandlePatternHit {
 export interface ActionableOptionSignal {
   id: string;
   time: number;
+  optionEntryTime: number;
   barIndex: number;
   pattern: string;
   patternSource: 'underlying';
@@ -387,11 +402,16 @@ export interface UpstoxOrderRecord {
   tradingSymbol: string;
   transactionType: string;
   quantity: number;
+  filledQuantity?: number;
+  pendingQuantity?: number;
   orderType: string;
   price: number;
+  averagePrice?: number;
+  triggerPrice?: number;
   status: string;
   product: string;
   orderTimestamp: string;
+  exchangeTimestamp?: string;
 }
 
 export interface UpstoxStatus {
@@ -641,4 +661,3 @@ export interface PairLaunchPayload {
   peKey?: string;
   label?: string;
 }
-

@@ -1,0 +1,7 @@
+"event_time","detected_at","strategy_id","category","type","option_type","data_source","confirmation_delay_seconds"
+"1798597192","1798597192","snipper_daily_forecast","SNIPPER_FORECAST","","","HISTORICAL_BROKER",""
+"1798604227","1798604227","monitoring","TELEGRAM_TEST","","","SIMULATED",""
+"1798605300","1798605310","sniper_dual_side","CONFIRMED","SNIPER_RECLAIM","PE","LIVE_BROKER","300"
+"1798636298","1798636298","sniper_dual_side","CONNECTION_FAILURE","","","UNAVAILABLE",""
+"1798636298","1798636298","sniper_dual_side","CONNECTION_FAILURE","","","UNAVAILABLE",""
+

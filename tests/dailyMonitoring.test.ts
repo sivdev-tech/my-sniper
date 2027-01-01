@@ -15,6 +15,10 @@ test('saved default monitoring jobs move beyond CAS while custom times remain', 
   assert.equal(settings.schedule.telegram_summary, '16:10');
   assert.equal(settings.schedule.entry_alert_cutoff, '15:10');
 });
+test('legacy monitoring defaults include Fund Flow observation without enabling execution', () => {
+  const settings = currentMonitoringSettings({ ...DEFAULT_MONITORING_SETTINGS, enabledStrategies: ['sniper_dual_side'] });
+  assert.deepEqual(settings.enabledStrategies, ['sniper_dual_side', 'fundflow_opposite_premium_sniper']);
+});
 test('scheduler skips weekends and holidays and does not invent special sessions', () => {
   const enabled = { ...DEFAULT_MONITORING_SETTINGS, enabled: true };
   assert.equal(dueMonitoringJob(new Date('2027-01-02T03:45:00Z'), enabled), null);

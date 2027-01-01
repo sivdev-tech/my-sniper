@@ -56,6 +56,18 @@ export interface SniperPairInput {
   strike: number;
   expiry: string;
   sniperLevel: number;
+  /**
+   * The original pair engine used the SNIPPER value as an option-premium
+   * level. Production SNIPPER records are underlying/index levels, so callers
+   * must opt into the level-aware underlying path explicitly. Keeping the
+   * premium default preserves the historical replay contract for old fixtures.
+   */
+  levelSource?: 'premium' | 'underlying';
+  levelSet?: SniperLevelSet;
+  levelSetsBySession?: Record<string, SniperLevelSet>;
+  /** Saved option-premium SNIPPER value for the same session (for example ₹109.08). */
+  premiumSniperLevel?: number;
+  premiumSniperLevelsBySession?: Record<string, number>;
   /** Session-specific saved levels prevent carrying today's level into older candles. */
   sniperLevelsBySession?: Record<string, number>;
   touchTolerance?: number;
@@ -65,9 +77,18 @@ export interface SniperPairInput {
   settings?: Partial<SniperStrategySettings>;
   /** Required for a realistic AGGRESSIVE setup. OHLC candles cannot prove intrabar order. */
   liveTicks?: Partial<Record<SniperOptionSide, { time: number; price: number }>>;
+  underlyingTick?: { time: number; price: number };
   ce: SniperContractSeries;
   pe: SniperContractSeries;
   underlying: { symbol: OptionSymbolId; source: SniperDataSource; candles: Candle[] };
+}
+
+export interface SniperLevelSet {
+  sniper: number;
+  high1: number;
+  low1: number;
+  high2: number;
+  low2: number;
 }
 
 export interface SniperStrategySettings {
@@ -176,6 +197,7 @@ export interface SniperPairSignal {
   timeframeSeconds: number;
   barIndex: number;
   sniperLevel: number;
+  levelSource?: 'premium' | 'underlying';
   triggerPrice: number;
   confirmationReason: string;
   invalidationLevel: number;
@@ -255,6 +277,7 @@ const ENTRY_TYPES = new Set<SniperSignalType>([
   'SNIPER_BREAKOUT',
   'SNIPER_RECLAIM',
   'SNIPER_SUPPORT_BOUNCE',
+  'SNIPER_RESISTANCE_REJECTION',
   'SNIPER_BEAR_TRAP',
   'MOMENTUM_TRANSFER',
 ]);
@@ -360,10 +383,192 @@ function upperWickRatio(candle: Candle): number {
   return (candle.high - Math.max(candle.open, candle.close)) / range;
 }
 
+function fallbackLevelSet(input: SniperPairInput, session: string): SniperLevelSet | null {
+  // When a session map is supplied, absence is meaningful: do not carry
+  // today's H1/H2/L1/L2 into an older session with no persisted record.
+  if (input.levelSetsBySession) return input.levelSetsBySession[session] ?? null;
+  const set = input.levelSet;
+  if (set) return set;
+  return {
+    sniper: input.sniperLevel,
+    high1: input.sniperLevel,
+    low1: input.sniperLevel,
+    high2: input.sniperLevel,
+    low2: input.sniperLevel,
+  };
+}
+
+/**
+ * Underlying/index level mode.  A SNIPPER record's H1/H2/L1/L2 values are
+ * index levels; the option candle is only used for executable premium stops,
+ * targets and quote confirmation. This separation prevents an index level
+ * such as 25,100 from ever being compared with a ₹120 option premium.
+ */
+function analyzeUnderlyingLevels(
+  input: SniperPairInput,
+  settings: SniperStrategySettings,
+  synchronized: { readiness: SniperReadiness; bars: SynchronizedSniperBar[] },
+): SniperEngineResult {
+  const lifecycle: Record<SniperOptionSide, SniperLifecycle> = { CE: 'WATCHING', PE: 'WATCHING' };
+  if (!synchronized.readiness.ready) return { readiness: synchronized.readiness, bars: synchronized.bars, timeframeSeconds: input.timeframeSeconds, strategyMode: settings.strategyMode, lifecycle, signals: [] };
+
+  const signals: SniperPairSignal[] = [];
+  const emitted = new Set<string>();
+  const lastSignalIndex = new Map<string, number>();
+  const pending: Partial<Record<SniperOptionSide, {
+    index: number; type: SniperSignalType; level: number; label: string; reason: string; stop: number; referenceHigh: number;
+  }>> = {};
+  const awaitingPremiumBreak: Partial<Record<SniperOptionSide, {
+    index: number; type: SniperSignalType; level: number; label: string; reason: string; stop: number;
+  }>> = {};
+  let sessionDate = '';
+
+  const emit = (bar: SynchronizedSniperBar, index: number, side: SniperOptionSide, type: SniperSignalType, level: number, reason: string, stop: number, setupIndex = index) => {
+    const option = side === 'CE' ? bar.ce : bar.pe;
+    const oppositeSide = side === 'CE' ? 'PE' : 'CE';
+    const opposite = oppositeSide === 'CE' ? bar.ce : bar.pe;
+    const risk = Math.max(0.05, option.close - stop);
+    if (!Number.isFinite(risk) || risk <= 0 || option.close <= 0) return;
+    const id = `${input.symbol}:${input.expiry}:${input.strike}:${side}:${bar.time}:${type}:${level.toFixed(2)}`;
+    const cooldownKey = `${side}:${type}:${level.toFixed(2)}`;
+    const lastIndex = lastSignalIndex.get(cooldownKey);
+    if (emitted.has(id) || (lastIndex !== undefined && index - lastIndex <= settings.duplicateSignalCooldownBars)) return;
+    emitted.add(id); lastSignalIndex.set(cooldownKey, index);
+    const setupBar = synchronized.bars[setupIndex] ?? bar;
+    const setupTime = setupBar.time + input.timeframeSeconds;
+    const confirmationTime = bar.time + input.timeframeSeconds;
+    const premiumMove = movementPct(synchronized.bars.map((item) => side === 'CE' ? item.ce : item.pe), index, 3);
+    const target1 = Number((option.close + risk * settings.target1RewardRisk).toFixed(2));
+    const target = Number((option.close + risk * settings.rewardRisk).toFixed(2));
+    signals.push({
+      id, setupId: `${input.symbol}:${input.expiry}:${input.strike}:${side}:${setupBar.time}`,
+      type, lifecycle: 'ENTRY_ELIGIBLE', symbol: input.symbol, strike: input.strike, expiry: input.expiry,
+      optionType: side, instrumentKey: side === 'CE' ? input.ce.instrumentKey : input.pe.instrumentKey,
+      timestamp: confirmationTime, setupDetectedAt: setupTime, setupCandleOpenTime: setupBar.time,
+      candleTime: bar.time, candleOpenTime: bar.time, candleCloseTime: confirmationTime,
+      sniperTouchedAt: setupTime, reclaimDetectedAt: type === 'SNIPER_RECLAIM' ? confirmationTime : undefined,
+      confirmationTime, entryEligibleAt: confirmationTime,
+      confirmationDelaySeconds: Math.max(0, confirmationTime - setupTime), provisional: false,
+      timeframeSeconds: input.timeframeSeconds, barIndex: index, sniperLevel: level, levelSource: 'underlying',
+      triggerPrice: option.close, confirmationReason: reason, invalidationLevel: Number(stop.toFixed(2)),
+      target1Price: target1, targetPrice: target, bias: 'bullish',
+      oppositeOption: { optionType: oppositeSide, close: opposite.close, changePct3Bars: Number((-premiumMove).toFixed(2)), momentumWeakening: false, lifecycle: 'WATCHING' },
+      underlyingClose: bar.underlying.close,
+    });
+  };
+
+  const queueOrEmit = (bar: SynchronizedSniperBar, index: number, side: SniperOptionSide, type: SniperSignalType, level: number, label: string, reason: string, bypassPremium = false) => {
+    const option = side === 'CE' ? bar.ce : bar.pe;
+    const stop = Number((option.low - Math.max(0.05, settings.stopLossBufferPoints)).toFixed(2));
+    const premiumLevel = input.premiumSniperLevelsBySession?.[sessionDate] ?? input.premiumSniperLevel;
+    const premiumTolerance = Math.max(0.05, settings.touchTolerancePoints);
+    const priorOption = synchronized.bars[index - 1]?.[side === 'CE' ? 'ce' : 'pe'];
+    const premiumBreak = !Number.isFinite(premiumLevel)
+      || (option.close > premiumLevel! + premiumTolerance && Boolean(priorOption && priorOption.close <= premiumLevel! + premiumTolerance));
+    if (!bypassPremium && Number.isFinite(premiumLevel) && !premiumBreak) {
+      awaitingPremiumBreak[side] = { index, type, level, label, reason, stop };
+      lifecycle[side] = 'CONFIRMATION_PENDING';
+      return;
+    }
+    if (settings.strategyMode === 'CONSERVATIVE' && settings.confirmationCandleHighBreakout) {
+      pending[side] = { index, type, level, label, reason, stop, referenceHigh: option.high };
+      lifecycle[side] = 'CONFIRMATION_PENDING';
+      return;
+    }
+    emit(bar, index, side, type, level, reason, stop);
+    lifecycle[side] = 'ENTRY_ELIGIBLE';
+  };
+
+  for (let index = 0; index < synchronized.bars.length; index++) {
+    const bar = synchronized.bars[index];
+    const session = istDateKey(bar.time);
+    if (session !== sessionDate) {
+      sessionDate = session; lastSignalIndex.clear(); pending.CE = undefined; pending.PE = undefined;
+      awaitingPremiumBreak.CE = undefined; awaitingPremiumBreak.PE = undefined;
+      lifecycle.CE = 'WATCHING'; lifecycle.PE = 'WATCHING';
+    }
+    for (const side of ['CE', 'PE'] as const) {
+      const waiting = pending[side];
+      const option = side === 'CE' ? bar.ce : bar.pe;
+      if (waiting) {
+        if (option.low <= waiting.stop || index - waiting.index > 3) {
+          pending[side] = undefined; lifecycle[side] = 'INVALIDATED';
+        } else if (option.high > waiting.referenceHigh) {
+          pending[side] = undefined;
+          emit(bar, index, side, waiting.type, waiting.level, `${waiting.reason} Conservative confirmation: option premium broke the setup high ₹${waiting.referenceHigh.toFixed(2)}.`, waiting.stop, waiting.index);
+          lifecycle[side] = 'ENTRY_ELIGIBLE';
+        }
+      }
+
+      const premiumWaiting = awaitingPremiumBreak[side];
+      if (premiumWaiting) {
+        const premiumLevel = input.premiumSniperLevelsBySession?.[session] ?? input.premiumSniperLevel;
+        const premiumTolerance = Math.max(0.05, settings.touchTolerancePoints);
+        const previousOption = synchronized.bars[index - 1]?.[side === 'CE' ? 'ce' : 'pe'];
+        const premiumBreak = Number.isFinite(premiumLevel)
+          && option.close > premiumLevel! + premiumTolerance
+          && Boolean(previousOption && previousOption.close <= premiumLevel! + premiumTolerance);
+        if (option.low <= premiumWaiting.stop || index - premiumWaiting.index > 3) {
+          awaitingPremiumBreak[side] = undefined;
+          lifecycle[side] = 'INVALIDATED';
+        } else if (premiumBreak) {
+          awaitingPremiumBreak[side] = undefined;
+          queueOrEmit(
+            bar,
+            index,
+            side,
+            premiumWaiting.type,
+            premiumWaiting.level,
+            premiumWaiting.label,
+            `${premiumWaiting.reason} Option premium broke the saved SNIPPER value ₹${premiumLevel!.toFixed(2)} and confirmed the ${premiumWaiting.label} setup.`,
+            true,
+          );
+        }
+      }
+    }
+
+    const levelSet = fallbackLevelSet(input, session);
+    if (!levelSet) continue;
+    const levelRows = [
+      { label: 'L2', value: levelSet.low2, kind: 'support' as const },
+      { label: 'L1', value: levelSet.low1, kind: 'support' as const },
+      // The fund-flow/SNIPPER center remains a valid pivot reaction level;
+      // the separate premiumSniperLevel still gates the executable option leg.
+      { label: 'SNIPPER', value: levelSet.sniper, kind: 'pivot' as const },
+      { label: 'H2', value: levelSet.high2, kind: 'resistance' as const },
+      { label: 'H1', value: levelSet.high1, kind: 'resistance' as const },
+    ].filter((row) => Number.isFinite(row.value) && row.value > 0);
+    const previous = synchronized.bars[index - 1]?.underlying;
+    const underlying = bar.underlying;
+    for (const level of levelRows) {
+      const tolerance = Math.max(settings.touchTolerancePoints, level.value * settings.touchTolerancePercent / 100);
+      const touched = underlying.low <= level.value + tolerance && underlying.high >= level.value - tolerance;
+      const lowerWick = lowerWickRatio(underlying);
+      const upperWick = upperWickRatio(underlying);
+      const closedAbove = underlying.close > level.value + tolerance;
+      const closedBelow = underlying.close < level.value - tolerance;
+      if (level.kind !== 'resistance' && touched && closedAbove && lowerWick >= settings.wickRejectionThreshold) {
+        queueOrEmit(bar, index, 'CE', 'SNIPER_SUPPORT_BOUNCE', level.value, level.label, `Underlying ${level.label} ${level.value.toFixed(2)} was swept and reclaimed with a lower-wick rejection. CE premium is the executable long leg.`);
+      }
+      if (level.kind !== 'support' && touched && closedBelow && upperWick >= settings.wickRejectionThreshold) {
+        queueOrEmit(bar, index, 'PE', 'SNIPER_RESISTANCE_REJECTION', level.value, level.label, `Underlying ${level.label} ${level.value.toFixed(2)} rejected with an upper wick and closed below. PE premium is the executable long leg.`);
+      }
+      if (previous && previous.close <= level.value + tolerance && closedAbove && level.kind !== 'support') {
+        queueOrEmit(bar, index, 'CE', 'SNIPER_BREAKOUT', level.value, level.label, `Underlying broke above ${level.label} ${level.value.toFixed(2)}; CE follows the confirmed bullish level break.`);
+      }
+      if (previous && previous.close >= level.value - tolerance && closedBelow && level.kind !== 'resistance') {
+        queueOrEmit(bar, index, 'PE', 'SNIPER_BREAKOUT', level.value, level.label, `Underlying broke below ${level.label} ${level.value.toFixed(2)}; PE follows the confirmed bearish level break.`);
+      }
+    }
+  }
+  return { readiness: synchronized.readiness, bars: synchronized.bars, timeframeSeconds: input.timeframeSeconds, strategyMode: settings.strategyMode, lifecycle, signals };
+}
+
 export function analyzeSniperPair(input: SniperPairInput): SniperEngineResult {
   const settings = resolveSniperStrategySettings(input.settings, input.touchTolerance);
   if (settings.strategyMode === 'CONSERVATIVE') settings.oppositeMomentumConfirmation = true;
   const synchronized = synchronizeSniperPair(input);
+    if (input.levelSource === 'underlying') return analyzeUnderlyingLevels(input, settings, synchronized);
   const lifecycle: Record<SniperOptionSide, SniperLifecycle> = { CE: 'WATCHING', PE: 'WATCHING' };
   if (!synchronized.readiness.ready) return { readiness: synchronized.readiness, bars: synchronized.bars, timeframeSeconds: input.timeframeSeconds, strategyMode: settings.strategyMode, lifecycle, signals: [] };
   const signals: SniperPairSignal[] = [];

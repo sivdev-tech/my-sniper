@@ -77,6 +77,7 @@ import {
   type StrategyId,
   type StrategySignal,
   type SymbolId,
+  type SessionReferenceLevel,
   type TickerQuote,
   type TimeframeId,
   type TradeRecord,
@@ -119,9 +120,40 @@ import {
   type SnipperRecord,
 } from '../engine/snipper';
 import { SIGNAL_GUIDE_ITEMS } from '../data/signalGuide';
-import { decodeUpstoxMarketFeed, type UpstoxMarketTick } from '../utils/upstoxFeed';
+import type { UpstoxMarketTick } from '../utils/upstoxFeed';
 import { nseMarketPhase } from '../engine/marketSession';
 import { withRealtimeCandle } from '../engine/sessionCandles';
+import { computeSessionReferenceLevels } from '../engine/referenceLevels';
+import { createDurableManualPaperOrder } from '../engine/manualPaperOrders';
+import { candlePriceBounds, isDetachedPriceRange, levelsInsidePriceDomain } from '../utils/chartViewport';
+import { FundFlowPhase3Panel } from './FundFlowPhase3Panel';
+
+function mergeOptionChainTicks(chain: OptionChainSnapshot, ticks: UpstoxMarketTick[]): OptionChainSnapshot {
+  if (!ticks.length) return chain;
+  const byKey = new Map(ticks.map((tick) => [tick.instrumentKey, tick]));
+  let spotPrice = chain.spotPrice;
+  let changed = false;
+  const rows = chain.rows.map((row) => {
+    const update = (leg: typeof row.ce) => {
+      const tick = leg.instrumentKey ? byKey.get(leg.instrumentKey) : undefined;
+      if (!tick || tick.ltp <= 0) return leg;
+      changed = true;
+      const close = leg.closePrice ?? tick.previousClose ?? tick.ltp;
+      return {
+        ...leg,
+        ltp: tick.ltp,
+        bid: tick.bid && tick.bid > 0 ? tick.bid : leg.bid,
+        ask: tick.ask && tick.ask > 0 ? tick.ask : leg.ask,
+        changePct: close > 0 ? Number((((tick.ltp - close) / close) * 100).toFixed(2)) : leg.changePct,
+        iv: tick.iv && tick.iv > 0 ? tick.iv : leg.iv,
+      };
+    };
+    return { ...row, ce: update(row.ce), pe: update(row.pe) };
+  });
+  const spotKey = ticks.find((tick) => tick.instrumentKey === SYMBOL_CATALOG[chain.symbol].upstoxInstrumentKey);
+  if (spotKey?.ltp && spotKey.ltp > 0) spotPrice = spotKey.ltp;
+  return changed || spotPrice !== chain.spotPrice ? { ...chain, spotPrice, rows } : chain;
+}
 
 interface GrowwTerminalProps {
   snipperRecords: SnipperRecord[];
@@ -190,7 +222,32 @@ const IST_OFFSET_SEC = 5.5 * 3600;
 const INTERVAL_SECONDS: Record<TimeframeId, number> = { '5m': 300, '15m': 900, '1h': 3600, '1d': 86400 };
 const TIMEFRAMES: TimeframeId[] = ['5m', '15m', '1h', '1d'];
 const RANGES: RangeId[] = ['5d', '1mo', '3mo', '6mo', '1y'];
-const DRAWING_COLORS = ['#5367F5', '#00B386', '#EB5B3C', '#D97706', '#1E2233', '#9333EA'];
+const DRAWING_PALETTE = [
+  { color: '#2563EB', label: 'Trend', meaning: 'direction and trend lines' },
+  { color: '#F97316', label: 'Level', meaning: 'price levels and POC' },
+  { color: '#DC2626', label: 'Risk', meaning: 'stop-loss and invalidation' },
+  { color: '#0F766E', label: 'Target', meaning: 'support and target zones' },
+  { color: '#7C3AED', label: 'Focus', meaning: 'special reference' },
+  { color: '#334155', label: 'Measure', meaning: 'neutral measurements' },
+] as const;
+
+const DRAWING_TOOL_COLORS: Record<DrawingTool, string> = {
+  cursor: '#2563EB',
+  trendline: '#2563EB',
+  hline: '#F97316',
+  curve: '#7C3AED',
+  rect: '#0F766E',
+  measure: '#334155',
+};
+
+const DRAWING_TOOL_LABELS: Record<DrawingTool, string> = {
+  cursor: 'Select',
+  trendline: 'Trend',
+  hline: 'Level',
+  curve: 'Path',
+  rect: 'Zone',
+  measure: 'Measure',
+};
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
@@ -297,9 +354,10 @@ export function GrowwTerminal({
   const [liveChain, setLiveChain] = useState<OptionChainSnapshot | null>(null);
   const [liveChainLoading, setLiveChainLoading] = useState(false);
   const [liveChainError, setLiveChainError] = useState('');
-  const [marketFeedStatus, setMarketFeedStatus] = useState<'idle' | 'connecting' | 'live' | 'reconnecting' | 'unavailable'>('idle');
+  const [marketFeedStatus, setMarketFeedStatus] = useState<'idle' | 'connecting' | 'live' | 'polling' | 'reconnecting' | 'unavailable'>('idle');
   const [liveSpotTick, setLiveSpotTick] = useState<{ symbol: SymbolId; price: number; time: number } | null>(null);
   const [marketTicks, setMarketTicks] = useState<Record<string, UpstoxMarketTick>>({});
+  const marketTicksRef = useRef<Record<string, UpstoxMarketTick>>({});
 
   useEffect(() => {
     setLiveChain(null);
@@ -311,11 +369,16 @@ export function GrowwTerminal({
       return;
     }
     let active = true;
+    let chainRequest: AbortController | null = null;
     const loadChain = async (initial = false) => {
+      chainRequest?.abort();
+      const controller = new AbortController();
+      chainRequest = controller;
       if (initial) setLiveChainLoading(true);
       try {
         const resp = await fetch(
-          `/api/upstox/options?symbol=${encodeURIComponent(symbol)}&expiry=auto`
+          `/api/upstox/options?symbol=${encodeURIComponent(symbol)}&expiry=auto`,
+          { signal: controller.signal, cache: 'no-store' }
         );
         const json = (await resp.json()) as {
           connected?: boolean;
@@ -324,14 +387,15 @@ export function GrowwTerminal({
         };
         if (active) {
           if (resp.ok && json.connected && json.chain) {
-            setLiveChain(json.chain);
+            setLiveChain(mergeOptionChainTicks(json.chain, Object.values(marketTicksRef.current)));
             setLiveChainError('');
           } else {
             setLiveChain(null);
             setLiveChainError(json.error ?? `Upstox returned HTTP ${resp.status}.`);
           }
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
         if (active) {
           setLiveChain(null);
           setLiveChainError('Could not reach the Upstox option feed.');
@@ -341,9 +405,12 @@ export function GrowwTerminal({
       }
     };
     loadChain(true);
-    const id = window.setInterval(() => loadChain(false), 3_000);
+    // LTP and spot are delivered by the WebSocket below. HTTP refresh only keeps
+    // the chain structure/OI current and remains the fallback when the stream is down.
+    const id = window.setInterval(() => loadChain(false), 10_000);
     return () => {
       active = false;
+      chainRequest?.abort();
       window.clearInterval(id);
     };
   }, [symbol, symbolMeta.hasOptions]);
@@ -375,6 +442,19 @@ export function GrowwTerminal({
       ].filter(Boolean)))
     : [];
   const marketFeedKeySignature = marketFeedKeys.join('|');
+  const marketFeedKeyList = marketFeedKeys.join(',');
+
+  const applyMarketTicks = useCallback((ticks: UpstoxMarketTick[]) => {
+    if (ticks.length === 0) return;
+    const nextTicks = { ...marketTicksRef.current };
+    for (const tick of ticks) nextTicks[tick.instrumentKey] = tick;
+    marketTicksRef.current = nextTicks;
+    setMarketTicks(nextTicks);
+    const indexKey = symbolMeta.upstoxInstrumentKey;
+    const spotTick = ticks.find((tick) => tick.instrumentKey === indexKey);
+    if (spotTick) setLiveSpotTick({ symbol, price: spotTick.ltp, time: spotTick.lastTradeTime ?? Date.now() });
+    setLiveChain((current) => current ? mergeOptionChainTicks(current, ticks) : current);
+  }, [setLiveChain, setLiveSpotTick, setMarketTicks, symbol, symbolMeta.upstoxInstrumentKey]);
 
   useEffect(() => {
     if (!isLiveOptionChain || marketFeedKeys.length === 0) {
@@ -382,92 +462,61 @@ export function GrowwTerminal({
       return;
     }
     let active = true;
-    let socket: WebSocket | null = null;
-    let reconnectTimer: number | undefined;
-    const applyTicks = (ticks: UpstoxMarketTick[]) => {
-      if (!active || ticks.length === 0) return;
-      setMarketTicks((previous) => {
-        const next = { ...previous };
-        for (const tick of ticks) next[tick.instrumentKey] = tick;
-        return next;
-      });
-      const indexKey = symbolMeta.upstoxInstrumentKey;
-      const spotTick = ticks.find((tick) => tick.instrumentKey === indexKey);
-      if (spotTick) setLiveSpotTick({ symbol, price: spotTick.ltp, time: spotTick.lastTradeTime ?? Date.now() });
-      const byKey = new Map(ticks.map((tick) => [tick.instrumentKey, tick]));
-      setLiveChain((current) => {
-        if (!current) return current;
-        let changed = false;
-        const rows = current.rows.map((row) => {
-          const update = (leg: typeof row.ce) => {
-            const tick = leg.instrumentKey ? byKey.get(leg.instrumentKey) : undefined;
-            if (!tick) return leg;
-            changed = true;
-            const close = leg.closePrice ?? tick.previousClose ?? tick.ltp;
-            return {
-              ...leg,
-              ltp: tick.ltp,
-              bid: tick.bid && tick.bid > 0 ? tick.bid : leg.bid,
-              ask: tick.ask && tick.ask > 0 ? tick.ask : leg.ask,
-              changePct: close > 0 ? Number((((tick.ltp - close) / close) * 100).toFixed(2)) : leg.changePct,
-              iv: tick.iv && tick.iv > 0 ? tick.iv : leg.iv,
-            };
-          };
-          return { ...row, ce: update(row.ce), pe: update(row.pe) };
-        });
-        return changed ? { ...current, spotPrice: spotTick?.ltp ?? current.spotPrice, rows } : current;
+    let stream: EventSource | null = null;
+    let tickFrame: number | null = null;
+    let backendFeedState: typeof marketFeedStatus = 'connecting';
+    let pollTimer: number | null = null;
+    const pendingTicks = new Map<string, UpstoxMarketTick>();
+    const queueTicks = (ticks: UpstoxMarketTick[]) => {
+      if (!active) return;
+      for (const tick of ticks) pendingTicks.set(tick.instrumentKey, tick);
+      if (tickFrame !== null) return;
+      tickFrame = window.requestAnimationFrame(() => {
+        tickFrame = null;
+        const frameTicks = [...pendingTicks.values()];
+        pendingTicks.clear();
+        if (active) applyMarketTicks(frameTicks);
       });
     };
-    const scheduleReconnect = (delay = 2000) => {
-      if (!active) return;
-      setMarketFeedStatus('reconnecting');
-      reconnectTimer = window.setTimeout(() => void connect(), delay);
-    };
-    const connect = async () => {
-      if (!active) return;
-      setMarketFeedStatus('connecting');
+    const streamUrl = `/api/market-feed/stream?mode=ltpc&keys=${encodeURIComponent(marketFeedKeyList)}`;
+    stream = new EventSource(streamUrl);
+    stream.onopen = () => { if (active) setMarketFeedStatus('live'); };
+    stream.onmessage = (event) => {
       try {
-        const response = await fetch('/api/upstox/market-data-feed/authorize', { cache: 'no-store' });
-        const result = await response.json() as { connected?: boolean; url?: string };
-        if (!response.ok || !result.url) {
-          if (active) setMarketFeedStatus('unavailable');
-          scheduleReconnect(10_000);
-          return;
+        const payload = JSON.parse(event.data) as { type?: string; state?: typeof marketFeedStatus; ticks?: UpstoxMarketTick[]; cached?: UpstoxMarketTick[] };
+        if (payload.type === 'status' && payload.state) {
+          backendFeedState = payload.state;
+          setMarketFeedStatus(payload.state);
         }
-        if (!active) return;
-        socket = new WebSocket(result.url);
-        socket.binaryType = 'arraybuffer';
-        socket.onopen = () => {
-          if (!active || !socket) return;
-          setMarketFeedStatus('live');
-          const request = { guid: crypto.randomUUID(), method: 'sub', data: { mode: 'full', instrumentKeys: marketFeedKeys } };
-          socket.send(new TextEncoder().encode(JSON.stringify(request)));
-        };
-        socket.onmessage = (event) => {
-          const parse = async () => {
-            try {
-              const buffer = event.data instanceof ArrayBuffer ? event.data : event.data instanceof Blob ? await event.data.arrayBuffer() : null;
-              if (buffer) applyTicks(decodeUpstoxMarketFeed(buffer));
-            } catch {
-              // Keep the last tick and let the connection retry if the provider payload is malformed.
-            }
-          };
-          void parse();
-        };
-        socket.onerror = () => socket?.close();
-        socket.onclose = () => scheduleReconnect();
+        if (payload.type === 'status' && payload.cached) queueTicks(payload.cached);
+        if (payload.type === 'ticks' && payload.ticks) queueTicks(payload.ticks);
+      } catch { /* Keep the last verified tick while the local stream reconnects. */ }
+    };
+    stream.onerror = () => { if (active) setMarketFeedStatus('reconnecting'); };
+    const pollFallback = async () => {
+      if (!active || backendFeedState === 'live' || backendFeedState === 'polling') return;
+      try {
+        const response = await fetch(`/api/market-feed/quotes?keys=${encodeURIComponent(marketFeedKeyList)}`, { cache: 'no-store' });
+        const payload = await response.json() as { ticks?: UpstoxMarketTick[]; feed?: { state?: typeof backendFeedState } };
+        if (payload.feed?.state) {
+          backendFeedState = payload.feed.state;
+          setMarketFeedStatus(payload.feed.state);
+        }
+        if (response.ok && payload.ticks?.length) queueTicks(payload.ticks);
       } catch {
-        if (active) setMarketFeedStatus('unavailable');
-        scheduleReconnect(10_000);
+        // The WebSocket will continue retrying; keep the last verified marks.
       }
     };
-    void connect();
+    void pollFallback();
+    pollTimer = window.setInterval(() => void pollFallback(), 2_500);
     return () => {
       active = false;
-      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
-      socket?.close();
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (tickFrame !== null) window.cancelAnimationFrame(tickFrame);
+      pendingTicks.clear();
+      stream?.close();
     };
-  }, [isLiveOptionChain, marketFeedKeySignature, symbol, symbolMeta.upstoxInstrumentKey]);
+  }, [applyMarketTicks, isLiveOptionChain, marketFeedKeySignature, marketFeedKeyList]);
 
   // Derived Max Pain / Support / Resistance (works for both live & fallback)
   const { supportStrike, resistanceStrike } = useMemo(() => {
@@ -524,6 +573,7 @@ export function GrowwTerminal({
   const railLayoutRef = useRef<HTMLDivElement>(null);
   const lastViewportKeyRef = useRef<string>('');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [chainExpanded, setChainExpanded] = useState(false);
   const [showMsr, setShowMsr] = useState(false);
   const [showGreeks, setShowGreeks] = useState(false);
   const [showOi, setShowOi] = useState(true);
@@ -538,6 +588,7 @@ export function GrowwTerminal({
   const [showTraps, setShowTraps] = useState(false);
   const [showSnipperLevels, setShowSnipperLevels] = useState(true);
   const [showFiveDayProfile, setShowFiveDayProfile] = useState(true);
+  const [showSessionReferences, setShowSessionReferences] = useState(true);
   const [syncedCrosshair, setSyncedCrosshair] = useState<{ time: number; source: string } | null>(null);
   const [showFrvp, setShowFrvp] = useState(false);
   const [frvpPicking, setFrvpPicking] = useState(false);
@@ -559,13 +610,14 @@ export function GrowwTerminal({
   const [chartMode, setChartMode] = useState<'engine' | 'tradingview'>('engine');
   const [tvEmbedError, setTvEmbedError] = useState(false);
   const [showPatternsOnChart, setShowPatternsOnChart] = useState(false);
+  const [chainBuyMode, setChainBuyMode] = useState<'standard' | 'instant'>('standard');
   const [priceScaleMode, setPriceScaleMode] = useState<'normal' | 'log' | 'pct'>('normal');
   const [autoScale, setAutoScale] = useState(true);
   const [highlightedDayKey, setHighlightedDayKey] = useState<string | null>(null);
   const [hoveredCandle, setHoveredCandle] = useState<Candle | null>(null);
   const [istClock, setIstClock] = useState('');
 
-  // Keyboard shortcuts: F = Fullscreen toggle, E = Plain Mode (Eye) toggle, Escape = Exit fullscreen/menus
+  // Keyboard shortcuts: I = Layers, F = fullscreen, E = clean chart, R = refresh.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -615,7 +667,7 @@ export function GrowwTerminal({
         const pts = curvePointsRef.current;
         persistDrawings([
           ...drawingsRef.current,
-          { id: `dr-${Date.now()}`, tool: 'curve', p1: pts[0], points: pts, color: '#5367F5', lineWidth: 2, lineStyle: 'solid' },
+          { id: `dr-${Date.now()}`, tool: 'curve', p1: pts[0], points: pts, color: DRAWING_TOOL_COLORS.curve, lineWidth: 2, lineStyle: 'solid' },
         ]);
         setCurvePoints([]);
         setDraftCursor(null);
@@ -643,6 +695,9 @@ export function GrowwTerminal({
       } else if (lower === 'e') {
         e.preventDefault();
         setPlainMode((prev) => !prev);
+      } else if (lower === 'i') {
+        e.preventDefault();
+        setIndicatorsOpen((prev) => !prev);
       } else if (lower === 'r') {
         e.preventDefault();
         onRefresh();
@@ -760,11 +815,16 @@ export function GrowwTerminal({
           tradingSymbol: String(update.trading_symbol ?? previous?.tradingSymbol ?? ''),
           transactionType: String(update.transaction_type ?? previous?.transactionType ?? ''),
           quantity: numeric('quantity', previous?.quantity ?? 0),
+          filledQuantity: numeric('filled_quantity', previous?.filledQuantity ?? 0),
+          pendingQuantity: numeric('pending_quantity', previous?.pendingQuantity ?? 0),
           orderType: String(update.order_type ?? previous?.orderType ?? ''),
           price: numeric('price', previous?.price ?? 0),
+          averagePrice: numeric('average_price', previous?.averagePrice ?? 0),
+          triggerPrice: numeric('trigger_price', previous?.triggerPrice ?? 0),
           status: String(update.status ?? previous?.status ?? 'pending'),
           product: String(update.product ?? previous?.product ?? ''),
           orderTimestamp: String(update.order_timestamp ?? previous?.orderTimestamp ?? new Date().toISOString()),
+          exchangeTimestamp: String(update.exchange_timestamp ?? previous?.exchangeTimestamp ?? ''),
         };
         return [next, ...current.filter((order) => order.orderId !== orderId)];
       });
@@ -957,7 +1017,7 @@ export function GrowwTerminal({
         tool: 'curve',
         p1: pts[0],
         points: pts,
-        color: '#5367F5',
+        color: DRAWING_TOOL_COLORS.curve,
         lineWidth: 2,
         lineStyle: 'solid',
       };
@@ -1048,23 +1108,40 @@ export function GrowwTerminal({
   const selectedLeg = selectedInstrument.type === 'CE' ? selectedRow.ce : selectedRow.pe;
   const selectedInstrumentKey = selectedLeg.instrumentKey;
 
+  const activeFullKeys = selectedInstrument.mode === 'option' && isLiveOptionChain
+    ? [...new Set([selectedRow.ce.instrumentKey, selectedRow.pe.instrumentKey].filter((key): key is string => Boolean(key)))]
+    : [];
+  const activeFullKeyList = activeFullKeys.join(',');
+
+  useEffect(() => {
+    if (!activeFullKeyList) return;
+    const stream = new EventSource(`/api/market-feed/stream?mode=full&keys=${encodeURIComponent(activeFullKeyList)}`);
+    stream.onmessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data) as { type?: string; ticks?: UpstoxMarketTick[] };
+        if (payload.type === 'ticks' && payload.ticks) applyMarketTicks(payload.ticks);
+      } catch { /* Keep the last verified tick while the local stream reconnects. */ }
+    };
+    return () => stream.close();
+  }, [activeFullKeyList, applyMarketTicks]);
+
   const sniperPairRequestKey = [symbol, selectedRow.strike, chain.expiryDate, timeframe, range, selectedRow.ce.instrumentKey ?? '', selectedRow.pe.instrumentKey ?? ''].join(':');
   const sniperLevelsBySession = useMemo(() => Object.fromEntries(
     snipperRecords
       .filter((record) => record.symbol === symbol && /^\d{4}-\d{2}-\d{2}$/.test(record.date))
-      .map((record) => [record.date, deriveSnipperRecord(record, SNIPPER_FACTOR, snipperFormula).sniper])
+      .map((record) => [record.date, deriveSnipperRecord(record, SNIPPER_FACTOR, snipperFormula).center])
   ), [snipperRecords, symbol, snipperFormula]);
   const [sniperPairHistory, setSniperPairHistory] = useState<{ key: string; ce: Candle[]; pe: Candle[] } | null>(null);
   const [sniperPairLoadState, setSniperPairLoadState] = useState<'idle' | 'loading' | 'ready' | 'unavailable' | 'error'>('idle');
   const [sniperPairLoadMessage, setSniperPairLoadMessage] = useState('Select a live option contract to load synchronized CE/PE candles.');
 
   useEffect(() => {
-    if (selectedInstrument.mode !== 'option' || chain.source !== 'upstox_live' || !selectedRow.ce.instrumentKey || !selectedRow.pe.instrumentKey) {
+    if (chain.source !== 'upstox_live' || !selectedRow.ce.instrumentKey || !selectedRow.pe.instrumentKey) {
       setSniperPairHistory(null);
       setSniperPairLoadState('unavailable');
-      setSniperPairLoadMessage(selectedInstrument.mode !== 'option'
-        ? 'Select an option contract to compare its exact CE and PE pair.'
-        : 'Live CE/PE contract keys are unavailable; modelled candles cannot create Sniper signals.');
+      setSniperPairLoadMessage(chain.source !== 'upstox_live'
+        ? 'Live CE/PE contract keys are unavailable; modelled candles cannot create signals.'
+        : 'Live CE/PE contract keys are unavailable; exact broker candles are required.');
       return;
     }
     let active = true;
@@ -1099,7 +1176,7 @@ export function GrowwTerminal({
     void loadPair();
     const timer = window.setInterval(() => void loadPair(), 10000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [selectedInstrument.mode, chain.source, selectedRow.strike, selectedRow.ce.instrumentKey, selectedRow.pe.instrumentKey, sniperPairRequestKey, timeframe, range, symbol, chain.expiryDate]);
+  }, [chain.source, selectedRow.strike, selectedRow.ce.instrumentKey, selectedRow.pe.instrumentKey, sniperPairRequestKey, timeframe, range, symbol, chain.expiryDate]);
 
   // Live NSE/BSE option contract candles from Upstox v2
   const [liveOptionCandles, setLiveOptionCandles] = useState<Candle[] | null>(null);
@@ -1176,10 +1253,15 @@ export function GrowwTerminal({
   ]);
 
   const sniperPairInput = useMemo<SniperPairInput | null>(() => {
-    if (selectedInstrument.mode !== 'option' || !snipperRecord || !selectedRow.ce.instrumentKey || !selectedRow.pe.instrumentKey || !sniperPairHistory || sniperPairHistory.key !== sniperPairRequestKey) return null;
+    if (!snipperRecord || !selectedRow.ce.instrumentKey || !selectedRow.pe.instrumentKey || !sniperPairHistory || sniperPairHistory.key !== sniperPairRequestKey) return null;
     const intervalSeconds = INTERVAL_SECONDS[timeframe];
     const isLiveWindow = nseMarketPhase(new Date(), chain.expiryDate).indexOptionsOpen;
-    const sniperLevel = deriveSnipperRecord(snipperRecord, SNIPPER_FACTOR, snipperFormula).sniper;
+    const derived = deriveSnipperRecord(snipperRecord, SNIPPER_FACTOR, snipperFormula);
+    const sniperLevel = derived.sniper;
+    const spotReference = spotCandles.at(-1)?.close;
+    const levelSource = Number.isFinite(spotReference) && Math.abs(sniperLevel - Number(spotReference)) <= Math.max(100, Math.abs(Number(spotReference)) * 0.2)
+      ? 'underlying'
+      : 'premium';
     const marketTickSeconds = (key: string | undefined) => {
       const tick = key ? marketTicks[key] : undefined;
       if (!tick || !tick.lastTradeTime) return undefined;
@@ -1191,7 +1273,18 @@ export function GrowwTerminal({
       strike: selectedRow.strike,
       expiry: chain.expiryDate,
       sniperLevel,
+      levelSource,
+      levelSet: { sniper: derived.sniper, high1: derived.high1, low1: derived.low1, high2: derived.high2, low2: derived.low2 },
+      premiumSniperLevel: derived.sniper,
       sniperLevelsBySession,
+      premiumSniperLevelsBySession: Object.fromEntries(snipperRecords.filter((row) => row.symbol === symbol).map((row) => {
+        const levels = deriveSnipperRecord(row, SNIPPER_FACTOR, snipperFormula);
+        return [row.date, levels.sniper];
+      })),
+      levelSetsBySession: Object.fromEntries(snipperRecords.filter((row) => row.symbol === symbol).map((row) => {
+        const levels = deriveSnipperRecord(row, SNIPPER_FACTOR, snipperFormula);
+        return [row.date, { sniper: levels.sniper, high1: levels.high1, low1: levels.low1, high2: levels.high2, low2: levels.low2 }];
+      })),
       settings: { ...sniperSettings, confirmationTimeframeSeconds: intervalSeconds },
       touchTolerance: 0.5,
       timeframeSeconds: intervalSeconds,
@@ -1224,7 +1317,7 @@ export function GrowwTerminal({
         candles: spotCandles,
       },
     };
-  }, [selectedInstrument.mode, snipperRecord, sniperLevelsBySession, selectedRow.strike, selectedRow.ce.instrumentKey, selectedRow.pe.instrumentKey, sniperPairHistory, sniperPairRequestKey, timeframe, chain.expiryDate, chain.lotSize, symbolMeta.lotSize, snipperFormula, symbol, spotCandles, historySource, sniperSettings, marketTicks]);
+  }, [selectedInstrument.mode, snipperRecord, snipperRecords, sniperLevelsBySession, selectedRow.strike, selectedRow.ce.instrumentKey, selectedRow.pe.instrumentKey, sniperPairHistory, sniperPairRequestKey, timeframe, chain.expiryDate, chain.lotSize, symbolMeta.lotSize, snipperFormula, symbol, spotCandles, historySource, sniperSettings, marketTicks]);
 
   const sniperPairResult = useMemo<SniperEngineResult>(() => sniperPairInput
     ? analyzeSniperPair(sniperPairInput)
@@ -1274,9 +1367,12 @@ export function GrowwTerminal({
       spotCandles,
       chain,
       activeLotSize,
-      selectedInstrument.mode === 'option' ? selectedRow.strike : undefined
+      selectedRow.strike,
+      sniperPairHistory?.key === sniperPairRequestKey
+        ? { CE: sniperPairHistory.ce, PE: sniperPairHistory.pe }
+        : undefined
     ),
-    [spotCandles, chain, activeLotSize, selectedInstrument.mode, selectedRow.strike]
+    [spotCandles, chain, activeLotSize, selectedRow.strike, sniperPairHistory, sniperPairRequestKey]
   );
   const latestActionable = actionableSignals[0] ?? null;
 
@@ -1349,6 +1445,14 @@ export function GrowwTerminal({
   const activeEma20 = selectedInstrument.mode === 'option' ? optEma20 : ema20;
   const activeEma50 = selectedInstrument.mode === 'option' ? optEma50 : ema50;
   const activeVwap = selectedInstrument.mode === 'option' ? optVwap : vwap;
+  const sessionReferences = useMemo<SessionReferenceLevel[]>(
+    () => computeSessionReferenceLevels(
+      activeCandles,
+      activeDailyLevels,
+      selectedInstrument.mode === 'spot' ? sniperLevelsBySession : {}
+    ),
+    [activeCandles, activeDailyLevels, selectedInstrument.mode, sniperLevelsBySession]
+  );
 
   const activeTitle =
     selectedInstrument.mode === 'option'
@@ -1507,6 +1611,63 @@ export function GrowwTerminal({
     });
   };
 
+  const instantPaperBuy = async (strike: number, optionType: 'CE' | 'PE') => {
+    const row = chain.rows.find((r) => r.strike === strike) ?? selectedRow;
+    const leg = optionType === 'CE' ? row.ce : row.pe;
+    const tick = leg.instrumentKey ? marketTicks[leg.instrumentKey] : undefined;
+    const tickTimeMs = tick?.lastTradeTime
+      ? (tick.lastTradeTime > 1e12 ? tick.lastTradeTime : tick.lastTradeTime * 1000)
+      : 0;
+    const tickFresh = Boolean(tick && tick.ltp > 0 && tickTimeMs > 0 && Date.now() - tickTimeMs <= 2_000);
+
+    if (chain.source === 'upstox_live' && (!leg.instrumentKey || !tickFresh)) {
+      setInstantNotice({ ok: false, text: 'No fresh broker tick for this contract. Wait for TICK LIVE, then try again.' });
+      window.setTimeout(() => setInstantNotice(null), 4_000);
+      return;
+    }
+
+    const price = chain.source === 'upstox_live'
+      ? (tick?.ask && tick.ask > 0 ? tick.ask : tick?.ltp ?? 0)
+      : (leg.ask && leg.ask > 0 ? leg.ask : leg.ltp);
+    if (!Number.isFinite(price) || price <= 0) {
+      setInstantNotice({ ok: false, text: 'This contract has no usable buy price yet.' });
+      window.setTimeout(() => setInstantNotice(null), 4_000);
+      return;
+    }
+
+    try {
+      await createDurableManualPaperOrder({
+        symbol,
+        contractLabel: `${symbolMeta.shortName} ${chain.expiryLabel} ${row.strike} ${optionType === 'CE' ? 'Call' : 'Put'}`,
+        instrumentKey: leg.instrumentKey,
+        strike: row.strike,
+        optionType,
+        expiryDate: chain.expiryDate,
+        lotSize: activeLotSize,
+        lots: 1,
+        quantity: activeLotSize,
+        entrySpot: spotPrice,
+        delta: leg.delta,
+        entryPrice: Number(price.toFixed(2)),
+        priceSource: chain.source === 'upstox_live' ? 'upstox_live' : 'spot_delta_estimate',
+        dataStatus: chain.source === 'upstox_live' ? 'LIVE_BROKER' : 'ESTIMATED_OPTION',
+      });
+      setInstantNotice({ ok: true, text: `Paper buy placed · 1 lot ${row.strike} ${optionType} at ₹${price.toFixed(2)}.` });
+      window.setTimeout(() => setInstantNotice(null), 4_000);
+    } catch (error) {
+      setInstantNotice({ ok: false, text: error instanceof Error ? error.message : 'Paper buy could not be saved.' });
+      window.setTimeout(() => setInstantNotice(null), 4_000);
+    }
+  };
+
+  const handleChainBuy = (strike: number, optionType: 'CE' | 'PE') => {
+    if (chainBuyMode === 'instant') {
+      instantPaperBuy(strike, optionType);
+    } else {
+      openOrderTicket(strike, optionType, 'BUY');
+    }
+  };
+
   // Chart refs
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -1524,6 +1685,8 @@ export function GrowwTerminal({
   const overlayStateRef = useRef({
     candles: activeCandles,
     dailyLevels: activeDailyLevels,
+    sessionReferences,
+    showSessionReferences,
     fiveDayProfile,
     showFiveDayProfile,
     volumeEstimated,
@@ -1559,6 +1722,8 @@ export function GrowwTerminal({
     overlayStateRef.current = {
       candles: activeCandles,
       dailyLevels: activeDailyLevels,
+      sessionReferences,
+      showSessionReferences,
       fiveDayProfile,
       showFiveDayProfile,
       volumeEstimated,
@@ -1592,6 +1757,8 @@ export function GrowwTerminal({
   }, [
     activeCandles,
     activeDailyLevels,
+    sessionReferences,
+    showSessionReferences,
     fiveDayProfile,
     showFiveDayProfile,
     volumeEstimated,
@@ -1834,9 +2001,9 @@ export function GrowwTerminal({
 
       const volumeSuffix = st.volumeEstimated ? ' EST' : '';
       const fiveDayLines = [
-        { price: profile.poc, label: `5D POC${volumeSuffix} ${profile.poc.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, color: '#4338CA', bg: 'rgba(238, 242, 255, 0.97)', border: 'rgba(165, 180, 252, 0.9)', width: 2, dash: [] as number[] },
-        { price: profile.vah, label: `5D VAH${volumeSuffix} ${profile.vah.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, color: '#0F766E', bg: 'rgba(240, 253, 250, 0.97)', border: 'rgba(94, 234, 212, 0.9)', width: 1.4, dash: [5, 3] },
-        { price: profile.val, label: `5D VAL${volumeSuffix} ${profile.val.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, color: '#D97706', bg: 'rgba(255, 247, 237, 0.97)', border: 'rgba(253, 186, 116, 0.9)', width: 1.4, dash: [5, 3] },
+        { price: profile.poc, label: `5D POC${volumeSuffix} ${profile.poc.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, color: '#F97316', bg: 'rgba(255, 247, 237, 0.97)', border: 'rgba(249, 115, 22, 0.9)', width: 2, dash: [] as number[] },
+        { price: profile.vah, label: `5D VAH${volumeSuffix} ${profile.vah.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, color: '#0F766E', bg: 'rgba(240, 253, 250, 0.97)', border: 'rgba(94, 234, 212, 0.9)', width: 1.4, dash: [] },
+        { price: profile.val, label: `5D VAL${volumeSuffix} ${profile.val.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, color: '#D97706', bg: 'rgba(255, 247, 237, 0.97)', border: 'rgba(253, 186, 116, 0.9)', width: 1.4, dash: [] },
       ];
       for (const level of fiveDayLines) {
         const y = series.priceToCoordinate(level.price);
@@ -1917,7 +2084,7 @@ export function GrowwTerminal({
         }
 
         const vpLines = [
-          { price: frvp.poc, label: `POC ${frvp.poc.toFixed(1)}`, color: '#4338CA', bg: '#E0E7FF', border: '#A5B4FC', width: 1.7 },
+          { price: frvp.poc, label: `POC ${frvp.poc.toFixed(1)}`, color: '#F97316', bg: '#FFF7ED', border: '#FDBA74', width: 1.7 },
           { price: frvp.vah, label: `VAH ${frvp.vah.toFixed(1)}`, color: '#047857', bg: '#D1FAE5', border: '#6EE7B7', width: 1.15 },
           { price: frvp.val, label: `VAL ${frvp.val.toFixed(1)}`, color: '#B91C1C', bg: '#FEE2E2', border: '#FCA5A5', width: 1.15 },
         ];
@@ -1950,7 +2117,7 @@ export function GrowwTerminal({
         ctx.strokeStyle = level.color;
         ctx.globalAlpha = isCenter ? 0.95 : 0.88;
         ctx.lineWidth = isCenter ? 2 : Math.max(1.5, level.width ?? 1.5);
-        ctx.setLineDash(isCenter ? [6, 3] : []);
+        ctx.setLineDash([]);
         ctx.moveTo(0, y);
         ctx.lineTo(plotWidth, y);
         ctx.stroke();
@@ -1976,8 +2143,39 @@ export function GrowwTerminal({
       }
     }
 
+    // Two-session reversal map: observed High/Low plus session POC, VAH, VAL
+    // and the persisted SNIPPER level when one exists for that session.
+    if (st.showSessionReferences && st.sessionReferences.length > 0) {
+      const referenceLines = st.sessionReferences.flatMap((session) => [
+        { price: session.high, label: `${session.shortLabel} HIGH`, color: '#047857', bg: 'rgba(236, 253, 245, 0.97)', dash: [], width: session.rank === 1 ? 1.5 : 1 },
+        { price: session.low, label: `${session.shortLabel} LOW`, color: '#B91C1C', bg: 'rgba(254, 242, 242, 0.97)', dash: [], width: session.rank === 1 ? 1.5 : 1 },
+        ...(session.sniper !== null ? [{ price: session.sniper, label: `${session.shortLabel} SNIPPER`, color: '#4338CA', bg: 'rgba(238, 242, 255, 0.97)', dash: [], width: 2 }] : []),
+        ...(session.poc !== null ? [{ price: session.poc, label: `${session.shortLabel} POC`, color: '#F97316', bg: 'rgba(255, 247, 237, 0.97)', dash: [], width: 1.8 }] : []),
+        ...(session.vah !== null ? [{ price: session.vah, label: `${session.shortLabel} VAH`, color: '#0F766E', bg: 'rgba(240, 253, 250, 0.97)', dash: [], width: 1.2 }] : []),
+        ...(session.val !== null ? [{ price: session.val, label: `${session.shortLabel} VAL`, color: '#D97706', bg: 'rgba(255, 247, 237, 0.97)', dash: [], width: 1.2 }] : []),
+      ]);
+      for (const level of referenceLines) {
+        const y = series.priceToCoordinate(level.price);
+        if (y === null || y < 8 || y > plotHeight - 6) continue;
+        ctx.beginPath();
+        ctx.strokeStyle = level.color;
+        ctx.globalAlpha = level.width >= 1.8 ? 0.9 : 0.7;
+        ctx.lineWidth = level.width;
+        ctx.setLineDash(level.dash);
+        ctx.moveTo(0, y);
+        ctx.lineTo(plotWidth, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        const text = `${level.label} ${level.price.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+        ctx.font = '700 9px "JetBrains Mono", monospace';
+        const textWidth = ctx.measureText(text).width;
+        drawPill(text, plotWidth - textWidth - 12, reserveRightY(y + 4), level.bg, level.color, `${level.color}55`, 4);
+      }
+    }
+
     // Dated High & Low Lines — Clean Groww style (Today + Prev Day by default, or focused day)
-    if (st.overlays.dailyLevels && st.dailyLevels.length > 0) {
+    if (st.overlays.dailyLevels && st.dailyLevels.length > 0 && (!st.showSessionReferences || st.highlightedDayKey)) {
       const ordered = [...st.dailyLevels]
         .filter((d) => (st.highlightedDayKey ? d.dateKey === st.highlightedDayKey : d.rank <= 1))
         .sort((a, b) => a.rank - b.rank);
@@ -1993,7 +2191,7 @@ export function GrowwTerminal({
           ctx.beginPath();
           ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
           ctx.lineWidth = isHl ? 1.75 : day.rank === 1 ? 1.25 : 0.95;
-          ctx.setLineDash(day.rank === 1 || isHl ? [] : [5, 4]);
+          ctx.setLineDash([]);
           ctx.moveTo(xStart, y);
           ctx.lineTo(plotWidth, y);
           ctx.stroke();
@@ -2258,7 +2456,7 @@ export function GrowwTerminal({
           tool: 'curve',
           p1: previewPts[0],
           points: previewPts,
-          color: '#5367F5',
+          color: DRAWING_TOOL_COLORS[st.activeTool],
           lineWidth: 2,
           lineStyle: 'solid',
         },
@@ -2271,10 +2469,40 @@ export function GrowwTerminal({
           tool: st.activeTool,
           p1: st.draftStart,
           p2: st.draftCursor,
-          color: '#5367F5',
+          color: DRAWING_TOOL_COLORS[st.activeTool],
         },
         true
       );
+    }
+
+    // Drawing guide: keep the chart price and the current spot/premium visible
+    // while the user is placing a line, zone, path or measurement.
+    if (st.activeTool !== 'cursor' && st.draftCursor) {
+      const guideY = series.priceToCoordinate(st.draftCursor.price);
+      if (guideY !== null && guideY >= 0 && guideY <= plotHeight) {
+        const guideColor = DRAWING_TOOL_COLORS[st.activeTool];
+        ctx.strokeStyle = `${guideColor}99`;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(0, guideY);
+        ctx.lineTo(plotWidth, guideY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.font = '700 9px "JetBrains Mono", monospace';
+        const cursorLabel = `PRICE ${formatPrice(st.draftCursor.price)}`;
+        const currentPrice = st.candles.at(-1)?.close;
+        const marketLabel = `${st.mode === 'spot' ? 'SPOT' : 'PREMIUM'} ${currentPrice ? formatPrice(currentPrice) : '—'}`;
+        const cursorWidth = ctx.measureText(cursorLabel).width;
+        drawPill(cursorLabel, plotWidth - cursorWidth - 18, reserveRightY(guideY + 4), '#FFF7ED', '#C2410C', '#FDBA74');
+        const marketWidth = ctx.measureText(marketLabel).width;
+        drawPill(marketLabel, plotWidth - marketWidth - 18, 25, '#EFF6FF', '#1D4ED8', '#93C5FD');
+
+        ctx.font = '600 9px "JetBrains Mono", monospace';
+        const timeLabel = `${DRAWING_TOOL_LABELS[st.activeTool]} · ${formatIstDateTime(st.draftCursor.time)}`;
+        drawPill(timeLabel, 8, 25, '#F8FAFC', guideColor, `${guideColor}55`);
+      }
     }
 
     // Live FRVP anchor picking guide line & shaded preview band
@@ -2397,6 +2625,7 @@ export function GrowwTerminal({
       rightPriceScale: {
         borderColor: '#ECEDF0',
         scaleMargins: { top: 0.12, bottom: 0.14 },
+        autoScale: true,
       },
       timeScale: {
         borderColor: '#ECEDF0',
@@ -2438,7 +2667,10 @@ export function GrowwTerminal({
         const info = base();
         const st = overlayStateRef.current;
         if (!info?.priceRange || !st.overlays.dailyLevels) return info;
-        const prices = st.dailyLevels.flatMap(d => [d.high, d.low]).filter(Number.isFinite);
+        const prices = levelsInsidePriceDomain(
+          st.dailyLevels.flatMap(d => [d.high, d.low]),
+          candlePriceBounds(st.candles)
+        );
         if (prices.length) {
           info.priceRange.minValue = Math.min(info.priceRange.minValue, ...prices);
           info.priceRange.maxValue = Math.max(info.priceRange.maxValue, ...prices);
@@ -2954,21 +3186,37 @@ export function GrowwTerminal({
     // Only fit the visible window when the instrument, timeframe, or range actually changes.
     // Background polls, overlay toggles, and strategy toggles MUST preserve the user's zoom & pan!
     const viewportKey = `${symbol}:${timeframe}:${range}:${selectedInstrument.mode}:${selectedInstrument.strike}:${selectedInstrument.type}`;
+    const bounds = candlePriceBounds(activeCandles);
+    const visiblePriceRange = chart.priceScale('right').getVisibleRange();
+    const viewportChanged = lastViewportKeyRef.current !== viewportKey;
+    const detachedPriceRange = isDetachedPriceRange(visiblePriceRange, bounds);
     if (
       activeCandles.length > 0 &&
       !focusedSignal &&
       !focusedTrade &&
-      lastViewportKeyRef.current !== viewportKey
+      viewportChanged
     ) {
       lastViewportKeyRef.current = viewportKey;
+      // Never inherit a manually panned price axis from another instrument.
+      setAutoScale(true);
+      chart.priceScale('right').applyOptions({ autoScale: true });
       const visibleBars = SESSION_BARS[timeframe] * RANGE_SESSIONS[range];
       chart.timeScale().setVisibleLogicalRange({
         from: Math.max(0, activeCandles.length - visibleBars),
         to: activeCandles.length + 8,
       });
+    } else if (activeCandles.length > 0 && detachedPriceRange) {
+      // Recover from a stale/manual range without disturbing a valid user zoom.
+      setAutoScale(true);
+      chart.priceScale('right').applyOptions({ autoScale: true });
     }
 
-    requestAnimationFrame(drawOverlays);
+    requestAnimationFrame(() => {
+      if (viewportChanged || detachedPriceRange) {
+        chart.priceScale('right').applyOptions({ autoScale: true });
+      }
+      drawOverlays();
+    });
   }, [
     activeCandles,
     activeEma20,
@@ -3020,10 +3268,10 @@ export function GrowwTerminal({
       });
       if (squareLevels && selectedInstrument.type === trackedSnipper?.potential) {
         squarePriceLinesRef.current = [
-          series.createPriceLine({ price: squareLevels.target1, color: '#059669', lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: 'Target 1' }),
-          series.createPriceLine({ price: squareLevels.target2, color: '#047857', lineWidth: 2, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: 'Target 2' }),
-          series.createPriceLine({ price: squareLevels.stop1, color: '#DC2626', lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: 'Stop 1' }),
-          series.createPriceLine({ price: squareLevels.stop2, color: '#B91C1C', lineWidth: 2, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: 'Stop 2' }),
+          series.createPriceLine({ price: squareLevels.target1, color: '#059669', lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false, title: 'Target 1' }),
+          series.createPriceLine({ price: squareLevels.target2, color: '#047857', lineWidth: 2, lineStyle: LineStyle.Solid, axisLabelVisible: false, title: 'Target 2' }),
+          series.createPriceLine({ price: squareLevels.stop1, color: '#DC2626', lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false, title: 'Stop 1' }),
+          series.createPriceLine({ price: squareLevels.stop2, color: '#B91C1C', lineWidth: 2, lineStyle: LineStyle.Solid, axisLabelVisible: false, title: 'Stop 2' }),
         ];
       }
     }
@@ -3034,8 +3282,8 @@ export function GrowwTerminal({
         .at(-1);
       if (pairSetup) {
         squarePriceLinesRef.current.push(
-          series.createPriceLine({ price: pairSetup.invalidationLevel, color: '#B91C1C', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `SNIPER SL ${pairSetup.invalidationLevel.toFixed(2)}` }),
-          series.createPriceLine({ price: pairSetup.targetPrice, color: '#047857', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `SNIPER TARGET ${pairSetup.targetPrice.toFixed(2)}` }),
+          series.createPriceLine({ price: pairSetup.invalidationLevel, color: '#B91C1C', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: `SNIPER SL ${pairSetup.invalidationLevel.toFixed(2)}` }),
+          series.createPriceLine({ price: pairSetup.targetPrice, color: '#047857', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: `SNIPER TARGET ${pairSetup.targetPrice.toFixed(2)}` }),
         );
       }
     }
@@ -3057,7 +3305,7 @@ export function GrowwTerminal({
             color,
             lineWidth: width as 1 | 2 | 3 | 4,
             lineStyle: LineStyle.Solid,
-            axisLabelVisible: true,
+            axisLabelVisible: false,
             title,
           })
         );
@@ -3164,6 +3412,8 @@ export function GrowwTerminal({
     if (logical !== null && Number.isFinite(logical)) {
       const idx = Math.max(0, Math.min(activeCandles.length - 1, Math.round(logical)));
       time = activeCandles[idx].time;
+      const candle = activeCandles[idx];
+      setHoveredCandle((previous) => (previous?.time === candle.time ? previous : candle));
     }
     return { time, price: Number(price.toFixed(2)) };
   };
@@ -3198,13 +3448,14 @@ export function GrowwTerminal({
         id: `dr-${Date.now()}`,
         tool: 'hline',
         p1: pt,
-        color: '#5367F5',
+        color: DRAWING_TOOL_COLORS.hline,
         lineWidth: 2,
         lineStyle: 'solid',
       };
       persistDrawings([...drawingsRef.current, created]);
       setSelectedDrawingId(created.id);
       setActiveTool('cursor');
+      setDraftCursor(null);
       return;
     }
 
@@ -3223,7 +3474,7 @@ export function GrowwTerminal({
         tool: activeTool,
         p1: draftStart,
         p2: pt,
-        color: '#5367F5',
+        color: DRAWING_TOOL_COLORS[activeTool],
         lineWidth: 2,
         lineStyle: 'solid',
       };
@@ -3262,14 +3513,14 @@ export function GrowwTerminal({
       }
       return;
     }
-    if (activeTool === 'curve' && curvePoints.length > 0) {
+    if (activeTool !== 'cursor') {
       const pt = getPointFromEvent(e);
       if (pt) setDraftCursor(pt);
+    }
+    if (activeTool === 'curve' && curvePoints.length > 0) {
       return;
     }
     if (!draftStart || activeTool === 'cursor' || activeTool === 'hline') return;
-    const pt = getPointFromEvent(e);
-    if (pt) setDraftCursor(pt);
   };
 
   const handleOpenFundFlowLayout = (targetSym: SymbolId) => {
@@ -3342,6 +3593,23 @@ export function GrowwTerminal({
       }
       requestAnimationFrame(drawOverlays);
     }, 160);
+  };
+
+  // Keep every symbol change on the same path. This avoids a stale option/spot
+  // selection when the header ticker and the symbol menu are clicked quickly.
+  const handleSelectMarketSymbol = (nextSymbol: SymbolId) => {
+    const nextMeta = SYMBOL_CATALOG[nextSymbol];
+    const nextQuote = quotes.find((quote) => quote.id === nextSymbol);
+    const nextSpot = nextQuote?.price ?? nextMeta.basePrice;
+    const nextStep = nextMeta.strikeStep || 50;
+    onSymbolChange(nextSymbol);
+    setSelectedInstrument({
+      mode: 'spot',
+      strike: Math.round(nextSpot / nextStep) * nextStep,
+      type: 'CE',
+    });
+    setSymbolMenuOpen(false);
+    setFundFlowMenuOpen(false);
   };
 
   const handleRemovePane = (paneIdx: 1 | 2 | 3) => {
@@ -3443,6 +3711,24 @@ export function GrowwTerminal({
     requestAnimationFrame(drawOverlays);
   };
 
+  const adjustChartZoom = (direction: 'in' | 'out') => {
+    const chart = chartRef.current;
+    if (!chart || activeCandles.length === 0) return;
+    const current = chart.timeScale().getVisibleLogicalRange();
+    if (!current) {
+      chart.timeScale().fitContent();
+      return;
+    }
+    const center = (current.from + current.to) / 2;
+    const halfSpan = Math.max(8, (current.to - current.from) / 2 * (direction === 'in' ? 0.78 : 1.28));
+    const maxTo = activeCandles.length + 8;
+    chart.timeScale().setVisibleLogicalRange({
+      from: Math.max(0, center - halfSpan),
+      to: Math.min(maxTo, center + halfSpan),
+    });
+    requestAnimationFrame(drawOverlays);
+  };
+
   const jumpToSniperPairSignal = (signal: SniperPairSignal) => {
     setSelectedInstrument({ mode: 'option', strike: signal.strike, type: signal.optionType });
     setPendingSniperPairJump(signal);
@@ -3464,8 +3750,15 @@ export function GrowwTerminal({
       .filter((order) => !query || `${order.tradingSymbol} ${order.orderId} ${order.transactionType} ${order.status}`.toLowerCase().includes(query))
       .sort((a, b) => Date.parse(b.orderTimestamp) - Date.parse(a.orderTimestamp));
   }, [orders, orderFilter, orderQuery]);
+  const chainGreeksGridTemplate = chainExpanded
+    ? showOi
+      ? '56px 56px 56px minmax(76px, .75fr) minmax(100px, 1fr) minmax(108px, .95fr) minmax(100px, 1fr) minmax(76px, .75fr) 56px 56px 56px'
+      : '56px 56px 56px minmax(120px, 1fr) minmax(130px, 1.1fr) minmax(120px, 1fr) 56px 56px 56px'
+    : undefined;
   const panelWidthClass =
-    layoutMode === 'split'
+    rightPanel === 'chain' && chainExpanded
+      ? 'w-[min(58vw,920px)] max-w-[62vw]'
+      : layoutMode === 'split'
       ? rightPanel === 'chain' && showGreeks
         ? 'w-[650px] max-w-[54vw]'
         : rightPanel === 'chain'
@@ -3549,7 +3842,7 @@ export function GrowwTerminal({
             <button
               key={q.id}
               type="button"
-              onClick={() => onSymbolChange(q.id as SymbolId)}
+              onClick={() => handleSelectMarketSymbol(q.id as SymbolId)}
               className={`flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer px-2 py-0.5 rounded transition-colors ${
                 isCurrent ? 'bg-[#EBFCF7] text-[#1E2233] font-semibold' : 'text-[#44475B] hover:bg-[#F3F4F6]'
               }`}
@@ -3580,10 +3873,16 @@ export function GrowwTerminal({
           <div className="min-h-11 h-auto px-3 py-1 border-b border-[#ECEDF0] bg-white flex flex-wrap items-center justify-between gap-x-2 gap-y-1 relative z-30">
             <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
               {/* Clickable Symbol Switcher Dropdown */}
-              <div className="relative" ref={symbolMenuRef}>
+              <div
+                className="relative z-[60]"
+                ref={symbolMenuRef}
+                onMouseDown={(event) => event.stopPropagation()}
+              >
                 <button
                   type="button"
                   onClick={() => setSymbolMenuOpen((v) => !v)}
+                  aria-haspopup="menu"
+                  aria-expanded={symbolMenuOpen}
                   className="flex items-center gap-1 px-2 py-1 rounded-md border border-[#ECEDF0] bg-[#F8F9FB] hover:bg-[#EBFCF7] hover:border-[#00D09C]/60 text-xs font-semibold text-[#1E2233] cursor-pointer transition-colors max-w-[230px]"
                   title="Switch market symbol (Indices, VIX, Crude Oil, Gold, USD/INR)"
                 >
@@ -3592,7 +3891,7 @@ export function GrowwTerminal({
                 </button>
 
                 {symbolMenuOpen && (
-                  <div className="absolute top-9 left-0 w-72 p-2 bg-white border border-[#ECEDF0] rounded-xl shadow-xl z-50 space-y-2">
+                  <div role="menu" className="absolute top-[calc(100%+6px)] left-0 w-[min(18rem,calc(100vw-1.5rem))] max-h-[min(28rem,calc(100vh-8rem))] overflow-y-auto p-2 bg-white border border-[#ECEDF0] rounded-xl shadow-2xl z-[80] space-y-2">
                     {selectedInstrument.mode === 'option' && (
                       <button
                         type="button"
@@ -3620,11 +3919,7 @@ export function GrowwTerminal({
                             <button
                               key={id}
                               type="button"
-                              onClick={() => {
-                                onSymbolChange(id);
-                                setSelectedInstrument({ mode: 'spot', strike: chain.atmStrike, type: 'CE' });
-                                setSymbolMenuOpen(false);
-                              }}
+                              onClick={() => handleSelectMarketSymbol(id)}
                               className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs cursor-pointer ${
                                 active ? 'bg-[#EBFCF7] text-[#008B68] font-semibold' : 'hover:bg-[#F8F9FB] text-[#1E2233]'
                               }`}
@@ -3659,10 +3954,7 @@ export function GrowwTerminal({
                             <button
                               key={id}
                               type="button"
-                              onClick={() => {
-                                onSymbolChange(id);
-                                setSymbolMenuOpen(false);
-                              }}
+                              onClick={() => handleSelectMarketSymbol(id)}
                               className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-xs cursor-pointer ${
                                 active ? 'bg-[#EEF2FF] text-[#4338CA] font-semibold' : 'hover:bg-[#F8F9FB] text-[#1E2233]'
                               }`}
@@ -3797,17 +4089,20 @@ export function GrowwTerminal({
                 <button
                   type="button"
                   onClick={() => setIndicatorsOpen((v) => !v)}
+                  title="Show or hide chart layers (I)"
+                  aria-label="Show or hide chart layers (I)"
                   className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-[#44475B] hover:bg-[#F3F4F6] rounded cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>Indicators</span>
+                  <span>Layers</span>
                   <ChevronDown className="w-3 h-3" />
                 </button>
 
                 {indicatorsOpen && (
-                  <div className="absolute top-9 left-0 w-64 p-2 bg-white border border-[#ECEDF0] rounded-xl shadow-xl z-50 space-y-1.5 text-xs">
+                  <div className="absolute top-9 left-0 w-[min(20rem,calc(100vw-1.5rem))] p-2 bg-white border border-[#ECEDF0] rounded-xl shadow-xl z-50 space-y-1.5 text-xs">
+                    <div className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#7C7E8C]">Quick view</div>
                     {onSetOverlays && (
-                      <div className="p-1 bg-[#F3F4F6] rounded-lg grid grid-cols-3 gap-0.5 text-[10px] font-semibold">
+                      <div className="p-1 bg-[#F3F4F6] rounded-lg grid grid-cols-2 gap-0.5 text-[10px] font-semibold">
                         <button
                           type="button"
                           onClick={() => {
@@ -3856,7 +4151,7 @@ export function GrowwTerminal({
                           }}
                           className="py-1 rounded-md hover:bg-white text-[#008B68] cursor-pointer transition-colors"
                         >
-                          FVG + H/L
+                          Levels
                         </button>
                         <button
                           type="button"
@@ -3881,26 +4176,34 @@ export function GrowwTerminal({
                           }}
                           className="py-1 rounded-md hover:bg-white text-[#4338CA] cursor-pointer transition-colors"
                         >
-                          Full Pro
+                          All layers
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPlainMode(true)}
+                          className="py-1 rounded-md hover:bg-white text-[#B91C1C] cursor-pointer transition-colors"
+                        >
+                          Hide all
                         </button>
                       </div>
                     )}
                     <div className="space-y-0.5 pt-0.5">
                     {[
-                      { label: SYMBOL_CATALOG[symbol].category === 'commodity' ? 'Daily Pivot Levels (R1/R2/S1/S2)' : 'SNIPPER Levels (H1/H2/L1/L2)', checked: showSnipperLevels, toggle: () => setShowSnipperLevels((v) => !v) },
-                      { label: 'Dated High / Low', checked: overlays.dailyLevels, toggle: () => onToggleOverlay('dailyLevels') },
-                      { label: 'Fair Value Gaps (FVG)', checked: overlays.fvg, toggle: () => onToggleOverlay('fvg') },
-                      { label: 'Bull / Bear Traps', checked: showTraps, toggle: () => setShowTraps((v) => !v) },
-                      { label: 'Max Pain / S / R', checked: showMsr, toggle: () => setShowMsr((v) => !v) },
-                      { label: 'CE/PE Pattern Signals', checked: showPatternsOnChart, toggle: () => setShowPatternsOnChart((v) => !v) },
-                      { label: 'Trend Order Blocks', checked: overlays.orderBlocks, toggle: () => onToggleOverlay('orderBlocks') },
-                      { label: '5-Day Fixed Profile (POC / VAH / VAL)', checked: showFiveDayProfile, toggle: () => { if (!showFiveDayProfile) setShowFrvp(false); setShowFiveDayProfile(!showFiveDayProfile); } },
-                      { label: 'Fixed Range Vol Profile', checked: showFrvp, toggle: () => { if (!showFrvp) setShowFiveDayProfile(false); setShowFrvp(!showFrvp); } },
-                      { label: 'Volume Bars', checked: overlays.volume, toggle: () => onToggleOverlay('volume') },
-                      { label: 'EMA 20 / 9', checked: overlays.ema20, toggle: () => onToggleOverlay('ema20') },
-                      { label: 'EMA 50 / 21', checked: overlays.ema50, toggle: () => onToggleOverlay('ema50') },
-                      { label: 'Session VWAP', checked: overlays.vwap, toggle: () => onToggleOverlay('vwap') },
-                      { label: 'Strategy Signals', checked: overlays.signals, toggle: () => onToggleOverlay('signals') },
+                      { label: SYMBOL_CATALOG[symbol].category === 'commodity' ? 'Daily pivots' : 'SNIPPER levels', checked: showSnipperLevels, toggle: () => setShowSnipperLevels((v) => !v) },
+                      { label: 'High / Low', checked: overlays.dailyLevels, toggle: () => onToggleOverlay('dailyLevels') },
+                      { label: '2-session levels', checked: showSessionReferences, toggle: () => setShowSessionReferences((v) => !v) },
+                      { label: 'FVG zones', checked: overlays.fvg, toggle: () => onToggleOverlay('fvg') },
+                      { label: 'Trap markers', checked: showTraps, toggle: () => setShowTraps((v) => !v) },
+                      { label: 'Max pain / S / R', checked: showMsr, toggle: () => setShowMsr((v) => !v) },
+                      { label: 'CE / PE signals', checked: showPatternsOnChart, toggle: () => setShowPatternsOnChart((v) => !v) },
+                      { label: 'Order blocks', checked: overlays.orderBlocks, toggle: () => onToggleOverlay('orderBlocks') },
+                      { label: '5-day profile', checked: showFiveDayProfile, toggle: () => { if (!showFiveDayProfile) setShowFrvp(false); setShowFiveDayProfile(!showFiveDayProfile); } },
+                      { label: 'Range profile', checked: showFrvp, toggle: () => { if (!showFrvp) setShowFiveDayProfile(false); setShowFrvp(!showFrvp); } },
+                      { label: 'Volume bars', checked: overlays.volume, toggle: () => onToggleOverlay('volume') },
+                      { label: 'EMA 20', checked: overlays.ema20, toggle: () => onToggleOverlay('ema20') },
+                      { label: 'EMA 50', checked: overlays.ema50, toggle: () => onToggleOverlay('ema50') },
+                      { label: 'VWAP', checked: overlays.vwap, toggle: () => onToggleOverlay('vwap') },
+                      { label: 'Strategy signals', checked: overlays.signals, toggle: () => onToggleOverlay('signals') },
                     ].map((opt) => (
                       <label
                         key={opt.label}
@@ -3915,6 +4218,9 @@ export function GrowwTerminal({
                         />
                       </label>
                     ))}
+                    </div>
+                    <div className="border-t border-[#F0F1F4] pt-1.5 px-2 text-[10px] text-[#7C7E8C]">
+                      Shortcuts: <kbd className="rounded bg-[#F3F4F6] px-1 text-[#475467]">I</kbd> layers · <kbd className="rounded bg-[#F3F4F6] px-1 text-[#475467]">E</kbd> hide all · <kbd className="rounded bg-[#F3F4F6] px-1 text-[#475467]">F</kbd> full screen · <kbd className="rounded bg-[#F3F4F6] px-1 text-[#475467]">R</kbd> refresh
                     </div>
                   </div>
                 )}
@@ -4043,6 +4349,20 @@ export function GrowwTerminal({
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-0">
+              {trackedSnipper && snipperRecord && selectedInstrument.mode === 'spot' && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('algo')}
+                  title="Open Fund Flow Opposite Premium Sniper confirmation settings"
+                  className="hidden xl:flex items-center gap-1.5 rounded-md border border-[#F3D5A6] bg-[#FFFBF3] px-2 py-1 text-[10px] font-semibold text-[#7A4B00] whitespace-nowrap cursor-pointer hover:bg-[#FFF4D6]"
+                >
+                  <span className="font-bold">FF OPP</span>
+                  <span>FF {trackedSnipper.center.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
+                  <span>H2 {trackedSnipper.high2.toLocaleString('en-IN', { maximumFractionDigits: 1 })}</span>
+                  <span>L2 {trackedSnipper.low2.toLocaleString('en-IN', { maximumFractionDigits: 1 })}</span>
+                  <span className="font-normal text-[#8A6500]">CE/PE opposite · +8</span>
+                </button>
+              )}
               {/* One-Click Fund Flow 3-Layout Explorer (Top: Index, Bottom: CE & PE) */}
               <div className="relative" ref={fundFlowMenuRef}>
                 <button
@@ -4157,7 +4477,7 @@ export function GrowwTerminal({
                 }`}
               >
                 {plainMode ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{plainMode ? 'Plain ON' : 'Plain'}</span>
+                <span className="hidden sm:inline">{plainMode ? 'Show all' : 'Hide all'}</span>
               </button>
 
               {/* Clean Multi-Chart Layout Dropdown */}
@@ -4309,6 +4629,15 @@ export function GrowwTerminal({
               </button>
               <button
                 type="button"
+                onClick={() => adjustChartZoom('out')}
+                title="Zoom chart out"
+                aria-label="Zoom chart out"
+                className="h-6 min-w-6 px-1.5 text-[13px] font-semibold leading-none text-[#344054] hover:text-[#1E2233] rounded hover:bg-[#F3F4F6] cursor-pointer"
+              >
+                −
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   lastViewportKeyRef.current = `${symbol}:${timeframe}:${range}:${selectedInstrument.mode}:${selectedInstrument.strike}:${selectedInstrument.type}`;
                   chartRef.current?.timeScale().fitContent();
@@ -4317,8 +4646,17 @@ export function GrowwTerminal({
                 title="Fit / reset chart zoom"
                 aria-label="Fit chart"
                 className="px-1.5 py-1 text-[10px] font-medium text-[#44475B] hover:text-[#1E2233] rounded hover:bg-[#F3F4F6] cursor-pointer"
-              >
+                >
                 Fit
+              </button>
+              <button
+                type="button"
+                onClick={() => adjustChartZoom('in')}
+                title="Zoom chart in"
+                aria-label="Zoom chart in"
+                className="h-6 min-w-6 px-1.5 text-[13px] font-semibold leading-none text-[#344054] hover:text-[#1E2233] rounded hover:bg-[#F3F4F6] cursor-pointer"
+              >
+                +
               </button>
               <button
                 type="button"
@@ -4355,12 +4693,12 @@ export function GrowwTerminal({
             {chartMode === 'engine' && !fullscreen && (
               <div className="w-[38px] shrink-0 border-r border-[#ECEDF0] bg-white flex flex-col items-center py-2 gap-1 z-20">
                 {[
-                  { id: 'cursor' as const, title: 'Select / Drag / Pan', Icon: MousePointer2 },
-                  { id: 'trendline' as const, title: 'Trendline (click 2 points)', Icon: Slash },
-                  { id: 'hline' as const, title: 'Horizontal Line (click price)', Icon: Minus },
-                  { id: 'curve' as const, title: 'Multi-Point Curve / Path (P1→P2→P3→… double-click or Enter to finish)', Icon: Spline },
-                  { id: 'rect' as const, title: 'Zone Rectangle (click 2 corners)', Icon: Square },
-                  { id: 'measure' as const, title: 'Measure Move (click 2 points)', Icon: Ruler },
+                  { id: 'cursor' as const, title: 'Select / pan', Icon: MousePointer2 },
+                  { id: 'trendline' as const, title: 'Trend line · click twice', Icon: Slash },
+                  { id: 'hline' as const, title: 'Price level · click once', Icon: Minus },
+                  { id: 'curve' as const, title: 'Freehand path · Enter to finish', Icon: Spline },
+                  { id: 'rect' as const, title: 'Zone · click two corners', Icon: Square },
+                  { id: 'measure' as const, title: 'Measure · click twice', Icon: Ruler },
                 ].map(({ id, title, Icon }) => {
                   const active = activeTool === id;
                   return (
@@ -4385,6 +4723,16 @@ export function GrowwTerminal({
                     </button>
                   );
                 })}
+
+                {activeTool !== 'cursor' && (
+                  <div
+                    className="w-8 rounded-md border px-0.5 py-1 text-center text-[8px] font-semibold leading-tight"
+                    style={{ color: DRAWING_TOOL_COLORS[activeTool], borderColor: `${DRAWING_TOOL_COLORS[activeTool]}66`, backgroundColor: `${DRAWING_TOOL_COLORS[activeTool]}12` }}
+                    title={`${DRAWING_TOOL_LABELS[activeTool]} drawing · price stays visible on the chart`}
+                  >
+                    {DRAWING_TOOL_LABELS[activeTool]}
+                  </div>
+                )}
 
                 <div className="w-5 border-t border-[#ECEDF0] my-1" />
 
@@ -4415,22 +4763,40 @@ export function GrowwTerminal({
             )}
 
             {/* Main Chart Grid (1 to 4 charts at a time, responsive on mobile) */}
+            <FundFlowPhase3Panel compact sessionDate={snipperRecord?.date} />
+            <section aria-label="Trading decision panel" className="border-b border-[#D9E0EA] bg-[#0F172A] px-3 py-2 text-white">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[10px] sm:text-[11px]">
+                <span className="font-semibold tracking-wide text-[#CBD5E1]">DECISION MAP</span>
+                <span className="font-mono tabular-nums"><span className="text-[#94A3B8]">SPOT</span> <strong>{formatPrice(spotPrice)}</strong></span>
+                <span className="font-mono tabular-nums text-[#F97316]"><span className="text-[#FDBA74]">POC / SNIPPER</span> {trackedSnipper ? formatPrice(trackedSnipper.center) : '—'}</span>
+                <span className="font-mono tabular-nums text-[#5EEAD4]"><span className="text-[#99F6E4]">H1</span> {trackedSnipper ? formatPrice(trackedSnipper.high1) : '—'}</span>
+                <span className="font-mono tabular-nums text-[#5EEAD4]"><span className="text-[#99F6E4]">H2</span> {trackedSnipper ? formatPrice(trackedSnipper.high2) : '—'}</span>
+                <span className="font-mono tabular-nums text-[#FDA4AF]"><span className="text-[#FECDD3]">L1</span> {trackedSnipper ? formatPrice(trackedSnipper.low1) : '—'}</span>
+                <span className="font-mono tabular-nums text-[#FDA4AF]"><span className="text-[#FECDD3]">L2</span> {trackedSnipper ? formatPrice(trackedSnipper.low2) : '—'}</span>
+                <span className="ml-auto font-semibold text-[#CBD5E1]">{marketFeedStatus === 'live' ? 'Live feed' : marketFeedStatus === 'polling' ? 'Polling feed' : 'Feed unavailable'}</span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[#CBD5E1]">
+                <span className={sniperPairResult.readiness.ready ? 'text-[#6EE7B7]' : 'text-[#FCD34D]'}>{sniperPairResult.readiness.ready ? 'CE + PE synchronized' : 'CE + PE waiting'}</span>
+                <span>CE {sniperPairResult.lifecycle.CE}</span><span>PE {sniperPairResult.lifecycle.PE}</span>
+                {latestActionable ? <span className="font-semibold text-[#FDE68A]">Next setup: {latestActionable.optionType} · Entry {formatPrice(latestActionable.optionEntry)} · SL {formatPrice(latestActionable.optionSl)} · Target {formatPrice(latestActionable.optionTarget1)}</span> : <span>{sniperPairResult.readiness.reason}</span>}
+              </div>
+            </section>
             <div
               className={`flex-1 min-w-0 min-h-0 bg-[#D0D5DD] grid gap-px overflow-y-auto md:overflow-hidden ${
                 chartCount === 1
                   ? 'grid-cols-1 grid-rows-1'
                   : chartCount === 2
-                  ? 'grid-cols-1 auto-rows-[minmax(280px,1fr)] md:grid-cols-2 md:grid-rows-1'
+                  ? 'grid-cols-1 auto-rows-[minmax(300px,1fr)] md:grid-cols-2 md:grid-rows-1'
                   : chartCount === 3
                   ? fundFlowLayoutActive
-                    ? 'grid-cols-1 auto-rows-[minmax(280px,1fr)] md:grid-cols-2 md:grid-rows-[1.15fr_1fr]'
-                    : 'grid-cols-1 auto-rows-[minmax(280px,1fr)] md:grid-cols-2 lg:grid-cols-3 md:grid-rows-2'
-                  : 'grid-cols-1 auto-rows-[minmax(280px,1fr)] md:grid-cols-2 md:grid-rows-2'
+                    ? 'grid-cols-1 auto-rows-[minmax(300px,1fr)] md:grid-cols-2 md:grid-rows-[minmax(0,1.15fr)_minmax(0,1fr)]'
+                    : 'grid-cols-1 auto-rows-[minmax(300px,1fr)] md:grid-cols-2 md:grid-rows-2 lg:grid-cols-3'
+                  : 'grid-cols-1 auto-rows-[minmax(300px,1fr)] sm:grid-cols-2 md:grid-rows-2'
               }`}
             >
               <div
                 onMouseDown={() => setActivePaneIndex(0)}
-                className={`flex flex-col min-w-0 min-h-[260px] md:min-h-0 bg-white ${
+                className={`flex flex-col min-w-0 min-h-[280px] md:min-h-0 bg-white ${
                   chartCount === 3
                     ? fundFlowLayoutActive
                       ? 'md:col-span-2'
@@ -4438,6 +4804,30 @@ export function GrowwTerminal({
                     : ''
                 } ${chartCount > 1 && activePaneIndex === 0 ? 'ring-2 ring-inset ring-[#00B386]' : ''}`}
               >
+                <div
+                  className={`h-9 px-2.5 border-b border-[#ECEDF0] flex items-center justify-between gap-2 shrink-0 ${
+                    activePaneIndex === 0 && chartCount > 1 ? 'bg-[#EBFCF7]/75' : 'bg-[#FAFBFC]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wide shrink-0 ${
+                      chartCount > 1 && activePaneIndex === 0 ? 'bg-[#00B386] text-white' : 'bg-[#E5E7EB] text-[#475467]'
+                    }`}>
+                      SPOT
+                    </span>
+                    <span className="truncate text-xs font-semibold text-[#1E2233]">{activeTitle}</span>
+                    <span className="hidden sm:inline text-[10px] text-[#7C7E8C]">{timeframe} · Engine</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px] tabular-nums">
+                    <span className={historySource === 'upstox_live' ? 'text-[#008B68]' : 'text-[#946200]'}>
+                      {historySource === 'upstox_live' ? 'UPSTOX' : historySource === 'yahoo_live' ? 'YAHOO' : 'SIMULATED'}
+                    </span>
+                    {activeBar && <span className="font-semibold text-[#1E2233]">{formatPrice(activeBar.close)}</span>}
+                    {chartCount > 1 && (
+                      <span className="hidden md:inline rounded bg-[#F3F4F6] px-1.5 py-0.5 text-[#667085]">click to focus</span>
+                    )}
+                  </div>
+                </div>
                 <div className="relative flex-1 min-w-0 min-h-0 bg-white">
                   {chartMode === 'engine' ? (
                     <>
@@ -4455,16 +4845,17 @@ export function GrowwTerminal({
                           className="absolute top-9 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 bg-white/95 backdrop-blur border border-[#D0D5DD] rounded-xl shadow-lg max-w-[96%]"
                         >
                           <div className="flex items-center gap-1">
-                            {DRAWING_COLORS.map((hex) => (
+                            {DRAWING_PALETTE.map(({ color, label, meaning }) => (
                               <button
-                                key={hex}
+                                key={color}
                                 type="button"
-                                onClick={() => updateDrawing(selectedDrawing.id, { color: hex })}
-                                title={`Color ${hex}`}
+                                onClick={() => updateDrawing(selectedDrawing.id, { color })}
+                                title={`${label}: ${meaning}`}
+                                aria-label={`${label} color: ${meaning}`}
                                 className={`w-4 h-4 rounded-full cursor-pointer border transition-transform ${
-                                  selectedDrawing.color === hex ? 'scale-115 border-[#1E2233] ring-1 ring-offset-1 ring-[#1E2233]' : 'border-white/80'
+                                  selectedDrawing.color === color ? 'scale-115 border-[#1E2233] ring-1 ring-offset-1 ring-[#1E2233]' : 'border-white/80'
                                 }`}
-                                style={{ backgroundColor: hex }}
+                                style={{ backgroundColor: color }}
                               />
                             ))}
                           </div>
@@ -4669,18 +5060,19 @@ export function GrowwTerminal({
               {chartCount >= 2 && (
                 <MiniChartPane
                   key={paneKeys[0]}
-                  paneLabel={fundFlowLayoutActive ? 'CE' : 'P2'}
+                  paneLabel={fundFlowLayoutActive ? 'CE' : 'CHART 2'}
                   defaultSymbol={extraSymbols[0]}
                   defaultTimeframe={timeframe === '1d' ? '15m' : timeframe}
                   assignedOption={extraPaneOptions[1] ?? null}
                   isActive={activePaneIndex === 1}
                   plainMode={plainMode}
                   showLevels={overlays.dailyLevels}
+                  showReferenceLevels={showSessionReferences}
                   showTraps={showTraps}
                   sniperPairLevel={snipperRecord ? deriveSnipperRecord(snipperRecord, SNIPPER_FACTOR, snipperFormula).sniper : undefined}
                   sniperPairSignals={sniperPairResult.signals}
                   syncedCrosshairTime={
-                    syncedCrosshair && syncedCrosshair.source !== (fundFlowLayoutActive ? 'CE' : 'P2')
+                    syncedCrosshair && syncedCrosshair.source !== (fundFlowLayoutActive ? 'CE' : 'CHART 2')
                       ? syncedCrosshair.time
                       : null
                   }
@@ -4693,18 +5085,19 @@ export function GrowwTerminal({
               {chartCount >= 3 && (
                 <MiniChartPane
                   key={paneKeys[1]}
-                  paneLabel={fundFlowLayoutActive ? 'PE' : 'P3'}
+                  paneLabel={fundFlowLayoutActive ? 'PE' : 'CHART 3'}
                   defaultSymbol={extraSymbols[1]}
                   defaultTimeframe={timeframe === '1d' ? '15m' : timeframe}
                   assignedOption={extraPaneOptions[2] ?? null}
                   isActive={activePaneIndex === 2}
                   plainMode={plainMode}
                   showLevels={overlays.dailyLevels}
+                  showReferenceLevels={showSessionReferences}
                   showTraps={showTraps}
                   sniperPairLevel={snipperRecord ? deriveSnipperRecord(snipperRecord, SNIPPER_FACTOR, snipperFormula).sniper : undefined}
                   sniperPairSignals={sniperPairResult.signals}
                   syncedCrosshairTime={
-                    syncedCrosshair && syncedCrosshair.source !== (fundFlowLayoutActive ? 'PE' : 'P3')
+                    syncedCrosshair && syncedCrosshair.source !== (fundFlowLayoutActive ? 'PE' : 'CHART 3')
                       ? syncedCrosshair.time
                       : null
                   }
@@ -4717,17 +5110,18 @@ export function GrowwTerminal({
               {chartCount >= 4 && (
                 <MiniChartPane
                   key={paneKeys[2]}
-                  paneLabel="P4"
+                  paneLabel="CHART 4"
                   defaultSymbol={extraSymbols[2]}
                   defaultTimeframe={timeframe === '1d' ? '15m' : timeframe}
                   assignedOption={extraPaneOptions[3] ?? null}
                   isActive={activePaneIndex === 3}
                   plainMode={plainMode}
                   showLevels={overlays.dailyLevels}
+                  showReferenceLevels={showSessionReferences}
                   showTraps={showTraps}
                   sniperPairLevel={snipperRecord ? deriveSnipperRecord(snipperRecord, SNIPPER_FACTOR, snipperFormula).sniper : undefined}
                   sniperPairSignals={sniperPairResult.signals}
-                  syncedCrosshairTime={syncedCrosshair && syncedCrosshair.source !== 'P4' ? syncedCrosshair.time : null}
+                  syncedCrosshairTime={syncedCrosshair && syncedCrosshair.source !== 'CHART 4' ? syncedCrosshair.time : null}
                   onCrosshairTimeChange={handleCrosshairTimeChange}
                   onActivate={() => setActivePaneIndex(3)}
                   onClearOption={() => setExtraPaneOptions((prev) => ({ ...prev, 3: null }))}
@@ -4825,7 +5219,7 @@ export function GrowwTerminal({
 
         {/* RIGHT: Clean Groww-Style Dock Drawer */}
         {!fullscreen && rightPanel !== null && (
-          <aside className={`${panelWidthClass} shrink-0 bg-white border-l border-[#ECEDF0] flex flex-col transition-all duration-150 max-md:w-full max-md:max-w-none max-md:flex-1 max-md:min-h-0 max-md:border-l-0 max-md:border-t`}>
+          <aside className={`${panelWidthClass} shrink-0 bg-white border-l border-[#ECEDF0] flex flex-col transition-[width] duration-200 max-md:w-full max-md:max-w-none max-md:flex-1 max-md:min-h-0 max-md:border-l-0 max-md:border-t ${rightPanel === 'chain' && chainExpanded ? 'shadow-[-16px_0_36px_rgba(15,23,42,0.08)]' : ''}`}>
             {/* Minimal Single-Title Drawer Header (matches Groww Terminal) */}
             <div className="h-10 px-4 border-b border-[#ECEDF0] bg-white flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -4870,6 +5264,22 @@ export function GrowwTerminal({
                     className="p-1 text-[#7C7E8C] hover:text-[#1E2233] rounded hover:bg-[#F3F4F6] cursor-pointer"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${accountLoading ? 'animate-spin' : ''}`} />
+                  </button>
+                )}
+                {rightPanel === 'chain' && symbolMeta.hasOptions && (
+                  <button
+                    type="button"
+                    onClick={() => setChainExpanded((expanded) => !expanded)}
+                    title={chainExpanded ? 'Use compact option chain' : 'Expand option chain'}
+                    aria-label={chainExpanded ? 'Collapse option chain' : 'Expand option chain'}
+                    aria-pressed={chainExpanded}
+                    className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+                      chainExpanded
+                        ? 'bg-[#F0FDF9] text-[#008B68]'
+                        : 'text-[#7C7E8C] hover:bg-[#F3F4F6] hover:text-[#1E2233]'
+                    }`}
+                  >
+                    {chainExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                   </button>
                 )}
                 <button
@@ -4966,6 +5376,23 @@ export function GrowwTerminal({
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-0.5 rounded-lg border border-[#D8DCE3] bg-[#F8F9FB] p-0.5" role="group" aria-label="Option chain buy mode">
+                      <span className="px-1 text-[9px] font-semibold uppercase tracking-wide text-[#667085]">Buy</span>
+                      <button
+                        type="button"
+                        onClick={() => setChainBuyMode('standard')}
+                        aria-pressed={chainBuyMode === 'standard'}
+                        title="Standard: review contract, lots and price before saving the paper buy"
+                        className={`rounded-md px-2 py-1 text-[10px] font-semibold cursor-pointer ${chainBuyMode === 'standard' ? 'bg-white text-[#1E2233] shadow-sm' : 'text-[#667085]'}`}
+                      >Standard</button>
+                      <button
+                        type="button"
+                        onClick={() => setChainBuyMode('instant')}
+                        aria-pressed={chainBuyMode === 'instant'}
+                        title="Instant: place a one-lot paper buy at the freshest ask/LTP"
+                        className={`rounded-md px-2 py-1 text-[10px] font-semibold cursor-pointer ${chainBuyMode === 'instant' ? 'bg-[#00B386] text-white shadow-sm' : 'text-[#667085]'}`}
+                      >Instant</button>
+                    </div>
                     <button
                       type="button"
                       role="switch"
@@ -5083,9 +5510,12 @@ export function GrowwTerminal({
 
                 {/* Airy Groww Column Headers */}
                 <div className="flex-1 flex flex-col min-h-0 overflow-x-auto">
-                  <div className={showGreeks ? (showOi ? 'min-w-[610px] flex-1 flex flex-col min-h-0' : 'min-w-[480px] flex-1 flex flex-col min-h-0') : 'flex-1 flex flex-col min-h-0'}>
+                  <div className={showGreeks ? (chainExpanded ? (showOi ? 'min-w-[800px]' : 'min-w-[680px]') : showOi ? 'min-w-[610px]' : 'min-w-[480px]') + ' flex-1 flex flex-col min-h-0' : 'flex-1 flex flex-col min-h-0'}>
                     {showGreeks ? (
-                      <div className={`grid ${showOi ? 'grid-cols-[42px_40px_42px_66px_74px_92px_74px_66px_42px_40px_42px]' : 'grid-cols-[42px_40px_42px_78px_96px_78px_42px_40px_42px]'} items-center px-2.5 py-2.5 border-b border-[#ECEDF0] text-[10.5px] text-[#7C7E8C] bg-white font-medium shrink-0`}>
+                      <div
+                        className={`grid ${chainExpanded ? '' : showOi ? 'grid-cols-[42px_40px_42px_66px_74px_92px_74px_66px_42px_40px_42px]' : 'grid-cols-[42px_40px_42px_78px_96px_78px_42px_40px_42px]'} items-center px-2.5 py-2.5 border-b border-[#ECEDF0] text-[10.5px] text-[#7C7E8C] bg-white font-medium shrink-0`}
+                        style={chainExpanded ? { gridTemplateColumns: chainGreeksGridTemplate } : undefined}
+                      >
                         <span className="text-center">Theta</span>
                         <span className="text-center">Delta</span>
                         <span className="text-center">IV</span>
@@ -5157,7 +5587,8 @@ export function GrowwTerminal({
 
                             {showGreeks ? (
                               <div
-                                className={`group grid ${showOi ? 'grid-cols-[42px_40px_42px_66px_74px_92px_74px_66px_42px_40px_42px]' : 'grid-cols-[42px_40px_42px_78px_96px_78px_42px_40px_42px]'} items-center px-2.5 py-2.5 font-mono tabular-nums text-[11px] transition-colors ${rowBg}`}
+                                className={`group grid ${chainExpanded ? '' : showOi ? 'grid-cols-[42px_40px_42px_66px_74px_92px_74px_66px_42px_40px_42px]' : 'grid-cols-[42px_40px_42px_78px_96px_78px_42px_40px_42px]'} items-center px-2.5 py-2.5 font-mono tabular-nums text-[11px] transition-colors ${rowBg}`}
+                                style={chainExpanded ? { gridTemplateColumns: chainGreeksGridTemplate } : undefined}
                               >
                                 <span className="text-center text-[10px] text-[#7C7E8C]">{row.ce.theta.toFixed(1)}</span>
                                 <span className="text-center text-[10px] text-[#44475B]">{row.ce.delta.toFixed(2)}</span>
@@ -5179,13 +5610,13 @@ export function GrowwTerminal({
                                       {cePct >= 0 ? '+' : ''}{cePct.toFixed(1)}%
                                     </div>
                                   </button>
-                                  <div className="hidden group-hover:flex items-center gap-0.5 absolute left-0 bg-white/95 pl-0.5 font-sans">
+                                  <div className="flex items-center gap-0.5 absolute left-0 bg-white/95 pl-0.5 font-sans">
                                     <button
                                       type="button"
-                                      title={`Buy Paper ${row.strike} CE`}
-                                      aria-label={`Buy Paper ${row.strike} CE`}
-                                      onClick={() => openOrderTicket(row.strike, 'CE', 'BUY')}
-                                      className="w-4 h-4 rounded bg-[#00B386] text-white text-[9px] font-bold cursor-pointer"
+                                      title={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} CE`}
+                                      aria-label={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} CE`}
+                                      onClick={() => handleChainBuy(row.strike, 'CE')}
+                                      className={`w-4 h-4 rounded text-white text-[9px] font-bold cursor-pointer ${chainBuyMode === 'instant' ? 'bg-[#00B386]' : 'bg-[#5367F5]'}`}
                                     >
                                       B
                                     </button>
@@ -5252,13 +5683,13 @@ export function GrowwTerminal({
                                       {pePct >= 0 ? '+' : ''}{pePct.toFixed(1)}%
                                     </div>
                                   </button>
-                                  <div className="hidden group-hover:flex items-center gap-0.5 absolute right-0 bg-white/95 pr-0.5 font-sans">
+                                  <div className="flex items-center gap-0.5 absolute right-0 bg-white/95 pr-0.5 font-sans">
                                     <button
                                       type="button"
-                                      title={`Buy Paper ${row.strike} PE`}
-                                      aria-label={`Buy Paper ${row.strike} PE`}
-                                      onClick={() => openOrderTicket(row.strike, 'PE', 'BUY')}
-                                      className="w-4 h-4 rounded bg-[#00B386] text-white text-[9px] font-bold cursor-pointer"
+                                      title={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} PE`}
+                                      aria-label={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} PE`}
+                                      onClick={() => handleChainBuy(row.strike, 'PE')}
+                                      className={`w-4 h-4 rounded text-white text-[9px] font-bold cursor-pointer ${chainBuyMode === 'instant' ? 'bg-[#00B386]' : 'bg-[#5367F5]'}`}
                                     >
                                       B
                                     </button>
@@ -5306,13 +5737,13 @@ export function GrowwTerminal({
                                       {cePct >= 0 ? '+' : ''}{cePct.toFixed(1)}%
                                     </div>
                                   </button>
-                                  <div className="hidden group-hover:flex items-center gap-0.5 absolute left-0 bg-white/95 font-sans">
+                                  <div className="flex items-center gap-0.5 absolute left-0 bg-white/95 font-sans">
                                     <button
                                       type="button"
-                                      title={`Buy Paper ${row.strike} CE`}
-                                      aria-label={`Buy Paper ${row.strike} CE`}
-                                      onClick={() => openOrderTicket(row.strike, 'CE', 'BUY')}
-                                      className="w-4.5 h-4.5 rounded bg-[#00B386] hover:bg-[#009A72] text-white text-[9.5px] font-bold cursor-pointer"
+                                      title={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} CE`}
+                                      aria-label={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} CE`}
+                                      onClick={() => handleChainBuy(row.strike, 'CE')}
+                                      className={`w-4.5 h-4.5 rounded text-white text-[9.5px] font-bold cursor-pointer ${chainBuyMode === 'instant' ? 'bg-[#00B386] hover:bg-[#009A72]' : 'bg-[#5367F5] hover:bg-[#4354D0]'}`}
                                     >
                                       B
                                     </button>
@@ -5380,13 +5811,13 @@ export function GrowwTerminal({
                                       {pePct >= 0 ? '+' : ''}{pePct.toFixed(1)}%
                                     </div>
                                   </button>
-                                  <div className="hidden group-hover:flex items-center gap-0.5 absolute right-0 bg-white/95 font-sans">
+                                  <div className="flex items-center gap-0.5 absolute right-0 bg-white/95 font-sans">
                                     <button
                                       type="button"
-                                      title={`Buy Paper ${row.strike} PE`}
-                                      aria-label={`Buy Paper ${row.strike} PE`}
-                                      onClick={() => openOrderTicket(row.strike, 'PE', 'BUY')}
-                                      className="w-4.5 h-4.5 rounded bg-[#00B386] hover:bg-[#009A72] text-white text-[9.5px] font-bold cursor-pointer"
+                                      title={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} PE`}
+                                      aria-label={`${chainBuyMode === 'instant' ? 'Instant' : 'Standard'} paper buy ${row.strike} PE`}
+                                      onClick={() => handleChainBuy(row.strike, 'PE')}
+                                      className={`w-4.5 h-4.5 rounded text-white text-[9.5px] font-bold cursor-pointer ${chainBuyMode === 'instant' ? 'bg-[#00B386] hover:bg-[#009A72]' : 'bg-[#5367F5] hover:bg-[#4354D0]'}`}
                                     >
                                       B
                                     </button>
@@ -5441,7 +5872,7 @@ export function GrowwTerminal({
                     <span className={isLiveOptionChain ? 'text-[#008B68] font-medium' : 'text-[#667085]'}>
                       {isLiveOptionChain ? 'Live' : 'Model'}
                     </span>
-                    {isLiveOptionChain && <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${marketFeedStatus === 'live' ? 'bg-[#EBFCF7] text-[#008B68]' : 'bg-[#FFF6E5] text-[#946200]'}`} title={marketFeedStatus === 'live' ? 'Upstox WebSocket ticks are updating the option chain.' : 'Showing option chain polling while the Upstox WebSocket reconnects.'}>{marketFeedStatus === 'live' ? 'TICK LIVE' : 'POLLING'}</span>}
+                    {isLiveOptionChain && <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${marketFeedStatus === 'live' ? 'bg-[#EBFCF7] text-[#008B68]' : 'bg-[#FFF6E5] text-[#946200]'}`} title={marketFeedStatus === 'live' ? 'Upstox WebSocket ticks are updating the option chain.' : marketFeedStatus === 'polling' ? 'Verified Upstox REST quote refresh is updating this chain while websocket authorization is throttled.' : 'Showing the last verified quote while the Upstox WebSocket reconnects.'}>{marketFeedStatus === 'live' ? 'TICK LIVE' : marketFeedStatus === 'polling' ? 'REST LIVE' : 'POLLING'}</span>}
                     <span>·</span>
                     <span>PCR {chain.pcr.toFixed(2)}</span>
                     <span>·</span>
@@ -5504,11 +5935,17 @@ export function GrowwTerminal({
                 <section className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <div className="text-xs font-semibold text-indigo-950">Synchronized SNIPER · PAPER</div>
-                    <div className="text-[10px] text-indigo-700">Exact {selectedRow.strike} CE/PE pair · SNIPER input {snipperRecord?.ceStrike} CE / {snipperRecord?.peStrike} PE · completed candles · paper only</div>
+                      <div className="text-xs font-semibold text-indigo-950">Premium Sniper · PAPER replay</div>
+                    <div className="text-[10px] text-indigo-700">Monitored contracts: {selectedRow.strike} CE/PE · expiry {chain.expiryDate} · Reference inputs: {snipperRecord?.ceStrike} CE / {snipperRecord?.peStrike} PE · completed synchronized candles only</div>
                     </div>
                     <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${sniperPairResult.readiness.ready ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                      {sniperPairResult.readiness.ready ? `${sniperPairResult.readiness.commonBars} synced` : 'Waiting'}
+                      {sniperPairResult.readiness.ready
+                        ? `${sniperPairResult.readiness.commonBars} synced`
+                        : sniperPairLoadState === 'loading'
+                          ? 'Loading exact pair'
+                          : sniperPairLoadState === 'error' || sniperPairLoadState === 'unavailable' || !snipperRecord
+                            ? 'Blocked'
+                            : 'Waiting for synchronized bars'}
                     </span>
                   </div>
                   {!sniperPairResult.readiness.ready && <p className="text-[10px] leading-relaxed text-[#667085]">{sniperPairResult.readiness.reason}</p>}
@@ -5555,12 +5992,12 @@ export function GrowwTerminal({
                     <div key={signal.id} className="rounded-lg border border-[#E7E8EF] bg-white p-2 space-y-1.5">
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[10px] font-semibold text-[#1E2233]">{signal.type.replaceAll('_', ' ')}</span>
-                        <span className="flex items-center gap-1"><span className={`rounded px-1.5 py-0.5 text-[8px] font-semibold ${signal.type === 'SNIPER_INVALIDATED' ? 'bg-red-100 text-red-800' : signal.provisional ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'}`}>{signal.type === 'SNIPER_INVALIDATED' ? 'INVALIDATED' : signal.provisional ? 'EARLY WARNING' : 'CONFIRMED'}</span><span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${signal.optionType === 'CE' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>{signal.strike} {signal.optionType}</span></span>
+                        <span className="flex items-center gap-1"><span className={`rounded px-1.5 py-0.5 text-[8px] font-semibold ${signal.type === 'SNIPER_INVALIDATED' ? 'bg-red-100 text-red-800' : signal.provisional ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'}`}>{signal.type === 'SNIPER_INVALIDATED' ? 'INVALIDATED' : signal.provisional ? 'EARLY WARNING' : 'CONFIRMED'}</span><span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${signal.optionType === 'CE' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>BUY {signal.optionType} · {signal.strike}</span></span>
                       </div>
                       <div className="text-[9px] text-[#667085]">Setup {formatIstDateTime(signal.setupDetectedAt)} · candle {formatIstDateTime(signal.setupCandleOpenTime)} · {signal.provisional ? `PROVISIONAL tick ${formatIstDateTime(signal.timestamp)}` : `confirmed ${formatIstDateTime(signal.confirmationTime ?? signal.timestamp)} · delay ${signal.confirmationDelaySeconds}s`} · {signal.expiry} · SNIPER {signal.sniperLevel.toFixed(2)}</div>
                       <p className="text-[10px] leading-relaxed text-[#344054]">{signal.confirmationReason}</p>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[9px] text-[#667085]">Stop ₹{signal.invalidationLevel.toFixed(2)} · T1 ₹{signal.target1Price.toFixed(2)} · T2 ₹{signal.targetPrice.toFixed(2)} · {signal.oppositeOption.optionType} {signal.oppositeOption.changePct3Bars.toFixed(1)}%</span>
+                        <span className="text-[9px] text-[#667085]">Spot trigger ₹{signal.triggerPrice.toFixed(2)} · Spot SL ₹{signal.invalidationLevel.toFixed(2)} · Spot T1 ₹{signal.target1Price.toFixed(2)} · Spot T2 ₹{signal.targetPrice.toFixed(2)} · opposite {signal.oppositeOption.optionType} {signal.oppositeOption.changePct3Bars.toFixed(1)}%</span>
                         <button type="button" onClick={() => jumpToSniperPairSignal(signal)} className="shrink-0 rounded bg-[#F3F4F6] px-2 py-1 text-[9px] font-semibold text-[#344054] hover:bg-[#E5E7EB]">Jump</button>
                       </div>
                     </div>
@@ -5585,7 +6022,7 @@ export function GrowwTerminal({
                           <div>
                             <div className="text-xs font-semibold text-[#1E2233]">{sig.pattern}</div>
                             <div className="text-[10px] text-[#7C7E8C] font-mono">
-                              {formatIstDateTime(sig.time)} · Underlying pattern
+                              HISTORICAL SIGNAL · setup {formatIstDateTime(sig.time)} · eligible {formatIstDateTime(sig.optionEntryTime)} · exact option candle
                             </div>
                           </div>
                           <span
@@ -5671,7 +6108,7 @@ export function GrowwTerminal({
                       </div>
                       <div className="flex justify-between text-[11px] font-mono text-[#7C7E8C] tabular-nums">
                         <span>Qty {p.quantity} ({p.product})</span>
-                        <span>Avg ₹{p.averagePrice.toFixed(2)} · LTP ₹{p.lastPrice.toFixed(2)}</span>
+                        <span>Avg fill ₹{p.averagePrice.toFixed(2)} · Current LTP ₹{p.lastPrice.toFixed(2)}</span>
                       </div>
                     </div>
                   ))
@@ -5789,8 +6226,9 @@ export function GrowwTerminal({
                                     <div className="mt-0.5 text-[11px] font-semibold tabular-nums text-[#344054]">{order.quantity}</div>
                                   </div>
                                   <div>
-                                    <div className="text-[9px] text-[#98A1AE]">Price</div>
-                                    <div className="mt-0.5 text-[11px] font-semibold tabular-nums text-[#344054]">{order.orderType === 'MARKET' || order.price <= 0 ? 'Market' : formatInr(order.price)}</div>
+                                      <div className="text-[9px] text-[#98A1AE]">{group === 'complete' ? 'Fill' : 'Limit / request'}</div>
+                                      <div className="mt-0.5 text-[11px] font-semibold tabular-nums text-[#344054]">{group === 'complete' && Number(order.averagePrice) > 0 ? formatInr(Number(order.averagePrice)) : order.orderType === 'MARKET' || order.price <= 0 ? 'Market' : formatInr(order.price)}</div>
+                                      {group === 'complete' && Number(order.averagePrice) > 0 && order.price > 0 && Math.abs(order.price - Number(order.averagePrice)) >= 0.01 && <div className="mt-0.5 text-[9px] text-[#98A1AE]">Requested {formatInr(order.price)}</div>}
                                   </div>
                                   <div>
                                     <div className="text-[9px] text-[#98A1AE]">Order type</div>

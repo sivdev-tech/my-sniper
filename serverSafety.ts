@@ -66,6 +66,17 @@ export function isLoopbackRequest(req: Pick<Request, 'socket'>): boolean {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
 }
 
+/**
+ * Server-side authorization for local controls.  A missing APP_PASSWORD is a
+ * deliberate local-development mode, but it is only valid for a direct
+ * loopback client; a listener bound to 0.0.0.0 must not turn that exception
+ * into an unauthenticated remote control surface.
+ */
+export function isRequestAuthorized(req: Request): boolean {
+  if (isAppConfigured()) return isAppAuthenticated(req);
+  return !process.env.VERCEL && process.env.NODE_ENV !== 'production' && isLoopbackRequest(req);
+}
+
 export function verifyPassword(candidate: unknown): boolean {
   const password = process.env.APP_PASSWORD?.trim();
   if (!password || typeof candidate !== 'string') return false;
@@ -100,6 +111,12 @@ export const safetyMiddleware: RequestHandler = (req, res, next) => {
       (/^\/snipper\/(pair|hlc)\//.test(route) && req.method !== 'GET' && !route.endsWith('/stop')) ||
       (route.startsWith('/algo/') && req.body?.mode === 'live')) {
     res.status(403).json({ error: 'Live trading is disabled in this release.', liveTradingEnabled: false });
+    return;
+  }
+  const isProtectedMutation = req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS'
+    && (route.startsWith('/algo/') || route.startsWith('/snipper/') || route.startsWith('/upstox/'));
+  if (!process.env.VERCEL && isProtectedMutation && !isRequestAuthorized(req)) {
+    res.status(401).json({ error: 'Application login required for account and trading controls.' });
     return;
   }
   if (process.env.VERCEL) {

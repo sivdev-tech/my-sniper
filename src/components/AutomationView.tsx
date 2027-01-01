@@ -13,6 +13,34 @@ type AutomationStatus = Record<string, unknown> & {
   notificationHistory?: Array<Record<string, unknown>>;
   reportHistory?: Array<{ sessionDate: string; createdAt: string }>;
   latestSignals?: Array<Record<string, unknown>>;
+  dataHealth?: DataHealth | null;
+  brokerSession?: { status?: string; verified?: boolean; checkedAt?: string; message?: string } | null;
+  strategyCounters?: { candidates?: number; confirmed?: number; rejected?: number; invalidated?: number; completedOutcomes?: number; unresolvedOutcomes?: number };
+};
+
+type DataHealthInstrument = {
+  instrumentKey?: string | null;
+  optionType?: string;
+  collected?: number | null;
+  missing?: number[] | null;
+  completenessPercentage?: number | null;
+  status?: string;
+};
+
+type DataHealth = {
+  sessionDate?: string;
+  expectedCompletedCandles?: number;
+  collected?: { spot?: number | null; ce?: number | null; pe?: number | null };
+  instruments?: { spot?: DataHealthInstrument; ce?: DataHealthInstrument; pe?: DataHealthInstrument };
+  synchronizedCandles?: number | null;
+  synchronizationPercentage?: number | null;
+  lastSuccessfulRecovery?: string | null;
+  monitoredInstruments?: { symbol?: string; expiry?: string; strike?: number; spot?: { key?: string }; ce?: { key?: string }; pe?: { key?: string } } | null;
+  workerHeartbeat?: { status?: string; at?: string | null; ageSeconds?: number | null } | null;
+  brokerStatus?: string;
+  recovery?: { jobId?: string; status?: string; updatedAt?: string; errors?: string[] } | null;
+  latestSnipperPreparation?: Record<string, unknown> | null;
+  recentRecoveryErrors?: Array<Record<string, unknown>>;
 };
 
 type UpstoxConnection = {
@@ -63,6 +91,7 @@ export function AutomationView() {
     setBusy('refresh'); setError('');
     try {
       const next = await requestJson('/api/automation/status') as AutomationStatus;
+      try { next.dataHealth = await requestJson('/api/automation/data-health') as unknown as DataHealth; } catch { next.dataHealth = null; }
       setStatus(next); setScheduleDraft(next.schedule ?? {});
       try {
         const [connection, verification] = await Promise.all([
@@ -166,16 +195,33 @@ export function AutomationView() {
     catch { setError('Clipboard access was blocked. Copy the displayed redirect URI manually.'); }
   };
 
+  const recoverMissing = async () => {
+    setBusy('recover-missing'); setError(''); setNotice('');
+    try {
+      const result = await requestJson('/api/automation/recover-missing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      setNotice(`Recovery ${String(result.status ?? 'PENDING').toLowerCase()}. The health panel will update as persisted candles arrive.`);
+      await refresh();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Recovery could not be started.'); }
+    finally { setBusy(''); }
+  };
+
   const upstoxConfigured = upstox?.hasApiKey === true && (upstox?.hasAccessToken === true || upstoxConnected);
-  const upstoxLabel = upstoxConnected ? 'CONNECTED (verified)' : upstoxConfigured ? String(status?.brokerStatus ?? 'configured; not verified') : String(status?.brokerStatus ?? 'not configured');
+  const authoritativeBrokerStatus = String(status?.brokerSession?.status ?? status?.brokerStatus ?? 'unknown');
+  const upstoxLabel = upstoxConnected || authoritativeBrokerStatus === 'AUTHENTICATED' ? 'CONNECTED (verified)' : upstoxConfigured ? authoritativeBrokerStatus : String(status?.brokerStatus ?? 'not configured');
   const connectionCards = [
-    { label: 'Upstox', value: upstoxLabel, ok: upstoxConnected || status?.brokerStatus === 'AUTHENTICATED', hint: upstoxConnected ? `Read-only session verified${upstox?.accountMask ? ` · ${upstox.accountMask}` : ''}` : 'Read-only authentication for broker market observations' },
+    { label: 'Upstox', value: upstoxLabel, ok: upstoxConnected || authoritativeBrokerStatus === 'AUTHENTICATED', hint: upstoxConnected || authoritativeBrokerStatus === 'AUTHENTICATED' ? `Read-only session verified${upstox?.accountMask ? ` · ${upstox.accountMask}` : ''}` : String(status?.brokerSession?.message ?? 'Read-only authentication for broker market observations') },
     { label: 'Telegram', value: telegramConfigured ? String(status?.telegramConnectionStatus ?? 'configured; not verified') : status?.telegramCredentialsConfigured ? 'Credentials set; transport disabled' : 'Not configured', ok: status?.telegramConnectionStatus === 'VERIFIED_BY_DELIVERY', hint: `Alerts ${status?.telegramEnabled ? 'enabled' : 'disabled'} · last ${String((status?.lastTelegramDelivery as Record<string, unknown> | null)?.status ?? 'no delivery')}` },
     { label: 'Local worker', value: String(status?.scheduler ?? 'unavailable'), ok: status?.schedulerRunning === true, hint: `Heartbeat ${String(status?.workerHeartbeatAt ?? 'not available')}` },
     { label: 'SQLite', value: String(status?.storage ?? 'unavailable'), ok: status?.storage === 'sqlite', hint: 'Local persistent automation state' },
     { label: 'Monitoring', value: status?.enabled ? 'ON' : 'OFF', ok: status?.enabled === true, warning: status?.enabled !== true, hint: 'Observation-only process setting' },
     { label: 'Trading safety', value: `${String(status?.tradingMode ?? 'unknown').toUpperCase()} · ${status?.armed === false ? 'disarmed' : 'verify'} · ${status?.killSwitch === true ? 'kill switch active' : 'verify'}`, ok: status?.armed === false && status?.killSwitch === true && status?.liveTradingEnabled === false, hint: 'Monitoring cannot arm trading or create orders' },
   ];
+  const health = status?.dataHealth;
+  const healthCards = [
+    ['Spot', health?.instruments?.spot], ['CE', health?.instruments?.ce], ['PE', health?.instruments?.pe],
+  ] as const;
+  const formatHealthPercent = (value: number | null | undefined) => value == null ? 'Unavailable' : `${value}%`;
+  const formatHealthCount = (item: DataHealthInstrument | undefined) => item?.collected == null ? 'Unavailable' : `${item.collected}/${health?.expectedCompletedCandles ?? '—'}`;
 
   return <main className="mx-auto w-full max-w-[1440px] space-y-5 p-4 md:p-6" aria-label="Automation Center">
     <header className="flex flex-wrap items-end justify-between gap-3">
@@ -192,6 +238,22 @@ export function AutomationView() {
           <div className="flex items-center justify-between gap-2"><h2 className="text-xs font-semibold uppercase tracking-wide text-[#667085]">{card.label}</h2>{card.ok ? <Check size={16}/> : <CircleHelp size={16}/>}</div>
           <p className="mt-2 break-words text-sm font-bold text-[#1E2233]">{card.value}</p><p className="mt-1 break-words text-xs text-[#667085]">{card.hint}</p>
         </article>)}
+      </section>
+
+      <section aria-label="Data health" className="overflow-hidden rounded-2xl border border-[#D7E5E1] bg-[#F7FCFA] p-4 md:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div><p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#008B68]">Market data integrity</p><h2 className="mt-1 text-lg font-semibold text-[#1E2233]">Data Health</h2><p className="mt-1 text-sm text-[#667085]">Persisted five-minute candles only. No estimates are shown.</p></div>
+          <button type="button" onClick={() => void recoverMissing()} disabled={Boolean(busy) || isVercelUnavailable || health?.recovery?.status === 'RUNNING'} className="rounded-lg bg-[#008B68] px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{health?.recovery?.status === 'RUNNING' || busy === 'recover-missing' ? 'Recovering…' : 'Recover Missing Data'}</button>
+        </div>
+        {!health ? <div className="mt-4 rounded-xl border border-[#F6D98A] bg-[#FFF8E8] p-4 text-sm text-[#8A6500]">Data health is unavailable until the authenticated local worker and SQLite store are available.</div> : <>
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {healthCards.map(([label, item]) => <article key={label} className="rounded-xl border border-[#D7E5E1] bg-white p-4"><div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-[#344054]">{label}</h3><span className={`rounded-full px-2 py-1 text-[11px] font-semibold ${item?.status === 'complete' ? 'bg-[#EBFCF7] text-[#007457]' : item?.status === 'unavailable' ? 'bg-[#F8F9FB] text-[#667085]' : 'bg-[#FFF8E8] text-[#8A6500]'}`}>{item?.status === 'complete' ? 'Complete' : item?.status === 'unavailable' ? 'Unavailable' : 'Missing gaps'}</span></div><p className="mt-3 text-2xl font-bold text-[#1E2233]">{formatHealthPercent(item?.completenessPercentage)}</p><p className="mt-1 text-xs text-[#667085]">{formatHealthCount(item)} candles collected</p><p className="mt-2 text-xs text-[#B42318]">{item?.missing?.length ? `${item.missing.length} missing candle${item.missing.length === 1 ? '' : 's'}` : item?.status === 'unavailable' ? 'Mapping unavailable' : 'No missing candles'}</p></article>)}
+          </div>
+          <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3"><div className="rounded-xl border border-[#D7E5E1] bg-white p-4"><p className="text-xs font-semibold text-[#667085]">Synchronization</p><p className="mt-1 text-xl font-bold text-[#1E2233]">{formatHealthPercent(health.synchronizationPercentage)}</p><p className="mt-1 text-xs text-[#667085]">{health.synchronizedCandles == null ? 'Unavailable' : `${health.synchronizedCandles}/${health.expectedCompletedCandles ?? '—'} candles aligned across all three instruments`}</p></div><div className="rounded-xl border border-[#D7E5E1] bg-white p-4"><p className="text-xs font-semibold text-[#667085]">Worker heartbeat</p><p className="mt-1 text-sm font-semibold text-[#1E2233]">{String(health.workerHeartbeat?.status ?? 'Unavailable')}</p><p className="mt-1 text-xs text-[#667085]">{health.workerHeartbeat?.ageSeconds == null ? 'Age unavailable' : `${health.workerHeartbeat.ageSeconds}s ago`} · {health.workerHeartbeat?.at ?? 'No persisted heartbeat'}</p></div><div className="rounded-xl border border-[#D7E5E1] bg-white p-4"><p className="text-xs font-semibold text-[#667085]">Recovery</p><p className="mt-1 text-sm font-semibold text-[#1E2233]">{String(health.recovery?.status ?? 'No recovery run')}</p><p className="mt-1 text-xs text-[#667085]">Last success {health.lastSuccessfulRecovery ?? 'unavailable'}</p></div></div>
+          <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2"><div className="rounded-xl border border-[#D7E5E1] bg-white p-4"><p className="text-xs font-semibold text-[#667085]">Monitored contracts · {health.sessionDate ?? 'unknown session'}</p>{health.monitoredInstruments ? <div className="mt-2 space-y-1 text-xs text-[#344054]"><p>{health.monitoredInstruments.symbol} · strike {health.monitoredInstruments.strike} · expiry {health.monitoredInstruments.expiry}</p><p className="break-all">Spot: {health.monitoredInstruments.spot?.key}</p><p className="break-all">CE: {health.monitoredInstruments.ce?.key}</p><p className="break-all">PE: {health.monitoredInstruments.pe?.key}</p></div> : <p className="mt-2 text-xs text-[#667085]">No persisted monitored contract mapping.</p>}</div><div className="rounded-xl border border-[#D7E5E1] bg-white p-4"><p className="text-xs font-semibold text-[#667085]">Broker & next-session preparation</p><p className="mt-2 text-xs text-[#344054]">Broker: <b>{String(health.brokerStatus ?? 'unknown')}</b></p>{health.latestSnipperPreparation ? (() => { const payload = health.latestSnipperPreparation.payload as Record<string, unknown> | undefined; const record = Array.isArray(payload?.records) ? (payload.records as Array<Record<string, unknown>>).find((item) => item.symbol === 'NIFTY50') ?? (payload.records as Array<Record<string, unknown>>)[0] : payload; return <div className="mt-2 space-y-1 text-xs text-[#667085]"><p>Session: {String(record?.sessionDate ?? record?.date ?? payload?.targetDate ?? 'unknown')}</p><p>Fund Flow: {String(record?.fundFlow ?? 'unavailable')} · SNIPPER: {String(record?.premiumSnipper ?? record?.sniper ?? 'unavailable')}</p><p>Preparation source: {String(health.latestSnipperPreparation.source ?? 'persisted SQLite')}</p></div>; })() : <p className="mt-2 text-xs text-[#667085]">No persisted next-session Snipper preparation.</p>}</div></div>
+          <div className="mt-4 rounded-xl border border-[#D7E5E1] bg-white p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-semibold text-[#344054]">Fund Flow Opposite Sniper · observation counters</h3><p className="mt-1 text-xs text-[#667085]">Observation events are separate from orders and fills.</p></div><span className="rounded-full bg-[#F8F9FB] px-2 py-1 text-[11px] font-semibold text-[#667085]">No execution</span></div><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">{[['Candidates','candidates'],['Confirmed','confirmed'],['Rejected','rejected'],['Invalidated','invalidated'],['Completed','completedOutcomes'],['Unresolved','unresolvedOutcomes']].map(([label,key]) => <div key={key} className="rounded-lg border border-[#EAECF0] px-3 py-2"><p className="text-[11px] text-[#667085]">{label}</p><p className="mt-1 text-lg font-bold text-[#1E2233]">{String(status?.strategyCounters?.[key as keyof NonNullable<AutomationStatus['strategyCounters']>] ?? 0)}</p></div>)}</div></div>
+          {((health.recentRecoveryErrors ?? []).length > 0 || health.recovery?.status === 'FAILED') && <div className="mt-4 rounded-xl border border-[#F2C8C1] bg-[#FEF2F0] p-3 text-xs text-[#B42318]"><b>Recent recovery errors</b><div className="mt-1 space-y-1">{(health.recentRecoveryErrors ?? []).slice(0, 4).map((item, index) => <p key={index}>{String(item.category ?? 'RECOVERY_ERROR')} · {String(((item.payload as Record<string, unknown> | undefined)?.reason ?? (item.payload as Record<string, unknown> | undefined)?.message ?? 'Recovery error'))}</p>)}</div></div>}
+        </>}
       </section>
 
       <section aria-label="Upstox connection" className="rounded-xl border border-[#E4E7EC] bg-white p-4 md:p-5">
@@ -231,7 +293,7 @@ export function AutomationView() {
             <label className="flex min-w-0 items-start gap-3 rounded-lg border border-[#D8EAE5] bg-[#F7FCFA] p-3"><input type="checkbox" checked={status?.snipperForecastTelegramEnabled !== false} disabled={Boolean(busy) || isVercelUnavailable} onChange={(e) => void saveSettings({ snipperForecastTelegramEnabled: e.target.checked })} className="mt-0.5 accent-[#00B386]"/><span><b className="block text-sm text-[#344054]">Tomorrow’s SNIPPER Telegram summary</b><small className="text-xs text-[#667085]">Separate from intraday monitoring. Runs after 20:05 IST; no orders are created.</small></span></label>
             <label className="flex min-w-0 items-start gap-3 rounded-lg border border-[#EAECF0] p-3"><input type="checkbox" checked={status?.provisionalAlerts === true} disabled={Boolean(busy) || isVercelUnavailable} onChange={(e) => void saveSettings({ provisionalAlerts: e.target.checked })} className="mt-0.5 accent-[#00B386]"/><span><b className="block text-sm text-[#344054]">Provisional warnings</b><small className="text-xs text-[#667085]">Off by default; never treated as confirmed signals.</small></span></label>
           </div>
-          <div className="mt-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Registered strategies</h3><div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">{strategies.map((strategy) => { const supported = strategy.id === 'sniper_dual_side'; const checked = enabledStrategies.includes(strategy.id); return <label key={strategy.id} className={`flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2 ${supported ? 'border-[#D8EAE5] bg-[#F7FCFA]' : 'border-[#EAECF0] bg-[#F9FAFB]'}`}><input type="checkbox" checked={checked} disabled={!supported || Boolean(busy) || isVercelUnavailable} onChange={(e) => { const next = e.target.checked ? [...enabledStrategies, strategy.id] : enabledStrategies.filter((id) => id !== strategy.id); void saveSettings({ enabledStrategies: next }); }} className="accent-[#00B386]"/><span className="min-w-0 flex-1 truncate text-xs font-medium text-[#344054]">{strategy.name}</span><span className="text-[10px] text-[#667085]">{supported ? 'monitoring wired' : 'not wired'}</span></label>; })}</div></div>
+          <div className="mt-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Registered strategies</h3><div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">{strategies.map((strategy) => { const supported = strategy.id === 'sniper_dual_side' || strategy.id === 'fundflow_opposite_premium_sniper'; const checked = enabledStrategies.includes(strategy.id); return <label key={strategy.id} className={`flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2 ${supported ? 'border-[#D8EAE5] bg-[#F7FCFA]' : 'border-[#EAECF0] bg-[#F9FAFB]'}`}><input type="checkbox" checked={checked} disabled={!supported || Boolean(busy) || isVercelUnavailable} onChange={(e) => { const next = e.target.checked ? [...enabledStrategies, strategy.id] : enabledStrategies.filter((id) => id !== strategy.id); void saveSettings({ enabledStrategies: next }); }} className="accent-[#00B386]"/><span className="min-w-0 flex-1 truncate text-xs font-medium text-[#344054]">{strategy.name}</span><span className="text-[10px] text-[#667085]">{supported ? 'monitoring wired' : 'not wired'}</span></label>; })}</div></div>
           <div className="mt-4"><h3 className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Notification categories</h3><div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">{NOTIFICATION_CATEGORIES.map(([value, label]) => <label key={value} className="flex items-center gap-2 text-xs text-[#344054]"><input type="checkbox" checked={categories.includes(value)} disabled={Boolean(busy) || isVercelUnavailable} onChange={(e) => { const next = e.target.checked ? [...categories, value] : categories.filter((item) => item !== value); void saveSettings({ notificationCategories: next }); }} className="accent-[#00B386]"/>{label}</label>)}</div></div>
         </article>
 

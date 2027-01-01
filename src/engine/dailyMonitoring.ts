@@ -12,7 +12,7 @@ export type MonitoringNotificationCategory = typeof MONITORING_NOTIFICATION_CATE
 export interface MonitoringSettings { enabled: boolean; schedule: Record<MonitoringJob, string>; enabledStrategies: string[]; telegramEnabled: boolean; dailyReportsEnabled: boolean; notificationCategories: MonitoringNotificationCategory[]; provisionalAlerts: boolean; snipperForecastTelegramEnabled: boolean; }
 export const DEFAULT_MONITORING_SETTINGS: MonitoringSettings = {
   enabled: false, schedule: Object.fromEntries(DEFAULT_MONITORING_SCHEDULE) as Record<MonitoringJob, string>,
-  enabledStrategies: ['sniper_dual_side'], telegramEnabled: false, dailyReportsEnabled: true,
+  enabledStrategies: ['sniper_dual_side', 'fundflow_opposite_premium_sniper'], telegramEnabled: false, dailyReportsEnabled: true,
   notificationCategories: ['CONFIRMED_SIGNAL', 'AUTHENTICATION_FAILURE', 'CONNECTION_FAILURE', 'CONNECTION_RESTORED', 'DAILY_REPORT', 'SNIPPER_FORECAST'], provisionalAlerts: false,
   snipperForecastTelegramEnabled: true,
 };
@@ -26,7 +26,8 @@ export function currentMonitoringSettings(saved: MonitoringSettings): Monitoring
   for (const [job, oldTime] of Object.entries(oldDefaults) as Array<[MonitoringJob, string]>) {
     if (schedule[job] === oldTime) schedule[job] = DEFAULT_MONITORING_SETTINGS.schedule[job];
   }
-  return { ...saved, schedule };
+  const legacyDefaultStrategies = saved.enabledStrategies.length === 1 && saved.enabledStrategies[0] === 'sniper_dual_side';
+  return { ...saved, schedule, enabledStrategies: legacyDefaultStrategies ? [...DEFAULT_MONITORING_SETTINGS.enabledStrategies] : saved.enabledStrategies };
 }
 
 export function istParts(date: Date) {

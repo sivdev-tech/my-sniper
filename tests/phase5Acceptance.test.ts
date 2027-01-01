@@ -1,10 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { evaluateCentralRisk } from '../src/engine/riskEngine';
 import { STRATEGY_REGISTRY } from '../src/engine/strategyRegistry';
 import { DEFAULT_POSITION_MANAGEMENT_CONFIG, manageSniperPositions } from '../src/engine/sniperPositionManager';
 import type { SniperEngineResult, SniperPairSignal } from '../src/engine/sniperPair';
 import type { Candle } from '../src/types/trading';
+import { LocalTradingStore } from '../src/engine/localStore';
+import type { ExecutionOrderRequest } from '../src/engine/executionCoordinator';
 
 const start = Date.parse('2026-12-29T03:45:00Z') / 1000;
 const bar = (time: number, open: number, high: number, low: number, close: number): Candle => ({ time, open, high, low, close, volume: 100 });
@@ -198,4 +203,39 @@ test('forward manager rejects provisional, disarmed, and stale premium setups wi
   const stale = manageSniperPositions(input, baseConfig, { nowSeconds: setup.confirmationTime! + 400, allowNewEntries: true, maximumSignalAgeSeconds: 300, replaySignalIds: new Set(), quotes: { CE: { price: 42, time: setup.confirmationTime! + 400, source: 'upstox_live', fresh: false } } });
   assert.equal(stale.openPosition, null);
   assert.match(stale.blockedSignals[0].reason, /fresh validated Upstox/);
+});
+
+test('Phase 5 performance is ledger-only, derives metrics from closed records, and stays unavailable when no trade exists', () => {
+  const emptyDirectory = mkdtempSync(path.join(tmpdir(), 'niftydesk-phase5-empty-'));
+  const empty = new LocalTradingStore(emptyDirectory);
+  try {
+    const emptyPerformance = empty.canonicalPerformance() as { paper: { winRatePct: number | null; expectancyRs: number | null; maxDrawdownRs: number | null } };
+    assert.equal(emptyPerformance.paper.winRatePct, null);
+    assert.equal(emptyPerformance.paper.expectancyRs, null);
+    assert.equal(emptyPerformance.paper.maxDrawdownRs, null);
+  } finally { empty.close(); rmSync(emptyDirectory, { recursive: true, force: true }); }
+
+  const directory = mkdtempSync(path.join(tmpdir(), 'niftydesk-phase5-ledger-'));
+  const store = new LocalTradingStore(directory);
+  try {
+    const lease = store.acquireFencedWorkerLease('phase5-test-worker');
+    assert.ok(lease);
+    const request: ExecutionOrderRequest = {
+      idempotencyKey: 'phase5-ledger-order-001', signalId: 'phase5-ledger-signal', strategyId: 'sniper_dual_side', mode: 'AUTOMATED_PAPER',
+      symbol: 'NIFTY50', tradingSymbol: 'NIFTY 05 Jan 25100 Call', instrumentKey: 'NSE_FO|phase5', optionType: 'CE', strike: 25100,
+      expiry: '2027-01-05', side: 'BUY', quantity: 65, lots: 1, lotSize: 65, requestedPrice: 100, fillPrice: 100, createdAt: 1798800000,
+      source: 'SIGNAL', dataSource: 'UPSTOX_LIVE',
+    };
+    const order = store.createCanonicalPaperOrder(request, lease);
+    store.saveAlgoSnapshot({ config: { mode: 'paper', armed: true, strategies: ['sniper_dual_side'] }, positions: [{
+      id: order.positionId, orderId: order.orderId, provenance: 'PHASE4_COORDINATOR', status: 'closed', signalId: request.signalId,
+      strategyId: request.strategyId, strategyName: 'Dual-Side Sniper', optionType: 'CE', tradingSymbol: request.tradingSymbol,
+      quantity: 65, entryTime: 1798800000, entryOptionPrice: 100, exitOptionPrice: 125, exitTime: 1798800300,
+      grossPnlRs: 1625, netPnlRs: 1625, exitReason: 'target',
+    }], logs: [] }, lease);
+    const performance = store.canonicalPerformance() as { paper: { trades: number; open: number; realizedPnlRs: number; winRatePct: number; profitFactor: number | null; expectancyRs: number | null; averageDurationSeconds: number | null }; breakdown: { optionType: Array<{ name: string; trades: number; netPnlRs: number }> } };
+    assert.deepEqual(performance.paper, { trades: 1, open: 0, realizedPnlRs: 1625, unrealizedPnlRs: 0, netPnlRs: 1625, winRatePct: 100, losses: 0, profitFactor: null, expectancyRs: 1625, maxDrawdownRs: 0, averageDurationSeconds: 300 });
+    assert.equal(performance.breakdown.optionType[0].name, 'CE');
+    assert.equal(store.listCanonicalOrders().length, 2);
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });

@@ -10,10 +10,23 @@ import { getIstDateKey, getIstMinutesFromOpen, formatIstDateTime } from './src/e
 import { deriveSnipperRecord, isSnipperTradingDate, type SnipperRecord } from './src/engine/snipper';
 import { detectCandlePatterns } from './src/engine/options';
 import { analyzeSniperPair, DEFAULT_SNIPER_STRATEGY_SETTINGS, type SniperEngineResult, type SniperPairSignal, type SniperStrategyMode } from './src/engine/sniperPair';
+import {
+  buildFundFlowLevelRegistry,
+  buildFundFlowPreparation,
+  evaluateFundFlowOppositePremium,
+  FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID,
+  FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_VERSION,
+  type FundFlowContractIdentity,
+} from './src/engine/fundflowOppositePremiumSniper';
 import { manageSniperPositions, DEFAULT_POSITION_MANAGEMENT_CONFIG, type ProfitProtectionPolicy, type ReversalPolicy, type SniperManagerState } from './src/engine/sniperPositionManager';
-import { LocalTradingStore, type WorkerLeaseToken } from './src/engine/localStore';
+import { recoverCandleGaps } from './src/engine/candleRecovery';
+import { LocalTradingStore, type MonitoredContractPairInput, type WorkerLeaseToken } from './src/engine/localStore';
+import { reconstructFundFlowMapping, type FundFlowContractMetadataRow } from './src/engine/fundflowContractMapping';
+import { buildFundFlowOpportunityLedger, runFundFlowReplayLab } from './src/engine/fundflowPhase3';
+import { ACTUAL_OPTION_DATA_SOURCES, auditFundFlowResearchSession, classifyResearchRegime, researchCsv, runFundFlowResearch, type FundFlowResearchConfig } from './src/engine/fundflowResearch';
 import { classifyMarketDataSource, isBrokerPaperDataEligible } from './src/engine/marketData';
 import { evaluateCentralRisk, type CentralRiskConfig } from './src/engine/riskEngine';
+import { executionModeFor, evaluateExecutionGate, validatePaperOrder, type ExecutionOrderRequest } from './src/engine/executionCoordinator';
 import { DEFAULT_MONITORING_SETTINGS, buildDailyObservationReport, currentMonitoringSettings, istParts, nextDueMonitoringJob, nextMonitoringJob, observationReportExports, monitoringEventId, sendTelegramMessage, type MonitoringSettings } from './src/engine/dailyMonitoring';
 import {
   DEFAULT_ALGO_CONFIG,
@@ -70,16 +83,18 @@ export interface AlgoEngineDeps {
   dataDirectory: string;
   getCandles: (symbol: SymbolId, interval: '5m' | '15m') => Promise<{ candles: Candle[]; source: string }>;
   getRangeCandles: (symbol: SymbolId, interval: '5m' | '15m', range: '1mo') => Promise<{ candles: Candle[]; source: string }>;
-  getContractCandles: (instrumentKey: string, interval: '5m' | '15m') => Promise<{ candles: Candle[]; source: string }>;
+  getContractCandles: (instrumentKey: string, interval: '5m' | '15m', recoveryDate?: string) => Promise<{ candles: Candle[]; source: string }>;
   getOptionQuote: (instrumentKey: string) => Promise<{ price: number; source: string; time: number; fresh: boolean }>;
+  getLiveOptionQuote?: (instrumentKey: string) => Promise<{ price: number; bid?: number; ask?: number; time: number; fresh: boolean } | null>;
   getSnipperRecords: () => SnipperRecord[];
-  runSnipperForecast?: () => Promise<{ status: 'READY' | 'PARTIAL' | 'BLOCKED'; targetDate: string | null; records: Array<{ symbol: string; date: string; inputDate: string; expiry?: string; close?: number; fundFlow: number; ceStrike: number; peStrike: number; ce: number; pe: number; sniper: number }>; errors: string[] }>;
+  runSnipperForecast?: () => Promise<{ status: 'READY' | 'PARTIAL' | 'BLOCKED'; targetDate: string | null; records: Array<{ symbol: string; date: string; inputDate: string; expiry?: string; close?: number; fundFlow: number; ceStrike: number; peStrike: number; ce: number; pe: number; sniper: number; referenceCeInstrumentKey?: string; referencePeInstrumentKey?: string; monitoredCeInstrumentKey?: string; monitoredPeInstrumentKey?: string }>; errors: string[] }>;
   getPairAutoArmedSymbol: () => SymbolId | null;
   stopPairAuto: () => void;
   /** Deterministic test seam. Production leaves this unset and uses the system clock. */
   now?: () => number;
   /** Deterministic mock-broker seam. Production leaves this unset and uses the authorized Upstox adapter. */
   resolveOptionQuote?: (symbol: SymbolId, spot: number, optionType: 'CE' | 'PE', sessionDate: string) => Promise<ResolvedAlgoOption>;
+  resolveExactOptionQuote?: (symbol: SymbolId, strike: number, optionType: 'CE' | 'PE', expiry: string, sessionDate: string) => Promise<ResolvedAlgoOption | null>;
   sendTelegram?: (message: string) => Promise<{ ok: boolean; status: number; retryAfterSeconds?: number; error?: string }>;
 }
 
@@ -88,6 +103,7 @@ const ATM_OPTION_DELTA = 0.52;
 const MAX_LOGS = 250;
 const MAX_POSITIONS = 200;
 const MAX_PROCESSED_IDS = 500;
+const VALID_OPTION_INSTRUMENT_KEY = /^(NSE_FO|BSE_FO)\|[A-Za-z0-9 _-]+$/;
 
 export function isPaperAutoExecutionEligible(mode: AlgoMode, armed: boolean, marketOpen: boolean) {
   return mode === 'paper' && armed && marketOpen;
@@ -163,7 +179,8 @@ async function resolveOptionQuote(
   meta: AlgoSymbolMeta,
   spot: number,
   optionType: 'CE' | 'PE',
-  sessionDate: string
+  sessionDate: string,
+  getLiveOptionQuote?: AlgoEngineDeps['getLiveOptionQuote']
 ): Promise<{
   strike: number;
   tradingSymbol: string;
@@ -215,6 +232,40 @@ async function resolveOptionQuote(
     Math.abs(cur.strike_price - atmStrike) < Math.abs(prev.strike_price - atmStrike) ? cur : prev
   );
 
+  const liveQuote = await getLiveOptionQuote?.(best.instrument_key);
+  if (liveQuote && liveQuote.price > 0) {
+    return {
+      strike: best.strike_price,
+      tradingSymbol: best.trading_symbol,
+      instrumentKey: best.instrument_key,
+      lotSize: best.lot_size || meta.lotSize,
+      tickSize: best.tick_size ? best.tick_size / 100 : meta.tickSize,
+      askPrice: round2(liveQuote.ask && liveQuote.ask > 0 ? liveQuote.ask : liveQuote.price),
+      ltp: round2(liveQuote.price),
+      priceSource: 'upstox_live',
+      quoteFresh: liveQuote.fresh,
+      quoteTime: liveQuote.time,
+      expiry: best.expiry,
+    };
+  }
+  if (getLiveOptionQuote) {
+    // Production uses the backend-owned stream as the execution truth. Do not
+    // silently replace a missing stream tick with an older REST quote.
+    return {
+      strike: best.strike_price,
+      tradingSymbol: best.trading_symbol,
+      instrumentKey: best.instrument_key,
+      lotSize: best.lot_size || meta.lotSize,
+      tickSize: best.tick_size ? best.tick_size / 100 : meta.tickSize,
+      askPrice: 0,
+      ltp: 0,
+      priceSource: 'upstox_live',
+      quoteFresh: false,
+      quoteTime: 0,
+      expiry: best.expiry,
+    };
+  }
+
   const quotes = await fetchUpstoxJson<Record<string, UpstoxQuoteRow>>(
     `https://api.upstox.com/v2/market-quote/quotes?instrument_key=${encodeURIComponent(best.instrument_key)}`,
     token
@@ -239,6 +290,36 @@ async function resolveOptionQuote(
     quoteFresh,
     quoteTime: quote?.timestamp ? Math.floor(Date.parse(quote.timestamp) / 1000) : 0,
     expiry: best.expiry,
+  };
+}
+
+async function resolveExactOptionQuote(
+  token: string,
+  symbol: SymbolId,
+  meta: AlgoSymbolMeta,
+  strike: number,
+  optionType: 'CE' | 'PE',
+  expiry: string,
+  getLiveOptionQuote?: AlgoEngineDeps['getLiveOptionQuote'],
+): Promise<ResolvedAlgoOption | null> {
+  if (!token || !expiry || !Number.isFinite(strike)) return null;
+  const contracts = await fetchUpstoxJson<UpstoxContractRow[]>(
+    `https://api.upstox.com/v2/option/contract?instrument_key=${encodeURIComponent(meta.upstoxInstrumentKey)}`,
+    token,
+  );
+  const segment = symbol === 'SENSEX' ? 'BSE_FO|' : 'NSE_FO|';
+  const contract = contracts?.find((row) => row.instrument_key?.startsWith(segment) && row.expiry === expiry && row.instrument_type === optionType && Number(row.strike_price) === strike);
+  if (!contract) return null;
+  const live = await getLiveOptionQuote?.(contract.instrument_key);
+  // Exact metadata is still useful for durable reference/monitored mapping
+  // when the quote stream is temporarily unavailable. Candle readiness below
+  // remains fail-closed, so this never turns missing market data into a setup.
+  const price = live && Number.isFinite(live.price) && live.price > 0 ? live.price : 0;
+  return {
+    strike: Number(contract.strike_price), tradingSymbol: contract.trading_symbol, instrumentKey: contract.instrument_key,
+    lotSize: Number(contract.lot_size) || meta.lotSize, tickSize: Number(contract.tick_size) ? Number(contract.tick_size) / 100 : meta.tickSize,
+    askPrice: round2(live?.ask && live.ask > 0 ? live.ask : price), ltp: round2(price), priceSource: 'upstox_live',
+    quoteFresh: Boolean(live?.fresh), quoteTime: live?.time ?? 0, expiry: contract.expiry,
   };
 }
 
@@ -291,7 +372,7 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
   const marketWindow = () => isRegularMarketWindow(nowSeconds());
   const workerStartedAt = nowSeconds();
   const resolveOption = (symbol: SymbolId, meta: AlgoSymbolMeta, spot: number, optionType: 'CE' | 'PE', sessionDate: string) =>
-    deps.resolveOptionQuote ? deps.resolveOptionQuote(symbol, spot, optionType, sessionDate) : resolveOptionQuote(accessToken(), symbol, meta, spot, optionType, sessionDate);
+    deps.resolveOptionQuote ? deps.resolveOptionQuote(symbol, spot, optionType, sessionDate) : resolveOptionQuote(accessToken(), symbol, meta, spot, optionType, sessionDate, deps.getLiveOptionQuote);
 
   function loadState(): PersistedAlgoState {
     const dbSnapshot = localStore?.loadAppState();
@@ -345,11 +426,35 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
   let monitoringSettings: MonitoringSettings = currentMonitoringSettings(localStore?.getMonitoringSettings(DEFAULT_MONITORING_SETTINGS as unknown as Record<string, unknown>) as unknown as MonitoringSettings ?? DEFAULT_MONITORING_SETTINGS);
   let monitoringLastError: string | null = null;
   let monitoringLastJob: string | null = null;
-  let monitoringBrokerStatus = accessToken() ? 'CONFIGURED_NOT_VERIFIED' : 'NOT_CONFIGURED';
+  let monitoringBrokerStatus = localStore?.loadBrokerSessionState()?.status ?? (accessToken() ? 'CONFIGURED_NOT_VERIFIED' : 'NOT_CONFIGURED');
+  let manualRecoveryRunning = false;
+  const currentBrokerStatus = () => localStore?.loadBrokerSessionState()?.status ?? monitoringBrokerStatus;
+  const reconstructFundFlowMappingForSession = async (sessionDate: string): Promise<{ ok: true; sessionDate: string; expiry: string; monitoredKeys: { ce: string; pe: string }; referenceKeys: { ce: string; pe: string }; verifiedAt: string } | { ok: false; reason: string }> => {
+    if (!localStore || !workerLeaseToken) return { ok: false, reason: 'Local SQLite worker storage is unavailable.' };
+    const record = deps.getSnipperRecords().find((row) => row.symbol === 'NIFTY50' && row.date === sessionDate && row.sessionStatus !== 'holiday');
+    if (!record) return { ok: false, reason: `No persisted NIFTY50 SNIPPER record exists for ${sessionDate}.` };
+    if (!record.inputDate) return { ok: false, reason: `SNIPPER record ${record.symbol}:${record.date} has no persisted input session date.` };
+    if (currentBrokerStatus() !== 'AUTHENTICATED') return { ok: false, reason: `Upstox session is ${currentBrokerStatus()}; complete read-only verification before reconstructing historical contracts.` };
+    const token = accessToken();
+    if (!token) return { ok: false, reason: 'The verified Upstox session has no usable access token.' };
+    const rows = await fetchUpstoxJson<UpstoxContractRow[]>(`https://api.upstox.com/v2/option/contract?instrument_key=${encodeURIComponent(deps.symbols.NIFTY50.upstoxInstrumentKey)}`, token);
+    if (!rows?.length) return { ok: false, reason: 'Upstox returned no option contract metadata for NIFTY50.' };
+    const expectedExpiry = (sessionDate === '2026-12-30' || sessionDate === '2026-12-31') ? '2027-01-05' : record.expiry;
+    const result = reconstructFundFlowMapping({ symbol: record.symbol, date: record.date, expiry: record.expiry, fundFlow: record.fundFlow, ceStrike: record.ceStrike, peStrike: record.peStrike }, rows as FundFlowContractMetadataRow[], expectedExpiry);
+    if (!result.ok) return { ok: false, reason: result.reason };
+    const mapping = result.mapping;
+    const underlyingKey = deps.symbols.NIFTY50.upstoxInstrumentKey;
+    const underlyingMetadata = { instrument_key: underlyingKey, underlying: 'NIFTY50', exchange: 'NSE_INDEX', role: 'underlying', source: 'UPSTOX_INDEX_METADATA' };
+    const optionMetadata = (contract: { metadata: FundFlowContractMetadataRow }, role: 'reference' | 'monitored') => ({ ...contract.metadata, instrument_key: String(contract.metadata.instrument_key), expiry: mapping.expiry, strike_price: Number(contract.metadata.strike_price), instrument_type: contract.metadata.instrument_type, underlying: 'NIFTY50', role, source: mapping.provenance, verifiedAt: mapping.verifiedAt, strategyVersion: mapping.strategyVersion });
+    const preparation = buildFundFlowPreparation({ symbol: 'NIFTY50', sessionDate: record.date, inputDate: record.inputDate, previousClose: record.close, referenceCePremium: record.ce, referencePePremium: record.pe, expiry: mapping.expiry, monitoredStrike: record.fundFlow, inputTimestamp: mapping.verifiedAt, source: 'UPSTOX_HISTORICAL_BROKER', referenceCeInstrumentKey: String(mapping.reference.ce.metadata.instrument_key), referencePeInstrumentKey: String(mapping.reference.pe.metadata.instrument_key), monitoredCeInstrumentKey: String(mapping.monitored.ce.metadata.instrument_key), monitoredPeInstrumentKey: String(mapping.monitored.pe.metadata.instrument_key) });
+    const pair = (role: 'reference' | 'monitored', ce: { metadata: FundFlowContractMetadataRow }, pe: { metadata: FundFlowContractMetadataRow }, strike: number): MonitoredContractPairInput => ({ symbol: 'NIFTY50', sessionDate, expiry: mapping.expiry, strike, ceKey: String(ce.metadata.instrument_key), peKey: String(pe.metadata.instrument_key), underlyingKey, role, ceMetadata: optionMetadata(ce, role), peMetadata: optionMetadata(pe, role), underlyingMetadata });
+    localStore.saveVerifiedFundFlowMapping(sessionDate, preparation, [pair('reference', mapping.reference.ce, mapping.reference.pe, record.ceStrike), pair('monitored', mapping.monitored.ce, mapping.monitored.pe, record.fundFlow)], { provenance: mapping.provenance, verifiedAt: mapping.verifiedAt, strategyId: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID, strategyVersion: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_VERSION, expiry: mapping.expiry, source: 'UPSTOX_OPTION_CONTRACT_METADATA' }, workerLeaseToken);
+    return { ok: true, sessionDate, expiry: mapping.expiry, monitoredKeys: { ce: String(mapping.monitored.ce.metadata.instrument_key), pe: String(mapping.monitored.pe.metadata.instrument_key) }, referenceKeys: { ce: String(mapping.reference.ce.metadata.instrument_key), pe: String(mapping.reference.pe.metadata.instrument_key) }, verifiedAt: mapping.verifiedAt };
+  };
   const generateMonitoringReport = (date: string) => {
     if (!localStore || !workerLeaseToken) throw new Error('Local worker storage is unavailable.');
     const events = localStore.monitoringEventsForDate(date);
-    const marketDataStats = localStore.monitoringSessionStats(date, isSnipperTradingDate(date) ? 75 : 0);
+    const marketDataStats = localStore.monitoringSessionStatsForSavedPair(date, isSnipperTradingDate(date) ? 75 : 0);
     const report = buildDailyObservationReport({
       date,
       events,
@@ -431,6 +536,14 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
           } catch { broker = 'AUTH_UNAVAILABLE'; }
         }
         monitoringBrokerStatus = broker;
+        localStore.saveBrokerSessionState({
+          provider: 'upstox',
+          status: broker,
+          verified: broker === 'AUTHENTICATED',
+          checkedAt: new Date().toISOString(),
+          verifiedAt: broker === 'AUTHENTICATED' ? new Date().toISOString() : localStore.loadBrokerSessionState()?.verifiedAt ?? null,
+          message: broker === 'AUTHENTICATED' ? 'Upstox read-only profile verification succeeded.' : 'Upstox read-only profile verification failed; broker-data monitoring is paused.',
+        });
         payload = { ...payload, broker, workerEpoch: workerLeaseToken.epoch };
         if (broker !== 'AUTHENTICATED') {
           const eventId = createHash('sha256').update(`upstox-auth:${due.date}:${broker}`).digest('hex');
@@ -458,7 +571,7 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
       if (due.job === 'archive') {
         await runScan(false, false, true);
         updateMonitoringOutcomes(due.date);
-        payload = { ...payload, archive: localStore.monitoringSessionStats(due.date, isSnipperTradingDate(due.date) ? 75 : 0), storage: 'sqlite+local-report-files' };
+        payload = { ...payload, archive: localStore.monitoringSessionStatsForSavedPair(due.date, isSnipperTradingDate(due.date) ? 75 : 0), storage: 'sqlite+local-report-files' };
       }
       if (due.job === 'daily_report') {
         if (monitoringSettings.dailyReportsEnabled) {
@@ -499,6 +612,33 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
     try {
       const result = await deps.runSnipperForecast();
       const payload = { ...result, source: result.records.length ? 'HISTORICAL_BROKER' : 'UNAVAILABLE', observationOnly: true, ordersCreated: 0, fillsCreated: 0 };
+      for (const record of result.records) {
+        if (!localStore || !workerLeaseToken || !['NIFTY50', 'BANKNIFTY', 'SENSEX'].includes(record.symbol) || !record.inputDate || !record.expiry || !Number.isFinite(record.close)) continue;
+        const preparation = buildFundFlowPreparation({
+          symbol: record.symbol as SymbolId,
+          sessionDate: record.date,
+          inputDate: record.inputDate,
+          previousClose: Number(record.close),
+          referenceCePremium: Number(record.ce),
+          referencePePremium: Number(record.pe),
+          expiry: record.expiry,
+          monitoredStrike: Number(record.fundFlow),
+          inputTimestamp: new Date(nowSeconds() * 1000).toISOString(),
+          source: 'UPSTOX_HISTORICAL_CANDLES',
+          referenceCeInstrumentKey: record.referenceCeInstrumentKey,
+          referencePeInstrumentKey: record.referencePeInstrumentKey,
+          monitoredCeInstrumentKey: record.monitoredCeInstrumentKey,
+          monitoredPeInstrumentKey: record.monitoredPeInstrumentKey,
+        });
+        localStore.saveFundFlowPreparation(record.date, preparation as unknown as Record<string, unknown>, workerLeaseToken);
+        if (record.referenceCeInstrumentKey && record.referencePeInstrumentKey && record.monitoredCeInstrumentKey && record.monitoredPeInstrumentKey) {
+          const underlyingKey = deps.symbols[record.symbol as SymbolId].upstoxInstrumentKey;
+          const makeMetadata = (instrumentKey: string, strike: number, optionType: 'CE' | 'PE') => ({ instrument_key: instrumentKey, expiry: record.expiry, strike_price: strike, instrument_type: optionType, underlying: record.symbol, role: 'preparation', source: 'UPSTOX_OPTION_CHAIN', lot_size: deps.symbols[record.symbol as SymbolId].lotSize, tick_size: deps.symbols[record.symbol as SymbolId].tickSize });
+          const underlyingMetadata = { instrument_key: underlyingKey, underlying: record.symbol, exchange: record.symbol === 'SENSEX' ? 'BSE_INDEX' : 'NSE_INDEX', role: 'underlying', source: 'UPSTOX_INDEX' };
+          localStore.saveMonitoredContractPair({ symbol: record.symbol, sessionDate: record.date, expiry: record.expiry, strike: Number(record.ceStrike), ceKey: record.referenceCeInstrumentKey, peKey: record.referencePeInstrumentKey, underlyingKey, role: 'reference', ceMetadata: makeMetadata(record.referenceCeInstrumentKey, Number(record.ceStrike), 'CE'), peMetadata: makeMetadata(record.referencePeInstrumentKey, Number(record.peStrike), 'PE'), underlyingMetadata });
+          localStore.saveMonitoredContractPair({ symbol: record.symbol, sessionDate: record.date, expiry: record.expiry, strike: Number(record.fundFlow), ceKey: record.monitoredCeInstrumentKey, peKey: record.monitoredPeInstrumentKey, underlyingKey, role: 'monitored', ceMetadata: makeMetadata(record.monitoredCeInstrumentKey, Number(record.fundFlow), 'CE'), peMetadata: makeMetadata(record.monitoredPeInstrumentKey, Number(record.fundFlow), 'PE'), underlyingMetadata });
+        }
+      }
       const eventId = createHash('sha256').update(`snipper-forecast:${local.date}`).digest('hex');
       localStore.recordMonitoringEvent({ eventId, strategyId: 'snipper_daily_forecast', version: '1.0.0', category: 'SNIPPER_FORECAST', eventTime: nowSeconds(), detectedAt: nowSeconds(), source: String(payload.source), payload }, workerLeaseToken);
       localStore.completeMonitoringJob(jobKey, 'COMPLETED', payload, null, workerLeaseToken);
@@ -902,7 +1042,10 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
   }
 
   async function scanDualSideSniper(symbol: SymbolId, spotCandles: Candle[], spotSource: string, sessionDate: string, monitoringOnly = false): Promise<AlgoCandidateSignal[]> {
-    if (!(monitoringOnly ? monitoringSettings.enabledStrategies.includes('sniper_dual_side') : state.config.strategies.includes('sniper_dual_side'))) return [];
+    if (!(monitoringOnly ? monitoringSettings.enabledStrategies.includes('sniper_dual_side') : state.config.strategies.includes('sniper_dual_side'))) {
+      if (!monitoringOnly) state.lastScanNote = 'Dual-Side Sniper is disabled in Algo settings; no PE/CE level-entry scan was run.';
+      return [];
+    }
     const block = (reason: string) => {
       if (state.lastScanNote !== reason) addLog('skip', `Dual-Side Sniper blocked: ${reason}`, symbol, 'sniper_dual_side');
       state.lastScanNote = reason;
@@ -920,13 +1063,18 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
       return [] as AlgoCandidateSignal[];
     };
     if (state.config.mode !== 'paper') return block('PAPER mode is required. Live execution remains disabled.');
-    if (monitoringOnly && !deps.resolveOptionQuote && (!accessToken() || monitoringBrokerStatus !== 'AUTHENTICATED')) return block('Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked.');
+    if (monitoringOnly && !deps.resolveOptionQuote && (!accessToken() || currentBrokerStatus() !== 'AUTHENTICATED')) return block('Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked.');
     if (spotSource !== 'upstox_live') return block(`underlying feed is ${spotSource || 'unavailable'}; broker-only execution is fail-closed.`);
     const record = deps.getSnipperRecords().find((row) => row.symbol === symbol && row.date === sessionDate && row.sessionStatus !== 'holiday');
     if (!record) return block(`no saved SNIPPER calculation record for ${sessionDate}; existing formula was not recomputed from substitute data.`);
-    const sniperLevel = deriveSnipperRecord(record).sniper;
+    const derived = deriveSnipperRecord(record);
+    const sniperLevel = derived.sniper;
     const spot = spotCandles.at(-1)?.close;
     if (!spot || !Number.isFinite(spot)) return block('underlying candle is missing or invalid.');
+    // Older deterministic fixtures can intentionally use a premium SNIPPER
+    // value (₹32.9 against a 25,200 spot). Real persisted records are index
+    // levels close to the underlying, so only those records use H1/H2/L1/L2.
+    const levelSource = Math.abs(sniperLevel - spot) <= Math.max(100, Math.abs(spot) * 0.2) ? 'underlying' : 'premium';
     const meta = deps.symbols[symbol];
     const [ceQuote, peQuote] = await Promise.all([
       resolveOption(symbol, meta, spot, 'CE', sessionDate),
@@ -951,10 +1099,18 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
       strike: ceQuote.strike,
       expiry: ceQuote.expiry!,
       sniperLevel,
+      levelSource,
+      levelSet: { sniper: derived.sniper, high1: derived.high1, low1: derived.low1, high2: derived.high2, low2: derived.low2 },
+      premiumSniperLevel: derived.sniper,
       timeframeSeconds: 300,
       asOfSeconds: now,
       maxStaleSeconds: 360,
       sniperLevelsBySession: Object.fromEntries(deps.getSnipperRecords().filter((row) => row.symbol === symbol).map((row) => [row.date, deriveSnipperRecord(row).sniper])),
+      premiumSniperLevelsBySession: Object.fromEntries(deps.getSnipperRecords().filter((row) => row.symbol === symbol).map((row) => [row.date, deriveSnipperRecord(row).sniper])),
+      levelSetsBySession: Object.fromEntries(deps.getSnipperRecords().filter((row) => row.symbol === symbol).map((row) => {
+        const levels = deriveSnipperRecord(row);
+        return [row.date, { sniper: levels.sniper, high1: levels.high1, low1: levels.low1, high2: levels.high2, low2: levels.low2 }];
+      })),
       settings: { ...DEFAULT_SNIPER_STRATEGY_SETTINGS, strategyMode: state.config.sniperStrategyMode as SniperStrategyMode },
       ce: { symbol: symbol as 'NIFTY50' | 'BANKNIFTY' | 'SENSEX', strike: ceQuote.strike, expiry: ceQuote.expiry!, optionType: 'CE', instrumentKey: ceQuote.instrumentKey, lotSize: ceQuote.lotSize, source: 'upstox_live', candles: ceData.candles },
       pe: { symbol: symbol as 'NIFTY50' | 'BANKNIFTY' | 'SENSEX', strike: peQuote.strike, expiry: peQuote.expiry!, optionType: 'PE', instrumentKey: peQuote.instrumentKey, lotSize: peQuote.lotSize, source: 'upstox_live', candles: peData.candles },
@@ -975,6 +1131,19 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
         { instrumentKey: peQuote.instrumentKey!, optionType: 'PE', timeframe: '5m', time: bar.time, source: 'LIVE_BROKER', open: bar.pe.open, high: bar.pe.high, low: bar.pe.low, close: bar.pe.close, volume: bar.pe.volume },
         { instrumentKey: meta.upstoxInstrumentKey, optionType: 'SPOT', timeframe: '5m', time: bar.time, source: 'LIVE_BROKER', open: bar.underlying.open, high: bar.underlying.high, low: bar.underlying.low, close: bar.underlying.close, volume: bar.underlying.volume },
       ]);
+      localStore?.saveMonitoredContractPair({
+        symbol,
+        sessionDate,
+        expiry: ceQuote.expiry!,
+        strike: ceQuote.strike,
+        ceKey: ceQuote.instrumentKey!,
+        peKey: peQuote.instrumentKey!,
+        underlyingKey: meta.upstoxInstrumentKey,
+        role: 'monitored',
+        ceMetadata: { instrument_key: ceQuote.instrumentKey, expiry: ceQuote.expiry, strike_price: ceQuote.strike, instrument_type: 'CE', trading_symbol: ceQuote.tradingSymbol },
+        peMetadata: { instrument_key: peQuote.instrumentKey, expiry: peQuote.expiry, strike_price: peQuote.strike, instrument_type: 'PE', trading_symbol: peQuote.tradingSymbol },
+        underlyingMetadata: { instrument_key: meta.upstoxInstrumentKey, underlying: symbol, exchange: 'NSE_INDEX' },
+      });
       localStore?.saveMonitoringCandles(sessionDate, monitorBars, workerLeaseToken!);
       const actionableWindow = marketWindow().minutes >= 5 && marketWindow().minutes < 360;
       const recentSignals = pair.signals.filter((signal) => (signal.confirmationTime ?? signal.candleCloseTime) >= now - 360 && (signal.confirmationTime ?? signal.candleCloseTime) <= now + 1);
@@ -1017,7 +1186,8 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
     const bothQuotesFresh = isBrokerPaperDataEligible(ceQuote.priceSource, ceQuote.quoteFresh) && isBrokerPaperDataEligible(peQuote.priceSource, peQuote.quoteFresh);
     const forwardExecution = {
       nowSeconds: now,
-      allowNewEntries: state.config.armed && bothQuotesFresh,
+      allowNewEntries: executionModeFor({ mode: state.config.mode, armed: state.config.armed }) === 'AUTOMATED_PAPER'
+        && state.config.acceptAllSignals && !state.config.killSwitch && bothQuotesFresh,
       maximumSignalAgeSeconds: 300,
       replaySignalIds: new Set<string>(),
       state: state.sniperManagerStates[managerKey],
@@ -1140,6 +1310,115 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
     }));
   }
 
+  async function scanFundFlowOppositePremium(symbol: SymbolId, spotCandles: Candle[], spotSource: string, sessionDate: string, monitoringOnly = false): Promise<AlgoCandidateSignal[]> {
+    const enabled = monitoringOnly
+      ? monitoringSettings.enabledStrategies.includes(FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID)
+      : state.config.strategies.includes(FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID);
+    if (!enabled) return [];
+    const block = (reason: string) => {
+      if (!monitoringOnly) state.lastScanNote = `Fund Flow Opposite Sniper blocked: ${reason}`;
+      return [] as AlgoCandidateSignal[];
+    };
+    if (state.config.mode !== 'paper') return block('PAPER mode is required; live execution is disabled.');
+    if (monitoringOnly && !deps.resolveExactOptionQuote && currentBrokerStatus() !== 'AUTHENTICATED') return block(`Upstox broker session is ${currentBrokerStatus()}; reconnect and complete read-only verification before observation resumes.`);
+    if (spotSource !== 'upstox_live') return block(`underlying feed is ${spotSource || 'unavailable'}; broker-only data is required.`);
+    const record = deps.getSnipperRecords().find((row) => row.symbol === symbol && row.date === sessionDate && row.sessionStatus !== 'holiday');
+    if (!record || !record.inputDate || !record.expiry || !Number.isFinite(record.close) || !Number.isFinite(record.ce) || !Number.isFinite(record.pe)) return block(`saved SNIPPER preparation is unavailable for ${sessionDate}; no substitute data is allowed.`);
+    const resolver = deps.resolveExactOptionQuote ?? ((sym: SymbolId, strike: number, optionType: 'CE' | 'PE', expiry: string, _date: string) => resolveExactOptionQuote(accessToken(), sym, deps.symbols[sym], strike, optionType, expiry, deps.getLiveOptionQuote));
+    const [referenceCe, referencePe, monitoredCe, monitoredPe] = await Promise.all([
+      resolver(symbol, record.ceStrike, 'CE', record.expiry, sessionDate),
+      resolver(symbol, record.peStrike, 'PE', record.expiry, sessionDate),
+      resolver(symbol, record.fundFlow, 'CE', record.expiry, sessionDate),
+      resolver(symbol, record.fundFlow, 'PE', record.expiry, sessionDate),
+    ]);
+    if (!referenceCe?.instrumentKey || !referencePe?.instrumentKey || !monitoredCe?.instrumentKey || !monitoredPe?.instrumentKey) return block('Exact reference and monitored contract metadata could not be resolved.');
+    const toIdentity = (quote: ResolvedAlgoOption, role: FundFlowContractIdentity['role'], optionType: 'CE' | 'PE'): FundFlowContractIdentity => ({ instrumentKey: quote.instrumentKey!, underlying: symbol, exchange: symbol === 'SENSEX' ? 'BSE_FO' : 'NSE_FO', expiry: quote.expiry ?? record.expiry!, strike: quote.strike, optionType, role, tradingSymbol: quote.tradingSymbol, lotSize: quote.lotSize, tickSize: quote.tickSize, source: quote.priceSource });
+    const calculatedPreparation = buildFundFlowPreparation({ symbol, sessionDate, inputDate: record.inputDate, previousClose: record.close, referenceCePremium: record.ce, referencePePremium: record.pe, expiry: record.expiry, monitoredStrike: record.fundFlow, inputTimestamp: new Date(nowSeconds() * 1000).toISOString(), source: 'UPSTOX_HISTORICAL_CANDLES', referenceCeInstrumentKey: referenceCe.instrumentKey, referencePeInstrumentKey: referencePe.instrumentKey, monitoredCeInstrumentKey: monitoredCe.instrumentKey, monitoredPeInstrumentKey: monitoredPe.instrumentKey });
+    const persistedPreparation = localStore?.loadFundFlowPreparation(sessionDate) as typeof calculatedPreparation | null;
+    const persistedKeysMatch = Boolean(persistedPreparation
+      && persistedPreparation.reference?.ceInstrumentKey === referenceCe.instrumentKey
+      && persistedPreparation.reference?.peInstrumentKey === referencePe.instrumentKey
+      && persistedPreparation.monitored?.ceInstrumentKey === monitoredCe.instrumentKey
+      && persistedPreparation.monitored?.peInstrumentKey === monitoredPe.instrumentKey);
+    const preparation = persistedKeysMatch ? persistedPreparation! : calculatedPreparation;
+    if (localStore && workerLeaseToken) {
+      if (!persistedKeysMatch) localStore.saveFundFlowPreparation(sessionDate, preparation as unknown as Record<string, unknown>, workerLeaseToken);
+      const underlyingMetadata = { instrument_key: deps.symbols[symbol].upstoxInstrumentKey, underlying: symbol, exchange: symbol === 'SENSEX' ? 'BSE_INDEX' : 'NSE_INDEX', role: 'underlying' };
+      localStore.saveMonitoredContractPair({ symbol, sessionDate, expiry: record.expiry, strike: record.ceStrike, ceKey: referenceCe.instrumentKey, peKey: referencePe.instrumentKey, underlyingKey: deps.symbols[symbol].upstoxInstrumentKey, role: 'reference', ceMetadata: { ...toIdentity(referenceCe, 'reference', 'CE'), instrument_key: referenceCe.instrumentKey, strike_price: referenceCe.strike, instrument_type: 'CE' }, peMetadata: { ...toIdentity(referencePe, 'reference', 'PE'), instrument_key: referencePe.instrumentKey, strike_price: referencePe.strike, instrument_type: 'PE' }, underlyingMetadata });
+      localStore.saveMonitoredContractPair({ symbol, sessionDate, expiry: record.expiry, strike: record.fundFlow, ceKey: monitoredCe.instrumentKey, peKey: monitoredPe.instrumentKey, underlyingKey: deps.symbols[symbol].upstoxInstrumentKey, role: 'monitored', ceMetadata: { ...toIdentity(monitoredCe, 'monitored', 'CE'), instrument_key: monitoredCe.instrumentKey, strike_price: monitoredCe.strike, instrument_type: 'CE' }, peMetadata: { ...toIdentity(monitoredPe, 'monitored', 'PE'), instrument_key: monitoredPe.instrumentKey, strike_price: monitoredPe.strike, instrument_type: 'PE' }, underlyingMetadata });
+    }
+    const [ceData, peData] = await Promise.all([deps.getContractCandles(monitoredCe.instrumentKey, '5m', record.inputDate), deps.getContractCandles(monitoredPe.instrumentKey, '5m', record.inputDate)]);
+    if (ceData.source !== 'upstox_live' || peData.source !== 'upstox_live') return block('Exact monitored CE/PE candle history is unavailable from Upstox.');
+    const evaluated = evaluateFundFlowOppositePremium({ preparation, spot: spotCandles, monitoredCe: ceData.candles, monitoredPe: peData.candles, confirmationMode: state.config.sniperStrategyMode, nowSeconds: nowSeconds(), levelRegistry: buildFundFlowLevelRegistry(preparation, spotCandles.at(-1)?.close ?? preparation.fundFlow) });
+    if (!evaluated.readiness.ready) return block(evaluated.readiness.reason);
+    const phase3Ledger = buildFundFlowOpportunityLedger({ preparation, evaluation: evaluated, spot: spotCandles, monitoredCe: ceData.candles, monitoredPe: peData.candles });
+    if (monitoringOnly && localStore && workerLeaseToken) {
+      localStore.saveFundFlowOpportunityLedger(sessionDate, {
+        strategyId: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID,
+        strategyVersion: '3.0.0',
+        sessionDate,
+        updatedAt: new Date(nowSeconds() * 1000).toISOString(),
+        ...phase3Ledger,
+      }, workerLeaseToken);
+    }
+    if (monitoringOnly && localStore && workerLeaseToken) {
+      const detectedAt = nowSeconds();
+      for (const transition of evaluated.transitions) {
+        const signal = evaluated.signals.find((item) => item.setupId === transition.setupId && item.candleTime === transition.time);
+        const category = transition.to === 'CONFIRMED' || transition.to === 'PROVISIONAL'
+          ? transition.to
+          : transition.to === 'INVALIDATED' && transition.reason.startsWith('Rejected: risk/reward')
+            ? 'INVALIDATED'
+            : 'REJECTED';
+        const eventId = monitoringEventId({
+          strategyId: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID,
+          strategyVersion: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_VERSION,
+          contract: `${symbol}:${transition.setupId}:${signal?.optionType ?? (transition.setupId === 'S2' || transition.setupId === 'S4' ? 'PE' : 'CE')}`,
+          candleTime: transition.time,
+          kind: `TRANSITION:${transition.from}:${transition.to}`,
+        });
+        const isCurrent = transition.time >= detectedAt - 360 && transition.time <= detectedAt + 1;
+        localStore.recordMonitoringEvent({
+          eventId,
+          strategyId: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID,
+          version: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_VERSION,
+          category,
+          eventTime: transition.time,
+          detectedAt,
+          source: 'LIVE_BROKER',
+          notify: (category === 'CONFIRMED' || category === 'PROVISIONAL') && isCurrent,
+          payload: {
+            type: 'SETUP_TRANSITION',
+            strategyId: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID,
+            ...transition,
+            ...(signal ? { signal, confirmationTime: transition.time, dataSource: 'LIVE_BROKER', observationOnly: true } : {}),
+          },
+        }, workerLeaseToken);
+      }
+    }
+    const canonicalSignalIds = new Set(phase3Ledger.opportunities.map((opportunity) => opportunity.supportingSignalIds[0]).filter(Boolean));
+    return evaluated.signals.filter((signal) => canonicalSignalIds.has(signal.id)).map((signal) => ({
+      id: signal.id,
+      symbol,
+      strategyId: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID,
+      strategyName: ALGO_STRATEGY_CATALOG[FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID].shortName,
+      direction: signal.direction,
+      optionType: signal.optionType,
+      time: signal.candleTime,
+      entrySpot: signal.entrySpot,
+      stopSpot: signal.stopSpot,
+      targetSpot: signal.targetSpot,
+      riskPoints: signal.riskPoints,
+      rrRatio: signal.rrRatio,
+      reason: signal.reason,
+      source: 'upstox_live',
+      isFresh: signal.state === 'PROVISIONAL' || signal.candleTime >= nowSeconds() - 300,
+      strategyVersion: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_VERSION,
+      dataSourceClassification: 'LIVE_BROKER',
+      confirmationStatus: signal.state === 'PROVISIONAL' ? 'PROVISIONAL' : signal.state === 'CONFIRMED' ? 'CONFIRMED' : 'INVALIDATED',
+    }));
+  }
+
   async function submitLiveGttOrder(
     token: string,
     instrumentKey: string,
@@ -1209,9 +1488,25 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
       addLog('risk', `Execution blocked for ${candidate.symbol}: this server does not own the durable worker lease.`, candidate.symbol, candidate.strategyId);
       return;
     }
-    if (!allowExecution || !state.config.armed) return;
+    if (executionModeFor({ mode: state.config.mode, armed: state.config.armed }) !== 'AUTOMATED_PAPER' || !allowExecution) return;
     if (state.processedSignalIds.includes(candidate.id)) return;
     if (!candidate.isFresh) return;
+
+    const executionGate = evaluateExecutionGate({
+      mode: executionModeFor({ mode: state.config.mode, armed: state.config.armed }),
+      armed: state.config.armed,
+      killSwitch: state.config.killSwitch,
+      liveTradingEnabled: false,
+      dataFresh: candidate.source === 'upstox_live' && candidate.isFresh,
+      exactContract: true,
+      quantity: Math.max(1, state.config.lots),
+      lotSize: 1,
+    });
+    if (!executionGate.allowed) {
+      addLog('risk', `Blocked ${candidate.symbol} ${candidate.optionType}: ${executionGate.reason}`, candidate.symbol, candidate.strategyId);
+      state.processedSignalIds.push(candidate.id);
+      return;
+    }
 
     // Risk & discipline checks
     if (!state.config.acceptAllSignals) {
@@ -1287,6 +1582,14 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
     }
 
     if (state.config.mode === 'paper') {
+      // Automated paper entries must use the same durable coordinator as
+      // manual paper tickets.  Without this boundary a signal entry was only
+      // represented in the legacy snapshot and could diverge from Orders,
+      // Positions and Performance after a refresh or worker restart.
+      if (!localStore || !workerLeaseToken) {
+        addLog('risk', `Blocked ${candidate.symbol} ${candidate.optionType}: durable paper execution is unavailable.`, candidate.symbol, candidate.strategyId);
+        return;
+      }
       const slipSpot = candidate.direction === 'long' ? state.config.slippagePoints : -state.config.slippagePoints;
       const entrySpot = round2(candidate.entrySpot + slipSpot);
       const entryOpt = round2(opt.askPrice + Math.abs(state.config.slippagePoints) * ATM_OPTION_DELTA);
@@ -1294,8 +1597,31 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
       const bufferedStop = round2(
         candidate.direction === 'long' ? candidate.stopSpot - slBuf : candidate.stopSpot + slBuf
       );
-      const pos: AlgoPosition = {
-        id: `algo-${randomUUID().slice(0, 8)}`,
+      const canonicalOrder = localStore.createCanonicalPaperOrder({
+        idempotencyKey: createHash('sha256').update(`automated-paper:${candidate.id}`).digest('hex'),
+        signalId: candidate.id,
+        strategyId: candidate.strategyId,
+        mode: 'AUTOMATED_PAPER',
+        symbol: candidate.symbol,
+        tradingSymbol: opt.tradingSymbol,
+        instrumentKey: opt.instrumentKey ?? '',
+        optionType: candidate.optionType,
+        strike: opt.strike,
+        expiry: opt.expiry ?? sessionDate,
+        side: 'BUY',
+        quantity: qty,
+        lots: approvedLots,
+        lotSize: opt.lotSize,
+        requestedPrice: opt.askPrice,
+        fillPrice: entryOpt,
+        createdAt: nowSeconds(),
+        source: 'SIGNAL',
+        dataSource: 'UPSTOX_LIVE',
+      }, workerLeaseToken, 0);
+      const pos: AlgoPosition & { provenance?: string; orderId?: string } = {
+        id: String(canonicalOrder.positionId),
+        orderId: String(canonicalOrder.orderId),
+        provenance: 'PHASE4_COORDINATOR',
         signalId: candidate.id,
         signalVersion: candidate.strategyVersion ?? ALGO_STRATEGY_CATALOG[candidate.strategyId].version,
         configurationFingerprint: strategyConfigFingerprint(state.config, candidate.strategyId),
@@ -1448,13 +1774,16 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
 
         const symCandidates = await detectCandidatesForSymbol(symbol, candles, source);
         const premiumSniperCandidates = await scanDualSideSniper(symbol, candles, source, date, monitoringOnly);
-        collected.push(...symCandidates, ...premiumSniperCandidates);
-        for (const candidate of [...symCandidates, ...premiumSniperCandidates]) {
+        const fundFlowCandidates = await scanFundFlowOppositePremium(symbol, candles, source, date, monitoringOnly);
+        collected.push(...symCandidates, ...premiumSniperCandidates, ...fundFlowCandidates);
+        for (const candidate of [...symCandidates, ...premiumSniperCandidates, ...fundFlowCandidates]) {
           if (localStore && workerLeaseToken) localStore.saveSignal(candidate as unknown as Record<string, unknown>, workerLeaseToken, candidate.strategyVersion ?? '1.0.0', candidate.confirmationStatus ?? 'CONFIRMED');
         }
 
         if (allowExecution && state.config.armed && open && state.profitLockedDate !== date) {
-          for (const cand of symCandidates.filter((c) => c.isFresh && c.strategyId !== 'sniper_dual_side')) {
+          // The Fund Flow Opposite Premium Sniper is an observation/research
+          // strategy in Phase 1. It must never create paper or broker orders.
+          for (const cand of symCandidates.filter((c) => c.isFresh && c.strategyId !== 'sniper_dual_side' && c.strategyId !== FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID)) {
             await executeCandidate(cand, true, open, date, minutes);
           }
         }
@@ -1515,6 +1844,8 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
   if (localStore) {
     const configuredWorkerInterval = Number(process.env.NIFTYDESK_WORKER_INTERVAL_MS ?? 15000);
     const workerIntervalMs = Number.isFinite(configuredWorkerInterval) ? Math.max(250, Math.min(15000, configuredWorkerInterval)) : 15000;
+    let recovering = false;
+    let nextRecoveryAt = 0;
     const workerTimer = setInterval(() => {
       if (!workerLeaseToken) {
         const recoveredLease = localStore.acquireFencedWorkerLease('niftydesk-algo-worker');
@@ -1536,9 +1867,15 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
       localStore.setWorkerHealth('niftydesk-algo-worker', process.pid, 'RUNNING', workerLeaseToken, {
         armed: state.config.armed,
         lastScanAt: state.lastScanAt,
-        broker: accessToken() ? 'configured' : 'disconnected',
+        broker: currentBrokerStatus(),
         marketOpen: marketWindow().open,
       });
+      if (monitoringSettings.enabled && !recovering && Date.now() >= nextRecoveryAt) {
+        recovering = true;
+        void recoverCandleGaps(localStore, workerLeaseToken, nowSeconds(), deps.getContractCandles)
+          .catch(() => { monitoringLastError = 'Historical candle recovery interrupted. Missing bars will be retried.'; })
+          .finally(() => { recovering = false; nextRecoveryAt = Date.now() + 60_000; });
+      }
       void runMonitoringTick();
       void runSnipperForecastTick();
       const marketMinutes = marketWindow().minutes;
@@ -1588,7 +1925,9 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
                 ? `NIFTYDESK — MARKET DATA INTERRUPTION\n${String(payload.reason ?? 'Broker market data is unavailable or stale.')}\nBroker-data observation is blocked. No orders or fills were created.`
                 : item.category === 'CONNECTION_RESTORED'
                   ? `NIFTYDESK — MARKET DATA RESTORED\n${String(payload.message ?? 'Fresh synchronized broker data is available again.')}\nObservation has resumed. No order or fill was created during the outage.`
-                  : `NIFTYDESK — CONFIRMED ${side || 'SNIPER'} SIGNAL\nStrategy: Dual-Side Sniper\nContract: ${String(payload.symbol ?? '')} ${String(payload.strike ?? '')} ${side}\nExpiry: ${String(payload.expiry ?? '')}\nSniper reference: ₹${String(payload.sniperLevel ?? 'n/a')} · Premium: ₹${String(payload.triggerPrice ?? 'n/a')}\nReason: ${String(payload.confirmationReason ?? payload.reason ?? item.category)}\nConfirmation: ${payload.confirmationTime ? formatIstDateTime(Number(payload.confirmationTime)) : 'n/a'}\nData source: ${String(payload.dataSource ?? 'LIVE_BROKER')}\nMode: OBSERVATION ONLY. No order has been placed.`;
+                  : payload.strategyId === FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID
+                    ? `NIFTYDESK — SNIPPER OBSERVATION\nStrategy: Fund Flow Opposite Premium Sniper\nSession: ${String(payload.sessionDate ?? '')}\nSetup: ${String(payload.setupId ?? '')}\nSide: ${side || 'n/a'}\nConfirmation time: ${payload.confirmationTime ? formatIstDateTime(Number(payload.confirmationTime)) : 'n/a'}\nObservation evidence: ${JSON.stringify(payload).slice(0, 1800)}\nObservation only — no order placed.`
+                    : `NIFTYDESK — CONFIRMED ${side || 'SNIPER'} SIGNAL\nStrategy: Dual-Side Sniper\nContract: ${String(payload.symbol ?? '')} ${String(payload.strike ?? '')} ${side}\nExpiry: ${String(payload.expiry ?? '')}\nSniper reference: ₹${String(payload.sniperLevel ?? 'n/a')} · Premium: ₹${String(payload.triggerPrice ?? 'n/a')}\nReason: ${String(payload.confirmationReason ?? payload.reason ?? item.category)}\nConfirmation: ${payload.confirmationTime ? formatIstDateTime(Number(payload.confirmationTime)) : 'n/a'}\nData source: ${String(payload.dataSource ?? 'LIVE_BROKER')}\nMode: OBSERVATION ONLY. No order has been placed.`;
         const result = await (deps.sendTelegram?.(message) ?? sendTelegramMessage(message));
         if (workerLeaseToken) localStore.finishNotification(item.eventId, result.ok, result.status, result.error ?? null, workerLeaseToken, result.retryAfterSeconds);
       })().catch((error) => { monitoringLastError = error instanceof Error ? error.message : 'Telegram dispatch failed.'; });
@@ -1651,6 +1990,25 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
     if (!workerLeaseOwned || !workerLeaseToken) { res.status(503).json({ error: 'The local worker lease is unavailable; monitoring controls are fenced.' }); return false; }
     return true;
   };
+  const dataHealthSessionDate = (requested?: string) => {
+    const today = istParts(new Date(nowSeconds() * 1000)).date;
+    if (requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested <= today) return requested;
+    const available = localStore!.recoveryDates(today);
+    return available[0] ?? today;
+  };
+  const expectedCompletedCandles = (sessionDate: string) => {
+    const sessionStart = Date.parse(`${sessionDate}T09:15:00+05:30`) / 1000;
+    const elapsed = nowSeconds() - sessionStart;
+    return sessionDate < istParts(new Date(nowSeconds() * 1000)).date ? 75 : Math.max(0, Math.min(75, Math.floor(elapsed / 300)));
+  };
+  const readDataHealth = (requested?: string): Record<string, any> => {
+    const sessionDate = dataHealthSessionDate(requested);
+    return {
+      ...localStore!.monitoringDataHealth(sessionDate, expectedCompletedCandles(sessionDate), nowSeconds()),
+      nextScheduledJob: nextMonitoringJob(new Date(nowSeconds() * 1000), monitoringSettings),
+      brokerStatus: currentBrokerStatus(),
+    };
+  };
   app.get('/api/automation/status', (req: Request, res: Response) => {
     if (!monitoringAuthorized(req, res)) return;
     const now = new Date(nowSeconds() * 1000);
@@ -1664,7 +2022,133 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
     const telegramCredentialsConfigured = Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim() && process.env.TELEGRAM_CHAT_ID?.trim());
     const lastTelegramDelivery = localStore!.notificationHistory(30).find((item) => item.category === 'TELEGRAM_TEST' || item.category === 'CONFIRMED' || item.category === 'DAILY_REPORT' || item.category === 'SNIPPER_FORECAST' || item.category === 'AUTHENTICATION_FAILURE' || item.category === 'CONNECTION_FAILURE' || item.category === 'CONNECTION_RESTORED') ?? null;
     const recentEvents = localStore!.latestMonitoringEvents(30);
-    res.set('Cache-Control', 'no-store').json({ ...health, enabled: monitoringSettings.enabled, nextScheduledTask: nextMonitoringJob(now, monitoringSettings), lastJob: lastCompletedTask, lastCompletedTask, lastJobExecution: persistedJob, lastError: monitoringLastError, recentErrors: recentEvents.filter((event) => ['CONNECTION_FAILURE', 'DATA_QUALITY_BLOCK', 'AUTHENTICATION_FAILURE'].includes(String(event.category))).slice(0, 8), tradingMode: state.config.mode, armed: state.config.armed, acceptAllSignals: state.config.acceptAllSignals, killSwitch: state.config.killSwitch, liveTradingEnabled: false, brokerConfigured: Boolean(accessToken()), brokerStatus: monitoringBrokerStatus, telegramConfigured: telegramCredentialsConfigured, telegramCredentialsConfigured, telegramTransportEnabled: process.env.TELEGRAM_ENABLED === 'true', telegramEnabled: monitoringSettings.telegramEnabled, telegramNotificationsEnabled: monitoringSettings.telegramEnabled, snipperForecastTelegramEnabled: monitoringSettings.snipperForecastTelegramEnabled, dailyReportsEnabled: monitoringSettings.dailyReportsEnabled, notificationCategories: monitoringSettings.notificationCategories, telegramConnectionStatus: !telegramCredentialsConfigured || process.env.TELEGRAM_ENABLED !== 'true' ? 'NOT_CONFIGURED_OR_DISABLED' : lastTelegramDelivery?.status === 'DELIVERED' ? 'VERIFIED_BY_DELIVERY' : lastTelegramDelivery?.status === 'FAILED' ? 'LAST_DELIVERY_FAILED' : 'CONFIGURED_NOT_VERIFIED', lastTelegramDelivery, notificationHistory: localStore!.notificationHistory(20), schedulerRunning: workerLeaseOwned && health.scheduler === 'RUNNING', workerHeartbeatAt: health.workerHeartbeatAt, todayConfirmedSignals: counts.confirmed, latestSignals: localStore!.latestMonitoringEvents(8), lastMarketDataAt, dataFreshness: lastMarketDataAt ? Math.max(0, nowSeconds() - lastMarketDataAt) : null, lastScanAt: state.lastScanAt, latestReport: localStore!.monitoringReport(today) ? today : null, reportHistory: localStore!.monitoringReportHistory(30), vercelUnavailable: Boolean(process.env.VERCEL) });
+    res.set('Cache-Control', 'no-store').json({ ...health, enabled: monitoringSettings.enabled, nextScheduledTask: nextMonitoringJob(now, monitoringSettings), lastJob: lastCompletedTask, lastCompletedTask, lastJobExecution: persistedJob, lastError: monitoringLastError, recentErrors: recentEvents.filter((event) => ['CONNECTION_FAILURE', 'DATA_QUALITY_BLOCK', 'AUTHENTICATION_FAILURE'].includes(String(event.category))).slice(0, 8), tradingMode: state.config.mode, armed: state.config.armed, acceptAllSignals: state.config.acceptAllSignals, killSwitch: state.config.killSwitch, liveTradingEnabled: false, brokerConfigured: Boolean(accessToken()), brokerStatus: currentBrokerStatus(), brokerSession: localStore!.loadBrokerSessionState(), telegramConfigured: telegramCredentialsConfigured, telegramCredentialsConfigured, telegramTransportEnabled: process.env.TELEGRAM_ENABLED === 'true', telegramEnabled: monitoringSettings.telegramEnabled, telegramNotificationsEnabled: monitoringSettings.telegramEnabled, snipperForecastTelegramEnabled: monitoringSettings.snipperForecastTelegramEnabled, dailyReportsEnabled: monitoringSettings.dailyReportsEnabled, notificationCategories: monitoringSettings.notificationCategories, telegramConnectionStatus: !telegramCredentialsConfigured || process.env.TELEGRAM_ENABLED !== 'true' ? 'NOT_CONFIGURED_OR_DISABLED' : lastTelegramDelivery?.status === 'DELIVERED' ? 'VERIFIED_BY_DELIVERY' : lastTelegramDelivery?.status === 'FAILED' ? 'LAST_DELIVERY_FAILED' : 'CONFIGURED_NOT_VERIFIED', lastTelegramDelivery, notificationHistory: localStore!.notificationHistory(20), schedulerRunning: workerLeaseOwned && health.scheduler === 'RUNNING', workerHeartbeatAt: health.workerHeartbeatAt, todayConfirmedSignals: counts.confirmed, latestSignals: localStore!.latestMonitoringEvents(8), strategyCounters: localStore!.monitoringStrategyCounters(today, FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID), lastMarketDataAt, dataFreshness: lastMarketDataAt ? Math.max(0, nowSeconds() - lastMarketDataAt) : null, lastScanAt: state.lastScanAt, latestReport: localStore!.monitoringReport(today) ? today : null, reportHistory: localStore!.monitoringReportHistory(30), vercelUnavailable: Boolean(process.env.VERCEL) });
+  });
+  app.get('/api/automation/data-health', (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    res.set('Cache-Control', 'no-store').json(readDataHealth(typeof req.query.date === 'string' ? req.query.date : undefined));
+  });
+  app.get('/api/strategy/fundflow-phase3', (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    const sessionDate = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+      ? req.query.date
+      : dataHealthSessionDate();
+    const preparation = localStore!.loadFundFlowPreparation(sessionDate) as any;
+    const pair = localStore!.monitoredContractPairs(sessionDate).find((item) => item.role === 'monitored');
+    if (!preparation || !pair) {
+      res.status(200).json({ sessionDate, status: 'UNAVAILABLE', reason: 'Persisted Fund Flow preparation or monitored contract mapping is unavailable.' });
+      return;
+    }
+    const start = Date.parse(`${sessionDate}T09:15:00+05:30`) / 1000;
+    const toCandle = (row: any): Candle => ({ time: Number(row.time), open: Number(row.open), high: Number(row.high), low: Number(row.low), close: Number(row.close), volume: Number(row.volume ?? 0) });
+    const spot = localStore!.monitoringCandles(sessionDate, pair.underlyingKey, start).map(toCandle);
+    const monitoredCe = localStore!.monitoringCandles(sessionDate, pair.ceKey, start).map(toCandle);
+    const monitoredPe = localStore!.monitoringCandles(sessionDate, pair.peKey, start).map(toCandle);
+    const mode = req.query.mode === 'AGGRESSIVE' || req.query.mode === 'CONSERVATIVE' ? req.query.mode : 'BALANCED';
+    const completedCandleTimes = new Set(spot.map((bar) => bar.time));
+    const evaluation = evaluateFundFlowOppositePremium({ preparation, spot, monitoredCe, monitoredPe, confirmationMode: mode, completedCandleTimes, levelRegistry: buildFundFlowLevelRegistry(preparation, spot.at(-1)?.close ?? preparation.fundFlow) });
+    const report = runFundFlowReplayLab({ preparation, evaluation, spot, monitoredCe, monitoredPe, config: { stopModel: req.query.stopModel as any, targetModel: req.query.targetModel as any, lotSize: Number(req.query.lotSize) > 0 ? Number(req.query.lotSize) : 65 } });
+    res.set('Cache-Control', 'no-store').json({ ...report, persistedLedger: localStore!.loadFundFlowOpportunityLedger(sessionDate) });
+  });
+  app.get('/api/research/fundflow/sessions', (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    const through = istParts(new Date(nowSeconds() * 1000)).date;
+    const dates = localStore!.recoveryDates(through);
+    const sessions = dates.map((sessionDate) => {
+      const preparation = localStore!.loadFundFlowPreparation(sessionDate) as any;
+      const pair = localStore!.monitoredContractPairs(sessionDate).find((item) => item.role === 'monitored');
+      const start = Date.parse(`${sessionDate}T09:15:00+05:30`) / 1000;
+      const actual = (key: string | undefined) => key ? localStore!.monitoringCandles(sessionDate, key, start).filter((row) => ACTUAL_OPTION_DATA_SOURCES.has(String(row.source))).map((row) => ({ time: Number(row.time), open: Number(row.open), high: Number(row.high), low: Number(row.low), close: Number(row.close), volume: Number(row.volume ?? 0), source: String(row.source) })) : [];
+      const spot = actual(pair?.underlyingKey); const ce = actual(pair?.ceKey); const pe = actual(pair?.peKey);
+      const mapping = pair ? { spot: pair.underlyingKey, ce: pair.ceKey, pe: pair.peKey, expiry: pair.expiry, strike: pair.strike, lotSize: Number((pair.metadata.ce as any)?.lot_size ?? 0), tickSize: Number((pair.metadata.ce as any)?.tick_size ?? 0) } : null;
+      const regime = preparation ? classifyResearchRegime(spot, Number(preparation.previousClose)) : null;
+      return auditFundFlowResearchSession({ sessionDate, previousSessionDate: preparation?.inputDate ?? null, expectedCandles: 75, preparation, mapping, spot, ce, pe, sources: [...new Set([...spot, ...ce, ...pe].map((row) => String((row as any).source ?? '')))].filter(Boolean), regime });
+    });
+    res.set('Cache-Control', 'no-store').json({ strategyId: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID, strategyVersion: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_VERSION, researchVersion: '6.0.0', sessions, completeSessions: sessions.filter((item) => item.status === 'COMPLETE').length, targetSessions: { initial: 20, extended: 60, longTerm: 120 } });
+  });
+  app.get('/api/research/fundflow/runs', (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    res.set('Cache-Control', 'no-store').json({ runs: localStore!.fundFlowResearchRuns(20) });
+  });
+  app.get('/api/research/fundflow/runs/:runId', (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    const run = localStore!.fundFlowResearchRun(String(req.params.runId));
+    if (!run) { res.status(404).json({ error: 'Research run not found.' }); return; }
+    if (req.query.format === 'csv') { res.type('text/csv').send(researchCsv(run as any)); return; }
+    res.set('Cache-Control', 'no-store').json(run);
+  });
+  app.post('/api/research/fundflow/run', (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    const requested = Array.isArray(req.body?.sessionDates) ? req.body.sessionDates.filter((date: unknown): date is string => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) : [];
+    const through = istParts(new Date(nowSeconds() * 1000)).date;
+    const dates = (requested.length ? requested : localStore!.recoveryDates(through)).sort();
+    const sessions: Array<{ audit: ReturnType<typeof auditFundFlowResearchSession>; preparation: any; spot: Candle[]; ce: Candle[]; pe: Candle[] }> = [];
+    for (const sessionDate of dates) {
+      const preparation = localStore!.loadFundFlowPreparation(sessionDate) as any;
+      const pair = localStore!.monitoredContractPairs(sessionDate).find((item) => item.role === 'monitored');
+      const start = Date.parse(`${sessionDate}T09:15:00+05:30`) / 1000;
+      const actual = (key: string | undefined) => key ? localStore!.monitoringCandles(sessionDate, key, start).filter((row) => ACTUAL_OPTION_DATA_SOURCES.has(String(row.source))).map((row) => ({ time: Number(row.time), open: Number(row.open), high: Number(row.high), low: Number(row.low), close: Number(row.close), volume: Number(row.volume ?? 0), source: String(row.source) })) : [];
+      const spot = actual(pair?.underlyingKey); const ce = actual(pair?.ceKey); const pe = actual(pair?.peKey);
+      const mapping = pair ? { spot: pair.underlyingKey, ce: pair.ceKey, pe: pair.peKey, expiry: pair.expiry, strike: pair.strike, lotSize: Number((pair.metadata.ce as any)?.lot_size ?? 0), tickSize: Number((pair.metadata.ce as any)?.tick_size ?? 0) } : null;
+      const regime = preparation ? classifyResearchRegime(spot, Number(preparation.previousClose)) : null;
+      const audit = auditFundFlowResearchSession({ sessionDate, previousSessionDate: preparation?.inputDate ?? null, expectedCandles: 75, preparation, mapping, spot, ce, pe, sources: [...new Set([...spot, ...ce, ...pe].map((row) => String((row as any).source ?? '')))].filter(Boolean), regime });
+      sessions.push({ audit, preparation, spot, ce, pe });
+    }
+    if (!sessions.length) { res.status(409).json({ error: 'No persisted historical sessions are available for actual option research.' }); return; }
+    const runId = `research-${Date.now()}-${randomUUID().slice(0, 8)}`;
+    const config = (req.body?.config && typeof req.body.config === 'object' ? req.body.config : {}) as Partial<FundFlowResearchConfig>;
+    const datasetVersion = createHash('sha256').update(JSON.stringify(sessions.map((session) => ({ date: session.audit.sessionDate, counts: session.audit.counts, mapping: session.audit.mapping, sources: session.audit.sources })))).digest('hex').slice(0, 16);
+    try {
+      const run = runFundFlowResearch({ runId, datasetVersion, sessions, config });
+      localStore!.saveFundFlowResearchRun(runId, run as unknown as Record<string, unknown>, workerLeaseToken!);
+      res.status(201).json(run);
+    } catch (error) { res.status(500).json({ error: error instanceof Error ? error.message : 'Research run failed.' }); }
+  });
+  app.get('/api/automation/recovery/:jobId', (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    const job = localStore!.latestAutomationJob('candle_recovery');
+    if (!job || String(job.jobKey) !== String(req.params.jobId)) { res.status(404).json({ error: 'Recovery job not found.' }); return; }
+    res.set('Cache-Control', 'no-store').json({ ...job, dataHealth: readDataHealth(typeof req.query.date === 'string' ? req.query.date : undefined) });
+  });
+  app.post('/api/automation/recover-missing', async (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    const existing = localStore!.latestAutomationJob('candle_recovery');
+    if (manualRecoveryRunning || (existing?.status === 'RUNNING' && (!existing.claimUntil || Date.parse(String(existing.claimUntil)) > Date.now()))) {
+      res.status(409).json({ status: 'RUNNING', jobId: existing?.jobKey ?? null, message: 'A recovery job is already running.' });
+      return;
+    }
+    const jobId = `manual-recovery:${randomUUID()}`;
+    if (!localStore!.claimMonitoringJob(jobId, 'candle_recovery', new Date(nowSeconds() * 1000).toISOString(), workerLeaseToken!, 10 * 60 * 1000)) {
+      res.status(409).json({ status: 'RUNNING', jobId, message: 'A recovery job is already running.' });
+      return;
+    }
+    const requestedDate = typeof req.body?.sessionDate === 'string' ? req.body.sessionDate : typeof req.query.date === 'string' ? req.query.date : undefined;
+    const before = readDataHealth(requestedDate);
+    manualRecoveryRunning = true;
+    res.status(202).json({ status: 'PENDING', jobId, before });
+    void (async () => {
+      try {
+        const targetDate = requestedDate ?? dataHealthSessionDate();
+        const mapping = localStore!.monitoredContractPairs(targetDate).some((item) => item.role === 'monitored')
+          ? null
+          : await reconstructFundFlowMappingForSession(targetDate);
+        if (mapping && !mapping.ok) throw new Error(mapping.reason);
+        const result = await recoverCandleGaps(localStore!, workerLeaseToken!, nowSeconds(), deps.getContractCandles, undefined, targetDate);
+        const after = readDataHealth(requestedDate);
+        const beforeSync = typeof before.synchronizedCandles === 'number' ? Number(before.synchronizedCandles) : 0;
+        const afterSync = typeof after.synchronizedCandles === 'number' ? Number(after.synchronizedCandles) : 0;
+        const hasGaps = Object.values((after.instruments ?? {}) as Record<string, { missing?: unknown }>).some((item) => Array.isArray(item.missing) && item.missing.length > 0);
+        const madeProgress = afterSync > beforeSync || JSON.stringify(before.collected) !== JSON.stringify(after.collected);
+        const unmapped = !after.monitoredInstruments;
+        const status = unmapped ? 'FAILED' : madeProgress && !hasGaps ? 'COMPLETED' : madeProgress ? 'PARTIALLY_RECOVERED' : !hasGaps ? 'NO_GAPS_FOUND' : 'FAILED';
+        const errors = unmapped ? ['No persisted monitored contract mapping exists for the requested session.'] : status === 'FAILED' ? ['No missing candles were recovered. Broker data may be unavailable.'] : [];
+        localStore!.completeMonitoringJob(jobId, status, { before, after, result, mapping, errors }, status === 'FAILED' ? errors[0] : null, workerLeaseToken!);
+      } catch (error) {
+        const after = readDataHealth(requestedDate);
+        const message = error instanceof Error ? error.message : 'Historical recovery failed.';
+        try { localStore!.completeMonitoringJob(jobId, 'FAILED', { before, after, errors: [message] }, message, workerLeaseToken!); } catch { /* fencing prevents stale completion */ }
+      } finally { manualRecoveryRunning = false; }
+    })();
   });
   app.post('/api/automation/snipper-forecast/refresh', async (req: Request, res: Response) => {
     if (!monitoringAuthorized(req, res)) return;
@@ -1764,6 +2248,87 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
   app.get('/api/algo/signals', (_req: Request, res: Response) => {
     res.set('Cache-Control', 'no-store');
     res.json({ source: localStore ? 'sqlite' : 'unavailable', signals: localStore?.listSignals(500) ?? [] });
+  });
+
+  // Phase 4 canonical execution read model. Orders, positions and performance
+  // are deliberately separate from historical/research signal records.
+  app.get('/api/algo/execution/orders', (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    res.set('Cache-Control', 'no-store').json({ source: 'sqlite', orders: localStore?.listCanonicalOrders(1000) ?? [] });
+  });
+  app.get('/api/algo/execution/positions', (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    res.set('Cache-Control', 'no-store').json({ source: 'sqlite', positions: localStore?.listCanonicalPositions(1000) ?? [] });
+  });
+  app.get('/api/algo/execution/performance', (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    res.set('Cache-Control', 'no-store').json(localStore?.canonicalPerformance() ?? { source: 'unavailable' });
+  });
+  app.post('/api/algo/execution/manual-paper', (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    if (!localStore || !workerLeaseToken) { res.status(503).json({ error: 'Durable paper execution is unavailable.' }); return; }
+    const body = (req.body ?? {}) as Partial<ExecutionOrderRequest> & { contractLabel?: string; expiryDate?: string };
+    const requestedDataSource = String(body.dataSource ?? '');
+    const quoteTime = Number((body as Record<string, unknown>).quoteTime ?? (body as Record<string, unknown>).lastTickAt ?? 0);
+    const request: ExecutionOrderRequest = {
+      idempotencyKey: String(body.idempotencyKey ?? `manual-${randomUUID()}`),
+      signalId: String(body.signalId ?? `manual:${String(body.idempotencyKey ?? '')}`),
+      strategyId: String(body.strategyId ?? 'manual_option_chain'),
+      mode: 'MANUAL_PAPER',
+      symbol: String(body.symbol ?? ''),
+      tradingSymbol: String(body.tradingSymbol ?? body.contractLabel ?? ''),
+      instrumentKey: String(body.instrumentKey ?? ''),
+      optionType: body.optionType === 'PE' ? 'PE' : 'CE',
+      strike: Number(body.strike),
+      expiry: String(body.expiry ?? body.expiryDate ?? ''),
+      side: 'BUY',
+      quantity: Number(body.quantity),
+      lots: Number(body.lots),
+      lotSize: Number(body.lotSize),
+      requestedPrice: Number(body.requestedPrice ?? body.fillPrice),
+      fillPrice: Number(body.fillPrice),
+      createdAt: Number(body.createdAt ?? nowSeconds()),
+      source: 'MANUAL',
+      dataSource: requestedDataSource === 'UPSTOX_LIVE' ? 'UPSTOX_LIVE' : 'UNAVAILABLE',
+    };
+    const invalid = validatePaperOrder(request);
+    if (invalid) { res.status(400).json({ error: invalid }); return; }
+    const quoteFresh = request.dataSource === 'UPSTOX_LIVE' && Number.isFinite(quoteTime)
+      && Math.abs(Date.now() / 1000 - quoteTime) <= 2;
+    const executionGate = evaluateExecutionGate({
+      mode: 'MANUAL_PAPER',
+      armed: state.config.armed,
+      killSwitch: state.config.killSwitch,
+      liveTradingEnabled: false,
+      dataFresh: quoteFresh,
+      exactContract: VALID_OPTION_INSTRUMENT_KEY.test(request.instrumentKey) && Boolean(request.expiry),
+      quantity: request.quantity,
+      lotSize: request.lotSize,
+    });
+    if (!executionGate.allowed) { res.status(409).json({ error: executionGate.reason, executionMode: 'MANUAL_PAPER' }); return; }
+    try {
+      const order = localStore.createCanonicalPaperOrder(request, workerLeaseToken, 0);
+      res.status(201).json({ ok: true, order, executionMode: 'MANUAL_PAPER' });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Paper order could not be committed.' });
+    }
+  });
+
+  app.get('/api/algo/fundflow/status', (_req: Request, res: Response) => {
+    const requested = typeof _req.query.date === 'string' ? _req.query.date : marketWindow().date;
+    const record = deps.getSnipperRecords().find((row) => row.symbol === 'NIFTY50' && row.date === requested && row.sessionStatus !== 'holiday');
+    const preparation = record?.inputDate && record.expiry
+      ? buildFundFlowPreparation({ symbol: 'NIFTY50', sessionDate: record.date, inputDate: record.inputDate, previousClose: record.close, referenceCePremium: record.ce, referencePePremium: record.pe, expiry: record.expiry, monitoredStrike: record.fundFlow, source: 'UPSTOX_HISTORICAL_CANDLES' })
+      : null;
+    res.set('Cache-Control', 'no-store').json({
+      strategyId: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_ID,
+      strategyVersion: FUNDFLOW_OPPOSITE_PREMIUM_SNIPER_VERSION,
+      preparation,
+      persistedPreparation: localStore?.loadFundFlowPreparation(requested) ?? null,
+      mappings: localStore?.monitoredContractPairs(requested).filter((item) => item.role === 'reference' || item.role === 'monitored') ?? [],
+      safety: { mode: state.config.mode, armed: state.config.armed, killSwitch: state.config.killSwitch, acceptAllSignals: state.config.acceptAllSignals, liveTradingEnabled: false, ordersCreated: 0, fillsCreated: 0 },
+      note: 'Phase 1 is observation-only. A detected setup is recorded with full predicates and levels; it does not create an order or fill.',
+    });
   });
 
   app.post('/api/algo/config', async (req: Request, res: Response) => {
@@ -2005,8 +2570,35 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
     }
     const qty = opt.lotSize * riskDecision.approvedLots;
     const entryOpt = round2(opt.askPrice + Math.abs(state.config.slippagePoints) * ATM_OPTION_DELTA);
-    const pos: AlgoPosition = {
-      id: `sim-${randomUUID().slice(0, 8)}`,
+    if (!localStore || !workerLeaseToken) {
+      res.status(503).json({ error: 'Durable paper execution is unavailable.' });
+      return;
+    }
+    const canonicalOrder = localStore.createCanonicalPaperOrder({
+      idempotencyKey: createHash('sha256').update(`manual-sim:${candidate.id}`).digest('hex'),
+      signalId: candidate.id,
+      strategyId: candidate.strategyId,
+      mode: 'MANUAL_PAPER',
+      symbol: candidate.symbol,
+      tradingSymbol: opt.tradingSymbol,
+      instrumentKey: opt.instrumentKey ?? '',
+      optionType: candidate.optionType,
+      strike: opt.strike,
+      expiry: opt.expiry ?? date,
+      side: 'BUY',
+      quantity: qty,
+      lots: riskDecision.approvedLots,
+      lotSize: opt.lotSize,
+      requestedPrice: opt.askPrice,
+      fillPrice: entryOpt,
+      createdAt: Math.floor(Date.now() / 1000),
+      source: 'MANUAL',
+      dataSource: 'UPSTOX_LIVE',
+    }, workerLeaseToken, 0);
+    const pos: AlgoPosition & { provenance?: string; orderId?: string } = {
+      id: String(canonicalOrder.positionId),
+      orderId: String(canonicalOrder.orderId),
+      provenance: 'PHASE4_COORDINATOR',
       signalId: candidate.id,
       signalVersion: candidate.strategyVersion ?? ALGO_STRATEGY_CATALOG[candidate.strategyId].version,
       configurationFingerprint: strategyConfigFingerprint(state.config, candidate.strategyId),

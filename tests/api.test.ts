@@ -37,6 +37,8 @@ test('hosted API routes respond with JSON and fail closed without mutating recor
     for (const route of ['/upstox/funds', '/upstox/positions', '/upstox/connect', '/upstox/callback', '/algo/status']) {
       assert.equal((await fetch(`${base}/api${route}`)).status, 503, route);
     }
+    assert.equal((await fetch(`${base}/api/automation/data-health`)).status, 503);
+    assert.equal((await fetch(`${base}/api/automation/recover-missing`, { method: 'POST' })).status, 503);
     assert.equal((await fetch(`${base}/api/snipper/records`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '[]' })).status, 503);
     const missing = await fetch(`${base}/api/does-not-exist`);
     assert.equal(missing.status, 404); assert.match(missing.headers.get('content-type')!, /json/);

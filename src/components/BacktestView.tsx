@@ -9,6 +9,8 @@ import type {
 import { formatInr, formatIstDateTime, formatPrice } from '../engine/indicators';
 import { EquityChart } from './EquityChart';
 import { downloadTradesCsv } from '../utils/csv';
+import { FundFlowPhase3Panel } from './FundFlowPhase3Panel';
+import { FundFlowResearchPanel } from './FundFlowResearchPanel';
 
 interface BacktestViewProps {
   symbol: string;
@@ -148,6 +150,9 @@ export function BacktestView({
       <div className="rounded-xl border border-[#F6D98A] bg-[#FFF8E8] px-5 py-4 text-xs text-[#7A5600]">
         Research only: strategy performance here has no independent out-of-sample validation. It does not qualify a strategy for automatic activation. The option-estimate view scales price movement by 0.52Δ and subtracts full per-trade brokerage; it is not an actual option OHLC backtest.
       </div>
+
+      <FundFlowPhase3Panel />
+      <FundFlowResearchPanel />
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-px bg-[#ECEDF0] border border-[#ECEDF0] rounded-xl overflow-hidden">

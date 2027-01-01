@@ -168,7 +168,7 @@ export interface PositionState {
   momentumDownBars: number;
 }
 
-const ENTRY_TYPES = new Set(['SNIPER_BREAKOUT', 'SNIPER_RECLAIM', 'SNIPER_SUPPORT_BOUNCE', 'SNIPER_BEAR_TRAP', 'MOMENTUM_TRANSFER']);
+const ENTRY_TYPES = new Set(['SNIPER_BREAKOUT', 'SNIPER_RECLAIM', 'SNIPER_SUPPORT_BOUNCE', 'SNIPER_RESISTANCE_REJECTION', 'SNIPER_BEAR_TRAP', 'MOMENTUM_TRANSFER']);
 const IST_OFFSET_SECONDS = 19800;
 const sessionKey = (seconds: number) => new Date((seconds + IST_OFFSET_SECONDS) * 1000).toISOString().slice(0, 10);
 
@@ -480,7 +480,9 @@ export function manageSniperPositions(result: SniperEngineResult, config: Positi
       if (config.reversalPolicy === 'EXIT_ON_CONFIRMED_REVERSAL' || config.reversalPolicy === 'EXIT_AND_REEVALUATE') scheduledExit = { reason: 'OPPOSITE_REVERSAL', signal: opposite };
     }
     const explicitOwnInvalidation = result.signals.some((signal) => signal.optionType === activePosition.side && signal.type === 'SNIPER_INVALIDATED' && signal.barIndex === index);
-    const closeLostSniper = candle.close < activePosition.signal.sniperLevel;
+    const closeLostSniper = activePosition.signal.levelSource === 'underlying'
+      ? bar.underlying.close < activePosition.signal.sniperLevel
+      : candle.close < activePosition.signal.sniperLevel;
     if (config.reversalPolicy === 'EXIT_ON_OWN_INVALIDATION' && (explicitOwnInvalidation || closeLostSniper)) {
       const event = { kind: 'INVALIDATION' as const, time: completedAt, price: candle.close, reason: explicitOwnInvalidation ? 'Own SNIPER setup invalidation signal confirmed.' : 'Completed premium close lost the setup SNIPER level.' };
       activePosition.events.push(event); events.push(event); scheduledExit = { reason: 'OWN_INVALIDATION' };

@@ -15,7 +15,7 @@
     "maxTradesPerDay": 4,
     "maxDailyLossRs": 5000,
     "dailyProfitLockRs": 2000,
-    "acceptAllSignals": true,
+    "acceptAllSignals": false,
     "candleCloseConfirm": true,
     "slBufferPts": 5,
     "cooldownBarsAfterSl": 3,
@@ -130,112 +130,2004 @@
   ],
   "logs": [
     {
-      "id": "da105545-79e6-4145-8478-4e0cdb315b30",
-      "time": 1798555104,
+      "id": "74f06676-29fd-4de2-a5f9-d620b02099c3",
+      "time": 1798705359,
       "level": "skip",
       "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
     },
     {
-      "id": "f6e15def-d8d5-426f-bd6e-e8ade6d9b513",
-      "time": 1798554674,
+      "id": "c96e0fd2-0c9a-46c7-8054-958f2f486e11",
+      "time": 1798705344,
       "level": "skip",
       "symbol": "NIFTY50",
       "strategyId": "sniper_dual_side",
       "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
     },
     {
-      "id": "56914df5-ef75-4f90-852a-336c54729224",
-      "time": 1798554255,
-      "level": "info",
-      "message": "Updated config: PAPER mode · NIFTY50, BANKNIFTY · VWAP ORB, Sniper · 5m"
-    },
-    {
-      "id": "8665aeda-ddbb-49aa-9b43-c850ab10d44d",
-      "time": 1798554160,
-      "level": "info",
-      "message": "Updated config: PAPER mode · NIFTY50, BANKNIFTY · VWAP ORB, Sniper · 5m"
-    },
-    {
-      "id": "20dea6b1-838b-4384-b9d1-24535d9b2fd5",
-      "time": 1798519796,
-      "level": "info",
-      "message": "PAPER AUTO-TRADING ARMED · Daily target already reached; no more entries today. Scanner resumes next session."
-    },
-    {
-      "id": "1f9ccf8e-d8b4-414d-81e2-7cc57aebfee7",
-      "time": 1798519683,
-      "level": "risk",
-      "message": "PROFIT LOCKED · Daily target ₹2000 reached (P&L ₹2085.45). Trading locked for today to protect gains."
-    },
-    {
-      "id": "51fbf8d1-eb72-4ba5-b750-c654f41f2b75",
-      "time": 1798519683,
-      "level": "info",
-      "message": "PAPER AUTO-TRADING ARMED · Watching NIFTY50, BANKNIFTY using live quotes/candles (no real money)."
-    },
-    {
-      "id": "89dcb6c8-2364-41a2-8fb2-75de07e75c10",
-      "time": 1798516827,
-      "level": "risk",
-      "message": "PROFIT LOCKED · Daily target ₹2000 reached (P&L ₹2085.45). Trading locked for today to protect gains."
-    },
-    {
-      "id": "465621c7-4218-4f25-b5a0-9a828489ae0b",
-      "time": 1798516827,
-      "level": "trade",
+      "id": "eb8f455c-4139-465a-8075-f5ca1fbb057f",
+      "time": 1798705328,
+      "level": "skip",
       "symbol": "NIFTY50",
-      "strategyId": "sniper",
-      "message": "PAPER EXIT · NIFTY50 CE (Sniper) closed via profit lock at spot 25348.8 · Net +₹1018.35"
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
     },
     {
-      "id": "7db60c60-ed67-4802-b205-435d5f19150d",
-      "time": 1798516827,
-      "level": "trade",
-      "symbol": "BANKNIFTY",
-      "strategyId": "sniper",
-      "message": "PAPER EXIT · BANKNIFTY CE (Sniper) closed via profit lock at spot 63261.7 · Net +₹1067.10"
-    },
-    {
-      "id": "962c73fc-ec3f-4fdf-b478-be644ebf5184",
-      "time": 1798516631,
-      "level": "trade",
-      "symbol": "BANKNIFTY",
-      "strategyId": "sniper",
-      "message": "PAPER BUY · BANKNIFTY 63200 CE (SIM) ×30 at ₹291.19 (Sniper) · Spot SL 63097.81 / Target 63369.74"
-    },
-    {
-      "id": "a1186976-dba8-46ab-a1b6-12c4c9ff4642",
-      "time": 1798516631,
-      "level": "trade",
+      "id": "710ded2c-9ec6-4a85-9214-a5eb4deb5fce",
+      "time": 1798705314,
+      "level": "skip",
       "symbol": "NIFTY50",
-      "strategyId": "sniper",
-      "message": "PAPER BUY · NIFTY50 25300 CE (SIM) ×65 at ₹106.85 (Sniper) · Spot SL 25283.01 / Target 25381.69"
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
     },
     {
-      "id": "f0aa5f14-02ef-4a51-b066-e5e05a85e643",
-      "time": 1798513011,
-      "level": "info",
-      "message": "PAPER AUTO-TRADING ARMED · Waiting for the regular market session. Live execution remains off."
+      "id": "f389194a-8550-428b-ae46-a0e325dd80ae",
+      "time": 1798705299,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
     },
     {
-      "id": "7588fef3-1d96-41db-a51a-7a5dd1a1f47d",
-      "time": 1798208871,
-      "level": "risk",
-      "message": "KILL SWITCH · All automated entries stopped across Algo Desk and 5m Pair Watch. Existing broker positions remain in Upstox."
+      "id": "ce91e560-ab10-45fa-b9b9-0dcb000f5275",
+      "time": 1798705284,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
     },
     {
-      "id": "8d3f527a-3f6d-4d1a-af19-ac0d7987930e",
-      "time": 1798208871,
-      "level": "info",
-      "message": "Manual scan completed: Market closed · Scanned latest real candles across 2 indices (8 recent signals ready to review)."
+      "id": "da17285b-2c5c-4469-9bf4-fd4c380624cb",
+      "time": 1798705268,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
     },
     {
-      "id": "92ce1e93-8154-4481-ba29-06b3c9490469",
-      "time": 1798208855,
-      "level": "info",
-      "message": "Algo engine initialized in Paper Mode (safe dry-run). Run a scan or deploy a strategy from Backtest."
+      "id": "a986c159-2648-42b7-9a15-d009b2effbcf",
+      "time": 1798705253,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "0d1e51b9-cac6-496a-8ab8-5592da561f4f",
+      "time": 1798705238,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "e9711c92-3f6b-4528-bc23-0b23458bc4a9",
+      "time": 1798705224,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "bf56be14-4ce2-4884-b731-d42181ae570e",
+      "time": 1798705208,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "0be8511c-e11f-45e1-b96b-e3e95b7b0895",
+      "time": 1798705194,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "036fdbc2-d4da-4bef-bfa3-5aefd9a1fbe9",
+      "time": 1798705178,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "22901a57-daa2-4616-b7ff-79f570f619a3",
+      "time": 1798705164,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "4ea7ae71-3eb7-4716-ad97-c7024968d4f0",
+      "time": 1798705148,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "65d7d4ae-29e5-48b7-bfe6-0176983c1dc4",
+      "time": 1798705133,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "b434713d-7bed-428e-a3a7-2a5f5ffe1c38",
+      "time": 1798705118,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "d6ee6b13-4964-405e-a533-dc99dd9054f6",
+      "time": 1798705103,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a6ee2774-866b-4aac-86d3-054c5303a4f4",
+      "time": 1798705088,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "e8c35ef5-137c-47b3-8e89-f621d6cc9b87",
+      "time": 1798705074,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "e02ebbdc-c396-4c2d-92b4-01c522eba7fb",
+      "time": 1798705058,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "f4384368-6035-436e-9767-bf2ad1b6ac6a",
+      "time": 1798705044,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "17c6f1d9-a7d2-44e7-93a9-a96e299fdd3f",
+      "time": 1798705029,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a7390e55-fb44-485b-a9d0-bf65714778f0",
+      "time": 1798704984,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a24e8a4a-0f67-4bfd-a40e-43bc5bd558b8",
+      "time": 1798704968,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "cdb80206-18cd-4c91-b295-85f5cf780b3c",
+      "time": 1798704954,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "2556c298-6f8c-4e7d-9164-b17859f1e209",
+      "time": 1798704938,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "460b4ce8-eed2-45a5-aabc-f1fc36fd5aa2",
+      "time": 1798704924,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "43e6b1e3-dbac-4078-a9eb-f648e4791630",
+      "time": 1798704908,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "e008d8f7-06d7-4502-b320-8e8815225b0e",
+      "time": 1798704893,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a8c8b516-d75e-4ac5-ad5a-2c5dba09dbc9",
+      "time": 1798704878,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "eb79b837-1820-4cbe-93cd-fab4c01a5bca",
+      "time": 1798704863,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "259b5135-c327-4b64-b92f-6c5262d0fcbd",
+      "time": 1798704848,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "c2947da2-f313-4373-9570-fc52041f113b",
+      "time": 1798704833,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "2ce7880a-99c6-4c8c-b751-ff6a24bd39ef",
+      "time": 1798704818,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "99d1849a-a143-4dec-9025-10231ff26b22",
+      "time": 1798704804,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "99d0261e-f8e0-4118-b7ae-6526601f37f2",
+      "time": 1798704788,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "eb77a361-ca8a-42ae-985f-0a6c21d9cd3f",
+      "time": 1798704773,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "777fd4d2-ec58-4ebc-9ba9-ad234126f761",
+      "time": 1798704758,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "2de832bf-59a1-4d7d-87cc-73564b370b32",
+      "time": 1798704743,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "c6bad3b8-d6f8-47bc-b940-826fba1886b9",
+      "time": 1798704728,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "e7737a06-59a5-4185-89fa-7ea876867840",
+      "time": 1798704713,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "c7c8166f-baa5-4ed3-a0b6-36c3ba2d22fb",
+      "time": 1798704698,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "0c44f9dc-3988-4aa5-94d5-24b0b7d8adfa",
+      "time": 1798704683,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "b220eeb6-aaf9-4687-b205-c11140aa8558",
+      "time": 1798704668,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "4f445c8e-f5a6-488c-bf6a-b1f91b332284",
+      "time": 1798704653,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "ce810163-93bf-4321-8d09-cbfcaaa8933e",
+      "time": 1798704638,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "1d5f15dd-2468-4c17-b518-a37b466496f3",
+      "time": 1798704623,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "aa792762-16cc-49ae-9cc7-483c738fd0ab",
+      "time": 1798704608,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "ba5699cd-66bc-4c64-9a05-e1b7c29ca001",
+      "time": 1798704593,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "ce1f6102-882f-4c35-858b-be6a5e1fcddb",
+      "time": 1798704578,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "6dc6d45a-6c36-4ae2-8870-4084ff2ae992",
+      "time": 1798704563,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "8d33fbfd-8b90-49d8-9227-bc724c406931",
+      "time": 1798704548,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "5699ee5e-56d2-411f-aa8c-b629a45da040",
+      "time": 1798704533,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "d4646866-897d-4ae4-a802-9f5b46135f56",
+      "time": 1798704518,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "bca06525-5b04-43e6-af34-efa813538ba5",
+      "time": 1798704503,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "b98e33d3-412d-4206-84e4-a0aac16bb513",
+      "time": 1798704488,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "5f9fd1e6-666a-4908-9984-7ab631d62537",
+      "time": 1798704474,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "931cab4d-8b1a-41bf-b2da-a1ed086645dc",
+      "time": 1798704458,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "65803752-3cbd-4ae9-acb8-a30fe99eff2a",
+      "time": 1798704443,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "625ca704-a638-4f94-a759-3127bff7d8b1",
+      "time": 1798704428,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "0ab6fade-fa74-4a97-808c-ae33c830b564",
+      "time": 1798704413,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "911eaa34-45db-424b-ad4a-312074ebc32d",
+      "time": 1798704398,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "f3ca7ae1-5843-4b4d-9158-080a0918c223",
+      "time": 1798704383,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "65440ea2-70b8-4891-9d82-b82dd3c10839",
+      "time": 1798704368,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "d430b1a8-8356-4f48-ab41-92023418d84c",
+      "time": 1798704353,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "6c2d6057-7b7e-43ea-9e1d-e569bde2fce4",
+      "time": 1798704338,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "312ea77b-1a33-4773-8690-d04f4a03e607",
+      "time": 1798704323,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "5dece4f3-4a37-4fc3-a985-9ebca3627702",
+      "time": 1798704308,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "6beae08e-74ac-46f8-a5de-399520e4f9a9",
+      "time": 1798704293,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "5c27ea8a-765e-4da9-bf79-13dae72e02d0",
+      "time": 1798704278,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "09aff19e-f0ae-4c5d-b15d-f5590ae77570",
+      "time": 1798704263,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "93b6ac80-c1d8-4a32-8589-431ccdd01f1e",
+      "time": 1798704248,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "7c0e525c-7ae4-4aa8-8c4c-30a69bca2636",
+      "time": 1798704233,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "ef11b79b-77a9-4255-a1e3-e49d6cf5ae4f",
+      "time": 1798704218,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "7b201406-e193-4fec-b2d2-dbe0a2c8f699",
+      "time": 1798704203,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "32c68e4b-5a2d-4136-a8eb-b9aabba10b5f",
+      "time": 1798704188,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "d310e9e7-2202-4bb9-a78c-7442a57189ab",
+      "time": 1798704174,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "98e1c833-8b53-4553-8a9b-a536d0ba305b",
+      "time": 1798704158,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "9d4b2dbd-977b-406c-939c-0c82fd0bb520",
+      "time": 1798704144,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "09355852-375d-489b-b388-f9a6992f01b6",
+      "time": 1798704128,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a9c1b665-2835-411d-bea5-e32228c7a709",
+      "time": 1798704113,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "c098990c-5f96-4665-82f3-c9a111a24e8d",
+      "time": 1798704098,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "50980d74-6a04-4140-9902-98691e773af0",
+      "time": 1798704083,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "398061de-6b5b-48ca-be73-297ade548304",
+      "time": 1798704068,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "c605d5a4-ce30-4d3d-a5a6-9e0d6d9ce419",
+      "time": 1798704053,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "618b4ea9-ff34-46ba-a75e-bd940c895e02",
+      "time": 1798704038,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "8a950832-c246-4a9d-bd91-16b9199a8b81",
+      "time": 1798704023,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "4a0077d4-e352-4f74-be2f-029d622e2c49",
+      "time": 1798704008,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "6aeb4775-7997-48f6-9e38-68ae6fe1ad8e",
+      "time": 1798703993,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "77d03d54-02ef-4bc8-ab17-c4c022666ef3",
+      "time": 1798703978,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "c4540e39-eaa3-4a2e-a46d-72755d9ee9ab",
+      "time": 1798703963,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "5cd271d7-9009-48e0-9bd2-ee4073d80116",
+      "time": 1798703948,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "7a7b9d8b-2e4c-4f07-8562-f6fdd27210d7",
+      "time": 1798703933,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "374f338d-feae-41ee-854b-a155197daf21",
+      "time": 1798703905,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "cabe071c-a499-43eb-8f08-c44beb13a429",
+      "time": 1798703890,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "28ff4213-757e-4dd0-8b12-18d3f137ebaa",
+      "time": 1798703875,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "8082db12-3ccc-4ee8-9f5d-8510bf4810ff",
+      "time": 1798703860,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "3ee0fc06-a13f-4385-8e14-4c2681a64b54",
+      "time": 1798703845,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "59dc3186-d5f8-41ef-b0f4-6624a2e23124",
+      "time": 1798703830,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "2f6e6fd2-5319-454e-abb3-5286ef3d6b17",
+      "time": 1798703815,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "b6277b18-6f7f-4d69-9662-8bbd53be571a",
+      "time": 1798703800,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "8387d148-b789-49e2-8333-e4406ae5aea4",
+      "time": 1798703785,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "34969353-62a2-4d27-bb9d-463c7aff6b65",
+      "time": 1798703770,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "24faddca-d3dd-4736-bf49-7eb90f657b6e",
+      "time": 1798703755,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "50739a4f-149e-4ab9-bfa5-d07b364d6842",
+      "time": 1798703740,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "323747a5-1b02-4833-90be-d189b593c244",
+      "time": 1798703725,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "ccb71684-bab5-4c01-88d7-b14bc36f63e5",
+      "time": 1798703710,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "4a0c63bc-e69c-49dc-adc2-62cd1ef6b70b",
+      "time": 1798703695,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a0bac579-0611-4608-8402-e1615e8c5ce7",
+      "time": 1798703680,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "73737297-4604-40f7-a342-5df95585fdd4",
+      "time": 1798703665,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "737df2bf-328c-4456-bedb-a2030f08e98e",
+      "time": 1798703649,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "06ef4956-1867-4d6f-bb5f-59567cd84343",
+      "time": 1798703635,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "76892dc4-96a8-4539-8c8a-b4b09e8402de",
+      "time": 1798703619,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "acb3ea08-f368-4834-a6a0-d254edb35fbc",
+      "time": 1798703604,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "396312e3-b881-4762-83d8-7fa45f82b22e",
+      "time": 1798703589,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "d651575f-0365-472a-89a7-3fbd7be8b7e5",
+      "time": 1798703574,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "48bb739f-075d-417a-b8cd-02fea518b44d",
+      "time": 1798703559,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "9a5a8f9f-b49d-4a51-b465-ccbf412a7042",
+      "time": 1798703545,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "1b1c3758-2273-4b86-b0b2-1e3960f61954",
+      "time": 1798703530,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "6aebf052-f90d-46e1-af17-10339561e0e2",
+      "time": 1798703515,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "0b18a452-5c1a-45fd-8dbd-f9763c950370",
+      "time": 1798703499,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "4cabdde6-bf0e-4b1e-9a1a-4ece896cb26c",
+      "time": 1798703485,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "76c4ebdb-fb9a-4f29-a0de-46dcd955c5ff",
+      "time": 1798703470,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a8d555fc-d881-4c3b-88af-f9217664a0f8",
+      "time": 1798703455,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "b50e11f2-498f-4b03-b8ff-0c03ce6915ea",
+      "time": 1798703440,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "64ba4ce9-930d-4c7d-bbac-b0ff9e704535",
+      "time": 1798703425,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "c31fce53-84c7-4cc7-82a5-00fee9cbe41c",
+      "time": 1798703410,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "0e3803ac-5dc6-4fc2-aac6-49ea08c9ad23",
+      "time": 1798703395,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a89764f8-2809-489b-b143-01d2aaccf96e",
+      "time": 1798703380,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "87c8eaf0-0eec-4129-99c0-f4128e94bb2d",
+      "time": 1798703364,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "ba98680a-1eae-4549-9d9e-77c9c68b2a7c",
+      "time": 1798703349,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "bdad7bb0-a4c7-4558-82d8-9ce298c6d746",
+      "time": 1798703335,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "50d8e0b5-3b91-46cc-9922-179558d0b86a",
+      "time": 1798703320,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "8632b6d3-7e71-4e62-a410-ed66e4c4a5f0",
+      "time": 1798703305,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "97d50ab1-8e38-410a-92d8-8bcf4ab25957",
+      "time": 1798703290,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "07caebba-5e83-4d7a-ab75-aee4cb1a37a8",
+      "time": 1798703275,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "46913542-b9b2-4acd-82ba-036d877c9ee1",
+      "time": 1798703259,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "34a73e0c-d6ba-4069-a5f1-98d39c8fa05d",
+      "time": 1798703245,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "1dd87e08-ec06-4fd9-a5e8-1f9e026a50c0",
+      "time": 1798703229,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "1dda65d4-5225-4eaa-980c-1d91883e4af4",
+      "time": 1798703214,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "91982d4f-a54a-4f6d-8252-0546c3349162",
+      "time": 1798703199,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "56094048-1ea0-4c78-9699-f6aa5aea7f72",
+      "time": 1798703185,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "1b4a2ea1-1c46-4ecd-9077-28399938ea56",
+      "time": 1798703169,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "6ded5c9f-a4f3-461c-87de-cef9349bcd82",
+      "time": 1798703155,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "2da98b35-f5b9-4be7-9a90-8d7276a0e61c",
+      "time": 1798703139,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "024d777f-dec5-4db2-a86f-dfcdf9bd2102",
+      "time": 1798703124,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "c8f6ca50-d969-40ec-aee8-c66bdc16d8e7",
+      "time": 1798703109,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "ac8d1f0b-a5f8-4b79-826a-fb6b4c7d6ca0",
+      "time": 1798703094,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "79c25834-40d5-4b1b-a9cc-311ba92124d5",
+      "time": 1798703079,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "cfc07c73-5ccf-4f85-86d5-462e093cced3",
+      "time": 1798703064,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "0743559a-fa34-4681-abaa-5b6ecd325d86",
+      "time": 1798703049,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "441f8f32-ed93-4868-9ac3-8bef71bfa346",
+      "time": 1798703034,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "2b4b23b7-ef56-45a4-929a-206d266f69c8",
+      "time": 1798703019,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "d6efd977-4518-408a-b9f9-647b99c001d0",
+      "time": 1798703004,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a16e6992-2f2a-4369-8247-1ae83c62c0b9",
+      "time": 1798702989,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "ace9fc0c-8e57-4ef0-81e9-47b95105e991",
+      "time": 1798702974,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "60df3e2e-61b7-44b5-8943-c9c6488c3cc7",
+      "time": 1798702960,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "6686c92c-8bd4-469e-860f-f885b2a12a3b",
+      "time": 1798702944,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "305e8c20-72ae-4584-8785-b32d17f7d953",
+      "time": 1798702929,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "56e9fc2a-72c3-4635-87c2-c415f27a03d5",
+      "time": 1798702914,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "c2be4186-0d9d-464f-9efc-dfe15db6d757",
+      "time": 1798702899,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "e5a0ebc9-7a0d-49c2-a93f-493c40a9a81d",
+      "time": 1798702884,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "82150aec-c57f-4ccb-bbfb-cd6c24cddd9d",
+      "time": 1798702869,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "9e32db3c-b0dd-4921-8d46-196c95d05baf",
+      "time": 1798702855,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "f01e316a-e1c0-4dc1-94a3-87c612d56b40",
+      "time": 1798702840,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "92db02ce-c7af-4323-9cd6-818bdfddd6a8",
+      "time": 1798702824,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "4471b970-13c6-4700-9a00-6d12f843d3fe",
+      "time": 1798702809,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "86a742bc-3dcc-4b28-a70d-2c832dac12f7",
+      "time": 1798702794,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "e87db1e9-0ce7-42e1-b3be-c93305f51e1f",
+      "time": 1798702779,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "c9ce3d59-6428-4ba3-877d-412dd2f84837",
+      "time": 1798702764,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "e585c47f-a4de-480d-8771-659601b29ab2",
+      "time": 1798702749,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "db0149e0-56f2-4ba6-9602-a220c0d3bce9",
+      "time": 1798702735,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "536b2e3d-63fc-41b8-b464-0de438ec69db",
+      "time": 1798702719,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "7f5a34de-8f4e-48a5-9b78-443cdddb2683",
+      "time": 1798702704,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "6e0b56fe-d8d1-4d29-ad1b-79336878f125",
+      "time": 1798702689,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "91f3870e-ef60-40e8-844f-13377b21c5b8",
+      "time": 1798702674,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "9b07cd51-c7ef-44f8-bd6c-460cb51721e9",
+      "time": 1798702659,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "80c65f92-381c-42bd-bd67-25fa097bdab2",
+      "time": 1798702644,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "399177c5-9759-4dc5-8570-38e2c82a5c8b",
+      "time": 1798702629,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "8fa6264f-0967-4608-85d8-9ffdd4cf6980",
+      "time": 1798702620,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "ae64b363-757e-4496-a583-d7bc1f76cdda",
+      "time": 1798702329,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "da6e41ec-9646-4102-9d49-bec454a95d4b",
+      "time": 1798702314,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "8fe9d29f-dce2-4f9c-9214-776f1b41a870",
+      "time": 1798702299,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "fe678ddb-982b-4f36-b0d4-87307fb9e52c",
+      "time": 1798702284,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "93011341-9031-47cd-9ce9-d14f271a4f05",
+      "time": 1798702269,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a49be308-7f84-4963-b103-5bc2b8107385",
+      "time": 1798702254,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "df93b845-1319-4eea-9577-f539e35cb534",
+      "time": 1798702239,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "e680196f-f846-4a57-af75-afdd457d39bd",
+      "time": 1798702224,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "6f4fdb16-f6df-4809-bd14-b52ce375ac8a",
+      "time": 1798702209,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "fd3f8830-a655-48a4-9a9b-0ee6edcc2ebb",
+      "time": 1798702194,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "3febb8e4-c657-4b40-86bc-b564f86f1309",
+      "time": 1798702179,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "12589c90-5829-42e9-bf52-23655506cfb7",
+      "time": 1798702164,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "39187cd5-5f67-4dd0-a4be-a9c3ffe28779",
+      "time": 1798702149,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "c7e218d3-e79b-4075-929a-c525b3347d4f",
+      "time": 1798702134,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "e289cab4-78db-4602-ad95-11b77ef2bba4",
+      "time": 1798702120,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "3f9ad25e-f296-4482-ae1d-7d9bdba441b4",
+      "time": 1798702104,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "050ee998-4034-482b-85ea-b57625a82187",
+      "time": 1798702062,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "5a122546-8d9c-420b-9346-b405271eb55f",
+      "time": 1798702047,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "55d6b914-bb93-4111-be37-fb5fd737ee88",
+      "time": 1798702032,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "b019da98-f7bb-43f4-9d27-a727f5bcd12c",
+      "time": 1798702017,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "548bd77f-734d-43b6-9514-6e6dc0627b3d",
+      "time": 1798702002,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "9fc83e2f-623b-42e9-b5d6-4b17276a8ec5",
+      "time": 1798701987,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "10361cda-a9c7-4a5b-ba82-a5ba4070557f",
+      "time": 1798701972,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "136fbb99-ce45-4227-8363-6c492aa3783f",
+      "time": 1798701957,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "21a5f9c4-2a0f-4ee6-aee5-ecfe04be6c11",
+      "time": 1798701942,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "0d854e0b-8bbe-40a9-8d18-3ca721359b78",
+      "time": 1798701927,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "537e9f81-8cd0-4f2b-a291-340b9620e76f",
+      "time": 1798701912,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "d77dc1fe-3a13-4383-8217-f18b6a33714e",
+      "time": 1798701897,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "bc527226-4374-4e67-a969-7fe71eb27ac9",
+      "time": 1798701882,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "275562a6-ad62-4e95-840a-c3381aa6c6ae",
+      "time": 1798701867,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "3f7fe813-08ac-49eb-9f80-7326b97d25ff",
+      "time": 1798701852,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "44345a67-8efb-4030-8a7e-f7c97a9ee8e1",
+      "time": 1798701837,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "3c7a4226-de71-4678-8554-731498702d4c",
+      "time": 1798701822,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "cc444ba5-f938-4606-8ee0-9281fa6ee4cc",
+      "time": 1798701807,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "725eec53-d779-480a-a2b2-38c0206a79dc",
+      "time": 1798701792,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "132da7f9-ff58-4f2e-b8e1-b861761600fe",
+      "time": 1798701777,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "f6fa3dc6-826c-4899-865a-03f2db541500",
+      "time": 1798701762,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a927eff1-ace6-458d-85c7-e57fa3c95e7f",
+      "time": 1798701747,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "4d60ea0b-c615-4024-b486-d138acaeb1f2",
+      "time": 1798701732,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "4c3bd594-9ab8-416f-9d7c-9211a1a9951a",
+      "time": 1798701717,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "77a9fa3c-0f50-464e-897d-d24e2736c8ed",
+      "time": 1798701702,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "2a6ccad7-80e8-4816-adf7-02fdf843785b",
+      "time": 1798701687,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a58bf7b7-627d-47f2-8b4c-472dbd3295f2",
+      "time": 1798701672,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "dd6c28ae-9146-4804-bc5a-22baaff53e51",
+      "time": 1798701657,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "e47167ed-2eb1-42c1-b8b0-8a9eadc2126f",
+      "time": 1798701642,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "6666741d-47cf-4e89-8f22-7a85dc6a3bc1",
+      "time": 1798701627,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "ea8636cb-dafc-40e6-8ebb-9c4734ba4b21",
+      "time": 1798701612,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "e1281779-9466-4ad1-b779-3b2ab031f625",
+      "time": 1798701597,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "17c263f7-ce5e-411c-88fd-95554ffe0ee3",
+      "time": 1798701582,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "37d0690a-3a9e-4665-9c15-3417d60075aa",
+      "time": 1798701567,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "2e36c957-c3ce-4672-9d36-c2cca4bb830d",
+      "time": 1798701552,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "a3e6524e-543c-4cf4-9a8e-c898aa64362a",
+      "time": 1798701537,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "dbdb4b52-8aff-4343-b796-1606913e2014",
+      "time": 1798701522,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "6f03c748-c2d1-4d00-bf29-e9b412e02c01",
+      "time": 1798701507,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "1688fdfc-d6fe-4a00-a1f0-f92b4a3739a6",
+      "time": 1798701492,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "1c97d514-859b-4566-917d-f5018a7e6242",
+      "time": 1798701477,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "3e1c5a9c-7cd8-47b2-a254-42da0752cfee",
+      "time": 1798701462,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "2fa7db1e-71be-47ed-8914-5d9bce49d174",
+      "time": 1798701447,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "715b7c11-5f59-4230-bb0b-b23c9ef2076d",
+      "time": 1798701432,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "81949d1f-91fb-46da-9623-044516633eac",
+      "time": 1798701417,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "80bd5625-22b6-405f-b2ca-4666cc922649",
+      "time": 1798701402,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "6bcef61e-f6aa-497a-9b31-b87d5e0cfbc2",
+      "time": 1798701387,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "9d1dd855-eb0d-48a6-9ac6-6e14e389a3b4",
+      "time": 1798701372,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "269e7944-1053-4541-b14e-a788f8a48421",
+      "time": 1798701357,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "18a38a6a-90b9-4797-984d-daf379e4351a",
+      "time": 1798701342,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "4b53a22c-5879-4f12-bc5b-1c8dfb6fd327",
+      "time": 1798701327,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "79937031-b81b-46f5-9e34-32f7336d3e6f",
+      "time": 1798701312,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "5a1b16b9-0495-42b8-a8c2-61ab20d702dc",
+      "time": 1798701297,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
+    },
+    {
+      "id": "499d449f-a243-4145-af75-c122ebbfbc84",
+      "time": 1798701282,
+      "level": "skip",
+      "symbol": "NIFTY50",
+      "strategyId": "sniper_dual_side",
+      "message": "Dual-Side Sniper blocked: Upstox read-only authentication has not been validated for this worker session; monitoring remains blocked."
     }
   ],
   "processedSignalIds": [
@@ -245,6 +2137,6 @@
   "riskHaltedDate": null,
   "sniperManagerStates": {},
   "profitLockedDate": "2026-12-29",
-  "lastScanAt": 1798555104,
-  "lastScanNote": "Market closed · Scanned latest real candles across 2 indices (8 recent signals ready to review)."
+  "lastScanAt": 1798712409,
+  "lastScanNote": "Market closed · Scanned latest real candles across 2 indices (0 recent signals ready to review)."
 }

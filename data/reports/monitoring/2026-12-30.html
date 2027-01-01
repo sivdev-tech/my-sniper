@@ -1,0 +1,90 @@
+<!doctype html><html><head><meta charset="utf-8"><title>NiftyDesk observation report</title></head><body><h1>NiftyDesk observation report</h1><p>Observation only. No orders or fills were created.</p><pre>{
+  "version": 2,
+  "generatedAt": "2026-12-30T13:11:53.000Z",
+  "sessionDate": "2026-12-30",
+  "market": {
+    "status": "TRADING_DAY",
+    "source": "LIVE_BROKER",
+    "complete": false,
+    "missingCandles": 75,
+    "interruptions": 2,
+    "dataStats": {
+      "expectedBars": 75,
+      "synchronizedBars": 0,
+      "spotBars": 167,
+      "missingSynchronizedBars": 75,
+      "bySide": {
+        "CE": 667,
+        "PE": 667,
+        "SPOT": 334
+      },
+      "complete": false
+    }
+  },
+  "strategies": {
+    "observedProvisionalOpportunities": 0,
+    "observedConfirmedOpportunities": 1,
+    "invalidatedOpportunities": 0,
+    "ceSignals": 0,
+    "peSignals": 1,
+    "categories": {
+      "SNIPPER_FORECAST": 1,
+      "TELEGRAM_TEST": 1,
+      "CONFIRMED": 1,
+      "CONNECTION_FAILURE": 2
+    },
+    "meanConfirmationDelaySeconds": 300
+  },
+  "outcomes": {
+    "observedTargetTouches": 0,
+    "observedStopTouches": 0,
+    "unresolved": 1,
+    "ambiguousIntrabar": 0,
+    "mfePoints": 6.8,
+    "maePoints": 12.15,
+    "dataSufficient": true
+  },
+  "hypotheticalPerformance": null,
+  "actualPaperFills": null,
+  "liveTrades": null,
+  "connectionFailures": 2,
+  "system": {
+    "monitoringOnly": true,
+    "runtime": {
+      "session": {
+        "status": "FINALIZED",
+        "started_at": "2026-12-30T04:32:39.930Z",
+        "ended_at": "2026-12-30T13:11:23.655Z"
+      },
+      "worker": {
+        "status": "RUNNING",
+        "heartbeat_at": "2026-12-30T13:11:53.654Z",
+        "payload_json": "{\"armed\":false,\"lastScanAt\":1798636298,\"broker\":\"configured\",\"marketOpen\":false}"
+      },
+      "notificationDelivery": {
+        "DELIVERED": 3,
+        "PENDING": 2
+      }
+    },
+    "dataFreshness": {
+      "expectedBars": 75,
+      "synchronizedBars": 0,
+      "spotBars": 167,
+      "missingSynchronizedBars": 75,
+      "bySide": {
+        "CE": 667,
+        "PE": 667,
+        "SPOT": 334
+      },
+      "complete": false
+    }
+  },
+  "eventCount": 5,
+  "safety": {
+    "mode": "paper",
+    "armed": false,
+    "killSwitch": true,
+    "monitoringOnly": true
+  },
+  "note": "Observed strategy events only. Outcomes and hypothetical P&amp;L are null where validated post-signal market observations are unavailable. No order or fill was created."
+}</pre></body></html>

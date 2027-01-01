@@ -6,6 +6,7 @@ import { mountAlgoEngine } from './algoEngine';
 import { fetchMarketNewsSentiment } from './newsService';
 import dotenv from 'dotenv';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
@@ -13,6 +14,7 @@ import {
   clearAuthCookies,
   isAppAuthenticated,
   isAppConfigured,
+  isRequestAuthorized,
   safetyMiddleware,
   setSessionCookie,
   setUpstoxTokenCookie,
@@ -42,12 +44,17 @@ import {
 } from './src/engine/giftNifty';
 import { earliestTradableOptionDate, snipperForecastTargetDate } from './src/engine/marketSession';
 import { aggregateSessionCandles, verifiedOptionSessionClose } from './src/engine/sessionCandles';
+import { UpstoxMarketFeed } from './src/engine/upstoxMarketFeed';
+import { LocalTradingStore, type BrokerSessionState } from './src/engine/localStore';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const envFilePath = path.join(__dirname, '.env');
+const configuredEnvFilePath = process.env.NIFTYDESK_ENV_FILE?.trim();
+const userEnvFilePath = path.join(homedir(), '.config', 'niftydesk', 'niftydesk.env');
+const envFilePath = configuredEnvFilePath
+  || (!process.env.VERCEL && existsSync(userEnvFilePath) ? userEnvFilePath : path.join(__dirname, '.env'));
 const snipperDbPath = [path.join(__dirname, 'data', 'snipper-records.json'), path.join(process.cwd(), 'data', 'snipper-records.json')].find((p) => existsSync(p)) ?? path.join(__dirname, 'data', 'snipper-records.json');
 const giftNiftySnapshotsPath = [path.join(__dirname, 'data', 'gift-nifty-snapshots.json'), path.join(process.cwd(), 'data', 'gift-nifty-snapshots.json')].find((p) => existsSync(p)) ?? path.join(__dirname, 'data', 'gift-nifty-snapshots.json');
 const marketArchiveDir = path.join(__dirname, 'data', 'historical', 'archive');
@@ -428,7 +435,8 @@ async function fetchUpstoxSeries(
   interval: TimeframeId,
   range: RangeId,
   accessToken: string,
-  baseVolScale = 2000
+  baseVolScale = 2000,
+  recoveryDate?: string
 ): Promise<{ candles: Candle[]; volumeEstimated: boolean } | null> {
   const now = new Date();
   const requestedDays = VALID_RANGES[range];
@@ -450,15 +458,15 @@ async function fetchUpstoxSeries(
       : requestedDays;
 
   const fromDate = new Date(now.getTime() - lookbackDays * 86400 * 1000);
-  const toStr = formatIsoDate(now);
-  const fromStr = formatIsoDate(fromDate);
+  const toStr = recoveryDate ?? formatIsoDate(now);
+  const fromStr = recoveryDate ?? formatIsoDate(fromDate);
   const encKey = encodeURIComponent(instrumentKey);
 
   const histUrl = `https://api.upstox.com/v2/historical-candle/${encKey}/${encodeURIComponent(
     upstoxUnit
   )}/${encodeURIComponent(toStr)}/${encodeURIComponent(fromStr)}`;
   const intraUrl =
-    interval === '1d'
+    interval === '1d' || (recoveryDate && recoveryDate !== formatIsoDate(now))
       ? null
       : `https://api.upstox.com/v2/historical-candle/intraday/${encKey}/${encodeURIComponent(upstoxUnit)}`;
 
@@ -486,6 +494,10 @@ async function fetchUpstoxSeries(
 
   if (interval === '5m' && upstoxUnit === '1minute') {
     sorted = aggregateSessionCandles(sorted, 5);
+    if (recoveryDate) {
+      sorted = sorted.filter(bar => [0, 60, 120, 180, 240].every(offset => byTime.has(bar.time + offset)));
+      return { candles: sorted, volumeEstimated: false };
+    }
   } else if (interval === '15m' && upstoxUnit === '1minute') {
     sorted = aggregateSessionCandles(sorted, 15);
   } else if (interval === '1h' && upstoxUnit === '30minute') {
@@ -831,6 +843,24 @@ export async function createApp() {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
   app.use('/api', safetyMiddleware);
+  const sharedBrokerStore = process.env.VERCEL ? null : new LocalTradingStore(path.join(__dirname, 'data'));
+  const canonicalBrokerStatus = (status: string) => status === 'AUTH_INVALID' ? 'TOKEN_EXPIRED'
+    : status.startsWith('AUTH_HTTP_429') ? 'RATE_LIMITED'
+      : status === 'AUTH_UNAVAILABLE' ? 'DISCONNECTED'
+        : status;
+  const persistBrokerSession = (status: BrokerSessionState['status'], verified: boolean, details: Partial<BrokerSessionState> = {}) => {
+    sharedBrokerStore?.saveBrokerSessionState({
+      provider: 'upstox',
+      status,
+      canonicalStatus: canonicalBrokerStatus(status),
+      verified,
+      checkedAt: new Date().toISOString(),
+      verifiedAt: verified ? new Date().toISOString() : details.verifiedAt ?? null,
+      ...details,
+    });
+  };
+  const brokerSession = () => sharedBrokerStore?.loadBrokerSessionState() ?? null;
+  const verifiedAccessToken = () => brokerSession()?.status === 'AUTHENTICATED' ? process.env.UPSTOX_ACCESS_TOKEN?.trim() ?? '' : '';
 
   const loginAttempts = new Map<string, { count: number; resetAt: number }>();
   app.get('/api/auth/session', (req: Request, res: Response) => {
@@ -961,7 +991,8 @@ export async function createApp() {
     expiry: string,
     ceStrike: number,
     peStrike: number,
-    inputDate: string
+    inputDate: string,
+    monitoredStrike?: number
   ) => {
     const url = `https://api.upstox.com/v2/option/chain?instrument_key=${encodeURIComponent(cfg.upstoxInstrumentKey)}&expiry_date=${encodeURIComponent(expiry)}`;
     const controller = new AbortController();
@@ -988,6 +1019,8 @@ export async function createApp() {
     const rows = payload.data ?? [];
     const callKey = rows.find((row) => row.strike_price === ceStrike)?.call_options?.instrument_key;
     const putKey = rows.find((row) => row.strike_price === peStrike)?.put_options?.instrument_key;
+    const monitoredCeKey = monitoredStrike == null ? undefined : rows.find((row) => row.strike_price === monitoredStrike)?.call_options?.instrument_key;
+    const monitoredPeKey = monitoredStrike == null ? undefined : rows.find((row) => row.strike_price === monitoredStrike)?.put_options?.instrument_key;
     const segment = cfg.id === 'SENSEX' ? 'BSE_FO|' : 'NSE_FO|';
     if (!callKey?.startsWith(segment) || !putKey?.startsWith(segment)) {
       throw new Error(`Verified ${expiry} CE/PE contract keys are unavailable at ${ceStrike}/${peStrike}.`);
@@ -1001,13 +1034,16 @@ export async function createApp() {
     if (ce === null || pe === null) {
       throw new Error(`Verified ${inputDate} closing-session CE/PE candles are unavailable at ${ceStrike}/${peStrike}.`);
     }
-    return { ce, pe };
+    if (monitoredStrike != null && (!monitoredCeKey?.startsWith(segment) || !monitoredPeKey?.startsWith(segment))) {
+      throw new Error(`Verified ${expiry} monitored CE/PE contract keys are unavailable at ${monitoredStrike}.`);
+    }
+    return { ce, pe, ceInstrumentKey: callKey, peInstrumentKey: putKey, monitoredCeInstrumentKey: monitoredCeKey, monitoredPeInstrumentKey: monitoredPeKey };
   };
 
   const runSnipperAutomation = async (): Promise<{
     status: 'READY' | 'PARTIAL' | 'BLOCKED';
     targetDate: string | null;
-    records: Array<{ symbol: string; date: string; inputDate: string; expiry?: string; close?: number; fundFlow: number; ceStrike: number; peStrike: number; ce: number; pe: number; sniper: number }>;
+    records: Array<{ symbol: string; date: string; inputDate: string; expiry?: string; close?: number; fundFlow: number; ceStrike: number; peStrike: number; ce: number; pe: number; sniper: number; referenceCeInstrumentKey?: string; referencePeInstrumentKey?: string; monitoredCeInstrumentKey?: string; monitoredPeInstrumentKey?: string }>;
     errors: string[];
   }> => {
     if (process.env.VERCEL || snipperAutomationRunning) return { status: 'BLOCKED', targetDate: null, records: [], errors: ['Local worker unavailable or forecast already running.'] };
@@ -1018,11 +1054,11 @@ export async function createApp() {
     snipperAutomationStatus.lastStatus = null;
     const errors: string[] = [];
     const generated: string[] = [];
-    const prepared: Array<{ symbol: string; date: string; inputDate: string; expiry?: string; close?: number; fundFlow: number; ceStrike: number; peStrike: number; ce: number; pe: number; sniper: number }> = [];
+    const prepared: Array<{ symbol: string; date: string; inputDate: string; expiry?: string; close?: number; fundFlow: number; ceStrike: number; peStrike: number; ce: number; pe: number; sniper: number; referenceCeInstrumentKey?: string; referencePeInstrumentKey?: string; monitoredCeInstrumentKey?: string; monitoredPeInstrumentKey?: string }> = [];
     const today = getIstDateKey(Math.floor(Date.now() / 1000));
     const expectedTargetDate = snipperForecastTargetDate(new Date());
     try {
-      const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+      const token = verifiedAccessToken();
       if (!token || /^(your_access_token|replace|changeme|xxx)/i.test(token)) {
         throw new Error('Upstox session is unavailable or expired. Reconnect before verified closing prices can be used.');
       }
@@ -1047,7 +1083,7 @@ export async function createApp() {
             throw new Error(contract?.error ?? 'Upstox did not provide a current option expiry.');
           }
           const premiums = await getVerifiedOptionCloses(
-            cfg, token, contract.nearestExpiry, levels.ceStrike, levels.peStrike, input.date
+            cfg, token, contract.nearestExpiry, levels.ceStrike, levels.peStrike, input.date, levels.fundFlow
           );
           const verifiedRecord: SnipperRecord = {
             id,
@@ -1071,7 +1107,7 @@ export async function createApp() {
             const matchesVerified = existing.inputDate === input.date && existing.close === verifiedRecord.close && existing.expiry === verifiedRecord.expiry && existing.premiumSource === verifiedRecord.premiumSource && existing.fundFlow === verifiedRecord.fundFlow && existing.ceStrike === verifiedRecord.ceStrike && existing.peStrike === verifiedRecord.peStrike && existing.ce === verifiedRecord.ce && existing.pe === verifiedRecord.pe;
             if (matchesVerified) {
               const sniper = deriveSnipperRecord(existing).sniper;
-              prepared.push({ symbol, date, inputDate: input.date, expiry: existing.expiry, close: existing.close, fundFlow: existing.fundFlow, ceStrike: existing.ceStrike, peStrike: existing.peStrike, ce: existing.ce, pe: existing.pe, sniper });
+              prepared.push({ symbol, date, inputDate: input.date, expiry: existing.expiry, close: existing.close, fundFlow: existing.fundFlow, ceStrike: existing.ceStrike, peStrike: existing.peStrike, ce: existing.ce, pe: existing.pe, sniper, referenceCeInstrumentKey: premiums.ceInstrumentKey, referencePeInstrumentKey: premiums.peInstrumentKey, monitoredCeInstrumentKey: premiums.monitoredCeInstrumentKey, monitoredPeInstrumentKey: premiums.monitoredPeInstrumentKey });
               continue;
             }
             const auditDir = path.join(__dirname, 'data', 'audit', 'snipper-forecast-revisions');
@@ -1080,13 +1116,13 @@ export async function createApp() {
             snipperRecords = snipperRecords.map((record) => record.id === id ? verifiedRecord : record);
             writeSnipperDatabase(snipperRecords);
             generated.push(id);
-            prepared.push({ symbol, date, inputDate: input.date, expiry: verifiedRecord.expiry, close: verifiedRecord.close, fundFlow: verifiedRecord.fundFlow, ceStrike: verifiedRecord.ceStrike, peStrike: verifiedRecord.peStrike, ce: verifiedRecord.ce, pe: verifiedRecord.pe, sniper: deriveSnipperRecord(verifiedRecord).sniper });
+            prepared.push({ symbol, date, inputDate: input.date, expiry: verifiedRecord.expiry, close: verifiedRecord.close, fundFlow: verifiedRecord.fundFlow, ceStrike: verifiedRecord.ceStrike, peStrike: verifiedRecord.peStrike, ce: verifiedRecord.ce, pe: verifiedRecord.pe, sniper: deriveSnipperRecord(verifiedRecord).sniper, referenceCeInstrumentKey: premiums.ceInstrumentKey, referencePeInstrumentKey: premiums.peInstrumentKey, monitoredCeInstrumentKey: premiums.monitoredCeInstrumentKey, monitoredPeInstrumentKey: premiums.monitoredPeInstrumentKey });
             continue;
           }
           snipperRecords = [...snipperRecords, verifiedRecord].sort((a, b) => a.date.localeCompare(b.date) || a.symbol.localeCompare(b.symbol));
           writeSnipperDatabase(snipperRecords);
           generated.push(id);
-          prepared.push({ symbol, date, inputDate: input.date, expiry: verifiedRecord.expiry, close: verifiedRecord.close, fundFlow: verifiedRecord.fundFlow, ceStrike: verifiedRecord.ceStrike, peStrike: verifiedRecord.peStrike, ce: verifiedRecord.ce, pe: verifiedRecord.pe, sniper: deriveSnipperRecord(verifiedRecord).sniper });
+          prepared.push({ symbol, date, inputDate: input.date, expiry: verifiedRecord.expiry, close: verifiedRecord.close, fundFlow: verifiedRecord.fundFlow, ceStrike: verifiedRecord.ceStrike, peStrike: verifiedRecord.peStrike, ce: verifiedRecord.ce, pe: verifiedRecord.pe, sniper: deriveSnipperRecord(verifiedRecord).sniper, referenceCeInstrumentKey: premiums.ceInstrumentKey, referencePeInstrumentKey: premiums.peInstrumentKey, monitoredCeInstrumentKey: premiums.monitoredCeInstrumentKey, monitoredPeInstrumentKey: premiums.monitoredPeInstrumentKey });
         } catch (error) {
           errors.push(`${symbol}: ${error instanceof Error ? error.message : 'record generation failed'}`);
         }
@@ -1115,7 +1151,7 @@ export async function createApp() {
   let giftCaptureRunning = false;
 
   const fetchGiftNiftyQuote = async () => {
-    const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    const token = verifiedAccessToken();
     if (!token || /^(your_access_token|replace|changeme|xxx)/i.test(token)) {
       throw new Error('Connect Upstox to load GIFT Nifty market data.');
     }
@@ -1227,12 +1263,16 @@ export async function createApp() {
     timer.unref();
   }
 
+  // Keep one broker market stream in the Node process. Browser tabs consume
+  // compact local SSE updates from this cache instead of opening broker feeds.
+  const marketFeed = new UpstoxMarketFeed(() => verifiedAccessToken());
+
   mountAlgoEngine(app, {
     symbols: SYMBOLS,
     dataDirectory: path.join(__dirname, 'data'),
     getCandles: async (sym, interval) => {
       const cfg = SYMBOLS[sym];
-      const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+      const token = verifiedAccessToken();
       const scale = cfg.id === 'BANKNIFTY' ? 1400 : 2000;
       if (token) {
         const upstox = await fetchUpstoxSeries(cfg.upstoxInstrumentKey, interval, '5d', token, scale);
@@ -1248,7 +1288,7 @@ export async function createApp() {
     },
     getRangeCandles: async (sym, interval, range) => {
       const cfg = SYMBOLS[sym];
-      const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+      const token = verifiedAccessToken();
       const scale = cfg.id === 'BANKNIFTY' ? 1400 : 2000;
       if (token) {
         const upstox = await fetchUpstoxSeries(cfg.upstoxInstrumentKey, interval, range, token, scale);
@@ -1262,15 +1302,18 @@ export async function createApp() {
       }
       return { candles: generateCalibratedArchive(cfg, interval, range), source: 'calibrated_archive' };
     },
-    getContractCandles: async (instrumentKey, interval) => {
-      const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    getContractCandles: async (instrumentKey, interval, recoveryDate) => {
+      const token = verifiedAccessToken();
       if (!token || !INSTRUMENT_KEY_REGEX.test(instrumentKey)) return { candles: [], source: 'unavailable' };
-      const series = await fetchUpstoxSeries(instrumentKey, interval, '5d', token, 1);
+      const series = await fetchUpstoxSeries(instrumentKey, interval, '5d', token, 1, recoveryDate);
       return series?.candles?.length ? { candles: series.candles, source: 'upstox_live' } : { candles: [], source: 'unavailable' };
     },
     getOptionQuote: async (instrumentKey) => {
-      const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+      const token = verifiedAccessToken();
       if (!token || !INSTRUMENT_KEY_REGEX.test(instrumentKey)) return { price: 0, source: 'unavailable', time: 0, fresh: false };
+      marketFeed.ensure(instrumentKey, 'full');
+      const cached = marketFeed.quote(instrumentKey);
+      if (cached) return { price: cached.price, source: 'upstox_live', time: cached.time, fresh: cached.fresh };
       const payload = await fetchUpstoxJson(
         `https://api.upstox.com/v2/market-quote/quotes?instrument_key=${encodeURIComponent(instrumentKey)}`,
         token,
@@ -1279,7 +1322,12 @@ export async function createApp() {
       const quote = quoteRows ? Object.values(quoteRows).find((row) => row.instrument_token === instrumentKey) : undefined;
       const time = quote?.timestamp ? Math.floor(Date.parse(quote.timestamp) / 1000) : 0;
       const age = Date.now() / 1000 - time;
-      return { price: Number(quote?.last_price ?? 0), source: quote ? 'upstox_live' : 'unavailable', time, fresh: Boolean(quote?.last_price && Number.isFinite(age) && age >= -5 && age <= 20) };
+      return { price: Number(quote?.last_price ?? 0), source: quote ? 'upstox_live' : 'unavailable', time, fresh: Boolean(quote?.last_price && Number.isFinite(age) && age >= -5 && age <= 2) };
+    },
+    getLiveOptionQuote: async (instrumentKey) => {
+      if (!verifiedAccessToken() || !INSTRUMENT_KEY_REGEX.test(instrumentKey)) return null;
+      marketFeed.ensure(instrumentKey, 'full');
+      return marketFeed.quote(instrumentKey);
     },
     getSnipperRecords: () => snipperRecords,
     runSnipperForecast: runSnipperAutomation,
@@ -1287,9 +1335,62 @@ export async function createApp() {
     stopPairAuto: () => autoActive.stop(),
   });
 
+  const requestKeys = (value: unknown): string[] => {
+    const raw = Array.isArray(value) ? value.join(',') : String(value ?? '');
+    return raw.split(',').map((key) => key.trim()).filter(Boolean);
+  };
+
+  // Local compact stream consumed by the terminal and Outcomes page.
+  app.get('/api/market-feed/stream', (req: Request, res: Response) => {
+    const keys = requestKeys(req.query.keys);
+    const mode = String(req.query.mode ?? 'ltpc') === 'full' ? 'full' : 'ltpc';
+    if (!keys.length) {
+      res.status(400).json({ error: 'At least one instrument key is required.' });
+      return;
+    }
+    res.status(200);
+    res.set({
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+      Connection: 'keep-alive',
+      'Content-Type': 'text/event-stream',
+      'X-Accel-Buffering': 'no',
+    });
+    res.flushHeaders();
+    const clientId = randomUUID();
+    const send = (payload: Record<string, unknown>) => {
+      if (!res.writableEnded) res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+    const unregister = marketFeed.register(clientId, keys, mode, send);
+    const heartbeat = setInterval(() => { if (!res.writableEnded) res.write(': heartbeat\n\n'); }, 15_000);
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      unregister();
+    });
+  });
+
+  // Quote snapshot for short browser interruptions. The Node process owns the
+  // only broker REST fallback; browsers read the shared cache instead of
+  // multiplying Upstox requests across tabs.
+  app.get('/api/market-feed/quotes', async (req: Request, res: Response) => {
+    const keys = requestKeys(req.query.keys).filter((key) => INSTRUMENT_KEY_REGEX.test(key)).slice(0, 100);
+    if (!keys.length) {
+      res.status(400).json({ error: 'At least one valid instrument key is required.' });
+      return;
+    }
+    marketFeed.ensureMany(keys, 'ltpc');
+    const latest = marketFeed.snapshot(keys);
+    res.set('Cache-Control', 'no-store');
+    res.json({ type: 'ticks', ticks: latest, checkedAt: new Date().toISOString(), feed: marketFeed.status() });
+  });
+
+  app.get('/api/market-feed/status', (_req: Request, res: Response) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(marketFeed.status());
+  });
+
   app.get('/api/algo/feeds', async (_req: Request, res: Response) => {
     res.set('Cache-Control', 'no-store');
-    const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    const token = verifiedAccessToken();
     const ids: SymbolId[] = ['NIFTY50', 'BANKNIFTY', 'SENSEX'];
     const feeds = await Promise.all(
       ids.map(async (id) => {
@@ -1371,7 +1472,7 @@ export async function createApp() {
     }
     try {
       const quote = await fetchGiftNiftyQuote();
-      const token = process.env.UPSTOX_ACCESS_TOKEN!.trim();
+      const token = verifiedAccessToken();
       const istNow = new Date(Date.now() + IST_OFFSET_SEC * 1000);
       const toDate = formatIsoDate(istNow);
       const fromDate = formatIsoDate(new Date(istNow.getTime() - 30 * 86400 * 1000));
@@ -1456,7 +1557,7 @@ export async function createApp() {
     try {
       let source = 'unavailable';
       let rawCandles: Candle[] = [];
-      const token = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+      const token = verifiedAccessToken();
       const scale = symbolId === 'BANKNIFTY' ? 1400 : 2000;
       if (token) {
         const up = await fetchUpstoxSeries(cfg.upstoxInstrumentKey, '15m', '1mo', token, scale);
@@ -1791,7 +1892,7 @@ export async function createApp() {
 
     // Fetch Upstox quotes for NSE/BSE indices when connected, merge with live Yahoo for global commodities/FX
     const upstoxMap = new Map<string, { price: number; change: number; changePct: number }>();
-    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    const accessToken = verifiedAccessToken();
     if (accessToken) {
       const upKeys = tickerDefs.filter((t) => t.upstox).map((t) => t.upstox);
       const url = `https://api.upstox.com/v2/market-quote/quotes?instrument_key=${encodeURIComponent(upKeys.join(','))}`;
@@ -1956,7 +2057,7 @@ export async function createApp() {
       : cfg.id === 'SENSEX'
       ? 'BSE'
       : 'NSE';
-    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    const accessToken = verifiedAccessToken();
     const scale = cfg.id === 'BANKNIFTY' ? 1400 : 2000;
 
     let payload: Record<string, unknown> | null = null;
@@ -2093,6 +2194,7 @@ export async function createApp() {
       hasApiSecret,
       hasRedirectUri,
       hasAccessToken,
+      brokerSession: brokerSession(),
       redirectUriHint,
       instrumentKeys: {
         NIFTY50: SYMBOLS.NIFTY50.upstoxInstrumentKey,
@@ -2151,6 +2253,7 @@ export async function createApp() {
         redirectUriHint,
         message: 'No active Upstox session. Click Connect Upstox to sign in.',
       };
+      persistBrokerSession(hasApiKey && hasApiSecret ? 'CONFIGURED_NOT_VERIFIED' : 'NOT_CONFIGURED', false, { message: payload.message, reason: hasApiKey && hasApiSecret ? 'ACCESS_TOKEN_MISSING' : 'CREDENTIALS_MISSING' });
       verifyCache = { expiresAt: Date.now() + 10_000, payload };
       res.json(payload);
       return;
@@ -2172,6 +2275,7 @@ export async function createApp() {
           redirectUriHint,
           message: 'Daily session expired. Upstox tokens reset at 3:30 AM IST — reconnect to resume live data and orders.',
         };
+        persistBrokerSession('TOKEN_EXPIRED', false, { message: payload.message, reason: 'HTTP_401' });
         verifyCache = { expiresAt: Date.now() + 15_000, payload };
         res.json(payload);
         return;
@@ -2187,6 +2291,7 @@ export async function createApp() {
           redirectUriHint,
           message: `Upstox returned HTTP ${profileResp.status}. Try again in a moment.`,
         };
+        persistBrokerSession(profileResp.status === 429 ? 'RATE_LIMITED' : `AUTH_HTTP_${profileResp.status}`, false, { message: payload.message, reason: `HTTP_${profileResp.status}` });
         verifyCache = { expiresAt: Date.now() + 10_000, payload };
         res.json(payload);
         return;
@@ -2224,6 +2329,7 @@ export async function createApp() {
         checkedAt: new Date().toISOString(),
         message: 'Upstox connected and ready for live quotes and orders.',
       };
+      persistBrokerSession('AUTHENTICATED', true, { accountMask: payload.accountMask, message: payload.message });
       verifyCache = { expiresAt: Date.now() + 20_000, payload };
       res.json(payload);
     } catch {
@@ -2236,6 +2342,7 @@ export async function createApp() {
         redirectUriHint,
         message: 'Could not reach Upstox API. Check network and retry.',
       };
+      persistBrokerSession('DISCONNECTED', false, { message: payload.message, reason: 'NETWORK_OR_TIMEOUT' });
       verifyCache = { expiresAt: Date.now() + 10_000, payload };
       res.json(payload);
     }
@@ -2243,9 +2350,9 @@ export async function createApp() {
 
   // Live Upstox Option Chain Proxy (normalized to OptionChainSnapshot, 4s cache)
   app.get('/api/upstox/options', async (req: Request, res: Response) => {
-    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    const accessToken = verifiedAccessToken();
     if (!accessToken) {
-      res.json({ connected: false, source: 'modelled_from_spot', error: 'Upstox access token is not configured.' });
+      res.json({ connected: false, source: 'unavailable', error: 'Upstox session is not verified; reconnect and complete read-only verification.' });
       return;
     }
 
@@ -2531,7 +2638,7 @@ export async function createApp() {
 
   // Exact live NSE option contract (or index) candles via Upstox v2 (historical + intraday)
   app.get('/api/upstox/contract-candles', async (req: Request, res: Response) => {
-    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    const accessToken = verifiedAccessToken();
     if (!accessToken) {
       res.status(401).json({ error: 'UPSTOX_ACCESS_TOKEN is not configured.' });
       return;
@@ -2630,8 +2737,9 @@ export async function createApp() {
   });
 
   // Live Upstox available funds & margin
-  app.get('/api/upstox/funds', async (_req: Request, res: Response) => {
-    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+  app.get('/api/upstox/funds', async (req: Request, res: Response) => {
+    if (!isRequestAuthorized(req)) { res.status(401).json({ error: 'Application login required to inspect account funds.' }); return; }
+    const accessToken = verifiedAccessToken();
     if (!accessToken) {
       res.json({ connected: false, availableMargin: 0, usedMargin: 0 });
       return;
@@ -2662,8 +2770,9 @@ export async function createApp() {
   });
 
   // Live Upstox short-term positions
-  app.get('/api/upstox/positions', async (_req: Request, res: Response) => {
-    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+  app.get('/api/upstox/positions', async (req: Request, res: Response) => {
+    if (!isRequestAuthorized(req)) { res.status(401).json({ error: 'Application login required to inspect broker positions.' }); return; }
+    const accessToken = verifiedAccessToken();
     if (!accessToken) {
       res.json({ connected: false, positions: [] });
       return;
@@ -2702,8 +2811,9 @@ export async function createApp() {
   });
 
   // Live Upstox order book
-  app.get('/api/upstox/orders', async (_req: Request, res: Response) => {
-    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+  app.get('/api/upstox/orders', async (req: Request, res: Response) => {
+    if (!isRequestAuthorized(req)) { res.status(401).json({ error: 'Application login required to inspect broker orders.' }); return; }
+    const accessToken = verifiedAccessToken();
     if (!accessToken) {
       res.json({ connected: false, orders: [] });
       return;
@@ -2719,11 +2829,16 @@ export async function createApp() {
         trading_symbol?: string;
         transaction_type?: string;
         quantity?: number;
+        filled_quantity?: number;
+        pending_quantity?: number;
         order_type?: string;
         price?: number;
+        average_price?: number;
+        trigger_price?: number;
         status?: string;
         product?: string;
         order_timestamp?: string;
+        exchange_timestamp?: string;
       }>;
     } | null;
 
@@ -2733,11 +2848,16 @@ export async function createApp() {
         tradingSymbol: o.trading_symbol ?? '',
         transactionType: o.transaction_type ?? '',
         quantity: Number(o.quantity ?? 0),
+        filledQuantity: Number(o.filled_quantity ?? 0),
+        pendingQuantity: Number(o.pending_quantity ?? 0),
         orderType: o.order_type ?? '',
         price: Number((o.price ?? 0).toFixed(2)),
+        averagePrice: Number((o.average_price ?? 0).toFixed(2)),
+        triggerPrice: Number((o.trigger_price ?? 0).toFixed(2)),
         status: o.status ?? '',
         product: o.product ?? 'I',
         orderTimestamp: o.order_timestamp ?? '',
+        exchangeTimestamp: o.exchange_timestamp ?? '',
       }));
       res.json({ connected: true, orders });
       return;
@@ -2747,7 +2867,7 @@ export async function createApp() {
 
   // One-time Upstox WebSocket URL for browser-side live order updates.
   app.get('/api/upstox/portfolio-stream/authorize', async (_req: Request, res: Response) => {
-    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    const accessToken = verifiedAccessToken();
     if (!accessToken) {
       res.status(401).json({ connected: false, error: 'Connect Upstox before opening live order updates.' });
       return;
@@ -2784,7 +2904,7 @@ export async function createApp() {
   // Upstox Market Data Feed V3 uses an expiring, one-use WebSocket URL.
   // Keep the broker token server-side and hand only that URL to the browser.
   app.get('/api/upstox/market-data-feed/authorize', async (_req: Request, res: Response) => {
-    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    const accessToken = verifiedAccessToken();
     if (!accessToken) {
       res.status(401).json({ connected: false, error: 'Connect Upstox to receive tick-by-tick market data.' });
       return;
@@ -2816,9 +2936,9 @@ export async function createApp() {
 
   // Live Upstox v2 Order Execution (requires explicit confirmed: true and strict validation)
   app.post('/api/upstox/order', async (req: Request, res: Response) => {
-    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    const accessToken = verifiedAccessToken();
     if (!accessToken) {
-      res.status(401).json({ error: 'UPSTOX_ACCESS_TOKEN is not configured on the server.' });
+      res.status(401).json({ error: 'Upstox session is not verified; live order execution is blocked.' });
       return;
     }
 
@@ -3032,6 +3152,7 @@ export async function createApp() {
         // Still keep token active in memory if filesystem is read-only.
       }
       process.env.UPSTOX_ACCESS_TOKEN = tokenJson.access_token;
+      persistBrokerSession('CONFIGURED_NOT_VERIFIED', false, { message: 'Upstox token received; read-only profile verification is required before data monitoring resumes.' });
       setUpstoxTokenCookie(res, req, tokenJson.access_token);
       // Clear caches so live data is fetched immediately
       historyCache.clear();
@@ -3047,7 +3168,7 @@ export async function createApp() {
   });
 
   app.get('/api/upstox/candles', async (req: Request, res: Response) => {
-    const accessToken = process.env.UPSTOX_ACCESS_TOKEN?.trim();
+    const accessToken = verifiedAccessToken();
     if (!accessToken) {
       res.status(401).json({
         error: 'UPSTOX_ACCESS_TOKEN is not configured on the server yet.',
@@ -3139,8 +3260,11 @@ export async function createApp() {
 async function startServer() {
   const app = await createApp();
   const port = Number(process.env.PORT) || 3000;
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`NiftyDesk server listening on port ${port}`);
+  // Local trading data must not be exposed to the LAN by default. A non-loopback
+  // bind is an explicit operator choice and must be paired with APP_PASSWORD.
+  const host = process.env.HOST?.trim() || '127.0.0.1';
+  app.listen(port, host, () => {
+    console.log(`NiftyDesk server listening on ${host}:${port}`);
   });
 }
 

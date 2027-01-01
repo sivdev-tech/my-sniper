@@ -16,7 +16,7 @@ import {
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { SYMBOL_CATALOG, type Candle, type SymbolId, type TimeframeId } from '../types/trading';
+import { SYMBOL_CATALOG, type Candle, type SessionReferenceLevel, type SymbolId, type TimeframeId } from '../types/trading';
 import {
   computeEMA,
   computeLastNDaysLevels,
@@ -27,6 +27,7 @@ import {
 import { buildOptionCandlesFromSpot } from '../engine/options';
 import { detectMarketTraps } from '../engine/traps';
 import type { SniperPairSignal } from '../engine/sniperPair';
+import { computeSessionReferenceLevels } from '../engine/referenceLevels';
 
 export interface AssignedOptionContract {
   symbol: SymbolId;
@@ -53,6 +54,7 @@ interface MiniChartPaneProps {
   isActive?: boolean;
   plainMode?: boolean;
   showLevels?: boolean;
+  showReferenceLevels?: boolean;
   showTraps?: boolean;
   sniperPairLevel?: number;
   sniperPairSignals?: SniperPairSignal[];
@@ -76,6 +78,7 @@ export function MiniChartPane({
   isActive = false,
   plainMode = false,
   showLevels = true,
+  showReferenceLevels = true,
   showTraps = true,
   sniperPairLevel,
   sniperPairSignals = [],
@@ -119,10 +122,15 @@ export function MiniChartPane({
     setSpotCandles([]);
     setSource('');
     let active = true;
+    let request: AbortController | null = null;
     const load = async () => {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
       try {
         const resp = await fetch(
-          `/api/nifty/history?symbol=${encodeURIComponent(activeSym)}&interval=${encodeURIComponent(tf)}&range=5d`
+          `/api/nifty/history?symbol=${encodeURIComponent(activeSym)}&interval=${encodeURIComponent(tf)}&range=5d`,
+          { signal: controller.signal, cache: 'no-store' }
         );
         if (!resp.ok) return;
         const data = (await resp.json()) as { candles?: Candle[]; source?: string };
@@ -130,14 +138,16 @@ export function MiniChartPane({
           setSpotCandles(data.candles);
           setSource(data.source ?? '');
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
         // keep last candles
       }
     };
     void load();
-    const id = window.setInterval(() => void load(), 6000);
+    const id = window.setInterval(() => void load(), 15_000);
     return () => {
       active = false;
+      request?.abort();
       window.clearInterval(id);
     };
   }, [activeSym, tf]);
@@ -149,12 +159,17 @@ export function MiniChartPane({
     }
     setOptionCandles(null);
     let active = true;
+    let request: AbortController | null = null;
     const loadOpt = async () => {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
       try {
         const resp = await fetch(
           `/api/upstox/contract-candles?instrumentKey=${encodeURIComponent(
             assignedOption.instrumentKey!
-          )}&interval=${encodeURIComponent(tf)}&range=5d`
+          )}&interval=${encodeURIComponent(tf)}&range=5d`,
+          { signal: controller.signal, cache: 'no-store' }
         );
         if (!resp.ok) {
           if (active) setOptionCandles(null);
@@ -164,14 +179,16 @@ export function MiniChartPane({
         if (active && Array.isArray(json.candles) && json.candles.length > 0) {
           setOptionCandles(json.candles);
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
         if (active) setOptionCandles(null);
       }
     };
     void loadOpt();
-    const id = window.setInterval(() => void loadOpt(), 6000);
+    const id = window.setInterval(() => void loadOpt(), 15_000);
     return () => {
       active = false;
+      request?.abort();
       window.clearInterval(id);
     };
   }, [assignedOption?.instrumentKey, tf]);
@@ -187,6 +204,13 @@ export function MiniChartPane({
       assignedOption.daysToExpiry
     );
   }, [assignedOption, optionCandles, spotCandles]);
+
+  const referenceLevels = useMemo<SessionReferenceLevel[]>(
+    () => assignedOption && !optionCandles
+      ? []
+      : computeSessionReferenceLevels(candles, computeLastNDaysLevels(candles, 2)),
+    [assignedOption, candles, optionCandles]
+  );
 
   useEffect(() => {
     candlesRef.current = candles;
@@ -456,46 +480,23 @@ export function MiniChartPane({
 
       for (const ln of hlLinesRef.current) series.removePriceLine(ln);
       hlLinesRef.current = [];
-      const levels = computeLastNDaysLevels(candles, 2);
-      if (showLevels && levels.length > 0 && !assignedOption?.pairLevels) {
-        const today = levels[0];
-        hlLinesRef.current.push(
-          series.createPriceLine({
-            price: today.high,
-            color: '#047857',
-            lineWidth: 1,
-            lineStyle: LineStyle.Solid,
-            axisLabelVisible: true,
-            title: `${today.shortLabel} H`,
-          }),
-          series.createPriceLine({
-            price: today.low,
-            color: '#B91C1C',
-            lineWidth: 1,
-            lineStyle: LineStyle.Solid,
-            axisLabelVisible: true,
-            title: `${today.shortLabel} L`,
-          })
-        );
-        if (levels[1]) {
-          hlLinesRef.current.push(
-            series.createPriceLine({
-              price: levels[1].high,
-              color: '#10B981',
-              lineWidth: 1,
-              lineStyle: LineStyle.Dashed,
-              axisLabelVisible: true,
-              title: `${levels[1].shortLabel} H`,
-            }),
-            series.createPriceLine({
-              price: levels[1].low,
-              color: '#EF4444',
-              lineWidth: 1,
-              lineStyle: LineStyle.Dashed,
-              axisLabelVisible: true,
-              title: `${levels[1].shortLabel} L`,
-            })
-          );
+      if (showLevels && showReferenceLevels && referenceLevels.length > 0) {
+        const lineSpecs = referenceLevels.flatMap((session) => [
+          { price: session.high, color: session.rank === 1 ? '#047857' : '#10B981', title: `${session.shortLabel} H`, dash: LineStyle.Solid },
+          { price: session.low, color: session.rank === 1 ? '#B91C1C' : '#EF4444', title: `${session.shortLabel} L`, dash: LineStyle.Solid },
+          ...(session.poc !== null ? [{ price: session.poc, color: '#F97316', title: `${session.shortLabel} POC`, dash: LineStyle.Solid }] : []),
+          ...(session.vah !== null ? [{ price: session.vah, color: '#0F766E', title: `${session.shortLabel} VAH`, dash: LineStyle.Solid }] : []),
+          ...(session.val !== null ? [{ price: session.val, color: '#D97706', title: `${session.shortLabel} VAL`, dash: LineStyle.Solid }] : []),
+        ]);
+        for (const line of lineSpecs) {
+          hlLinesRef.current.push(series.createPriceLine({
+            price: line.price,
+            color: line.color,
+            lineWidth: line.title.endsWith('POC') ? 2 : 1,
+            lineStyle: line.dash,
+            axisLabelVisible: line.title.startsWith(referenceLevels[0]?.shortLabel ?? '__') && (line.title.endsWith('H') || line.title.endsWith('L') || line.title.endsWith('POC')),
+            title: line.title,
+          }));
         }
       }
 
@@ -520,7 +521,7 @@ export function MiniChartPane({
               color: '#D97706',
               lineWidth: 2,
               lineStyle: LineStyle.Solid,
-              axisLabelVisible: true,
+              axisLabelVisible: false,
               title: `TRIGGER ${pl.trigger.toFixed(2)}`,
             })
           );
@@ -532,7 +533,7 @@ export function MiniChartPane({
               color: '#047857',
               lineWidth: 2,
               lineStyle: LineStyle.Solid,
-              axisLabelVisible: true,
+              axisLabelVisible: false,
               title: `TARGET ${pl.target.toFixed(2)}`,
             })
           );
@@ -544,7 +545,7 @@ export function MiniChartPane({
               color: '#B91C1C',
               lineWidth: 2,
               lineStyle: LineStyle.Solid,
-              axisLabelVisible: true,
+              axisLabelVisible: false,
               title: `STOP LOSS ${pl.stop.toFixed(2)}`,
             })
           );
@@ -566,13 +567,14 @@ export function MiniChartPane({
           .filter((signal) => signal.symbol === assignedOption.symbol && signal.strike === assignedOption.strike && signal.optionType === assignedOption.type && signal.bias === 'bullish' && signal.lifecycle === 'ENTRY_CONFIRMED')
           .at(-1);
         if (latestSetup) {
-          hlLinesRef.current.push(series.createPriceLine({ price: latestSetup.invalidationLevel, color: '#B91C1C', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `SNIPER SL ${latestSetup.invalidationLevel.toFixed(2)}` }));
-          hlLinesRef.current.push(series.createPriceLine({ price: latestSetup.targetPrice, color: '#047857', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `SNIPER TARGET ${latestSetup.targetPrice.toFixed(2)}` }));
+          hlLinesRef.current.push(series.createPriceLine({ price: latestSetup.invalidationLevel, color: '#B91C1C', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: `SNIPER SL ${latestSetup.invalidationLevel.toFixed(2)}` }));
+          hlLinesRef.current.push(series.createPriceLine({ price: latestSetup.targetPrice, color: '#047857', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: `SNIPER TARGET ${latestSetup.targetPrice.toFixed(2)}` }));
         }
       }
 
       const markerByTime = new Map<number, SeriesMarker<Time>>();
       if (showTraps && !assignedOption?.pairLevels) {
+        const levels = computeLastNDaysLevels(candles, 2);
         const traps = detectMarketTraps(candles, levels, 5);
         traps.forEach((t) => markerByTime.set(t.time, {
               time: shift(t.time),
@@ -614,7 +616,7 @@ export function MiniChartPane({
         to: candles.length + 5,
       });
     }
-  }, [candles, sym, tf, assignedOption, plainMode, showLevels, showTraps, sniperPairLevel, sniperPairSignals]);
+  }, [candles, sym, tf, assignedOption, plainMode, showLevels, showReferenceLevels, showTraps, sniperPairLevel, sniperPairSignals, referenceLevels]);
 
   const activeBar = syncReadout?.candle ?? candles[candles.length - 1];
   const prev = candles[candles.length - 2];
@@ -632,11 +634,11 @@ export function MiniChartPane({
       }`}
     >
       <div
-        className={`h-8 px-2.5 border-b border-[#ECEDF0] flex items-center justify-between gap-2 shrink-0 ${
+        className={`min-h-9 h-auto px-2.5 py-1 border-b border-[#ECEDF0] flex flex-wrap items-center justify-between gap-x-2 gap-y-1 shrink-0 ${
           isActive ? 'bg-[#EBFCF7]/75' : 'bg-[#FAFBFC]'
         }`}
       >
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <span
             className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide shrink-0 ${
               isActive ? 'bg-[#00B386] text-white' : 'bg-[#E5E7EB] text-[#475467]'
@@ -673,8 +675,9 @@ export function MiniChartPane({
                 setSym(next);
                 onSelectSymbol?.(next);
               }}
-              aria-label="Chart symbol"
-              className="text-xs font-semibold text-[#1E2233] bg-transparent focus:outline-none cursor-pointer"
+              onMouseDown={(e) => e.stopPropagation()}
+              aria-label={`${paneLabel} chart symbol`}
+              className="min-w-0 max-w-[8rem] text-xs font-semibold text-[#1E2233] bg-transparent focus:outline-none focus:ring-1 focus:ring-[#00B386] rounded cursor-pointer"
             >
               {SYMS.map((s) => (
                 <option key={s} value={s}>
@@ -683,7 +686,7 @@ export function MiniChartPane({
               ))}
             </select>
           )}
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-0.5 shrink-0">
             {TFS.map((t) => (
               <button
                 key={t}
@@ -701,7 +704,7 @@ export function MiniChartPane({
             ))}
           </div>
         </div>
-        <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums shrink-0">
+        <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums shrink-0 ml-auto">
           {!assignedOption && source === 'upstox_live' && (
             <span className="h-1.5 w-1.5 rounded-full bg-[#00B386]" title="Upstox live candles" />
           )}

@@ -468,9 +468,10 @@ export function buildActionableOptionSignals(
   spotCandles: Candle[],
   chain: OptionChainSnapshot,
   lotSize: number,
-  selectedStrike?: number
+  selectedStrike?: number,
+  optionCandlesByType?: Partial<Record<'CE' | 'PE', Candle[]>>
 ): ActionableOptionSignal[] {
-  if (spotCandles.length < 5 || chain.rows.length === 0) return [];
+  if (spotCandles.length < 5 || chain.rows.length === 0 || !optionCandlesByType) return [];
   const lastTime = spotCandles[spotCandles.length - 1]?.time ?? 0;
   const lastIstDate = new Date((lastTime + 5.5 * 3600) * 1000).toISOString().slice(0, 10);
   const patterns = detectCandlePatterns(spotCandles).filter((p) => {
@@ -483,13 +484,22 @@ export function buildActionableOptionSignals(
   const atmRow = (selectedStrike === undefined ? undefined : chain.rows.find((r) => r.strike === selectedStrike))
     ?? chain.rows.find((r) => r.isAtm)
     ?? chain.rows[Math.floor(chain.rows.length / 2)];
-  const rows = [...patterns].reverse().slice(0, 12);
+  const rows = [...patterns].reverse().flatMap((pat) => {
+    const optionType: 'CE' | 'PE' = pat.bias === 'bullish' ? 'CE' : 'PE';
+    const optionCandles = optionCandlesByType[optionType] ?? [];
+    const matchingIndex = optionCandles.findIndex((candle) => candle.time === pat.time);
+    // The pattern is only known at its candle close. Use the next exact-contract
+    // candle's open as the earliest replay-eligible premium; never reuse a live LTP.
+    if (matchingIndex < 0 || matchingIndex + 1 >= optionCandles.length) return [];
+    const entryCandle = optionCandles[matchingIndex + 1];
+    if (entryCandle.time <= pat.time || !Number.isFinite(entryCandle.open) || entryCandle.open <= 0) return [];
+    return [{ pat, optionType, entryCandle }];
+  }).slice(0, 12);
 
-  return rows.map((pat) => {
+  return rows.map(({ pat, optionType, entryCandle }) => {
     const bar = spotCandles[pat.barIndex] ?? spotCandles[spotCandles.length - 1];
     const barRange = Math.max(bar.high - bar.low, chain.spotPrice * 0.0008);
     const isBull = pat.bias === 'bullish';
-    const optionType: 'CE' | 'PE' = isBull ? 'CE' : 'PE';
     const leg = isBull ? atmRow.ce : atmRow.pe;
     const absDelta = Math.max(0.3, Math.min(0.75, Math.abs(leg.delta) || 0.5));
 
@@ -498,8 +508,9 @@ export function buildActionableOptionSignals(
     const spotSl = isBull ? bar.low - pad : bar.high + pad;
     const spotRisk = Math.max(barRange * 0.65, Math.abs(bar.close - spotSl));
 
-    // Estimate delta-adjusted option premium risk/reward anchored to live LTP
-    const entry = Math.max(1, leg.ltp);
+    // Risk levels use the historical entry premium; the broker's current quote
+    // is not valid evidence for a past setup.
+    const entry = entryCandle.open;
     const optRisk = Math.max(4, Math.min(entry * 0.35, spotRisk * absDelta));
     const sl = Number(Math.max(0.5, entry - optRisk).toFixed(2));
     const target1 = Number((entry + optRisk * 1.5).toFixed(2));
@@ -513,8 +524,9 @@ export function buildActionableOptionSignals(
       pat.pattern === 'Bearish Engulfing';
 
     return {
-      id: `act-${pat.id}`,
+      id: `act-${pat.id}-${entryCandle.time}-${leg.instrumentKey ?? atmRow.strike}`,
       time: pat.time,
+      optionEntryTime: entryCandle.time,
       barIndex: pat.barIndex,
       pattern: pat.pattern,
       patternSource: 'underlying',

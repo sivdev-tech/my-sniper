@@ -3,9 +3,25 @@ import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { STRATEGY_REGISTRY } from './strategyRegistry';
+import type { ExecutionOrderRequest, CanonicalOrderState } from './executionCoordinator';
 
 type JsonRecord = Record<string, unknown>;
 export interface WorkerLeaseToken { workerId: string; ownerId: string; epoch: number; }
+export interface BrokerSessionState {
+  provider: 'upstox';
+  status: 'NOT_CONFIGURED' | 'CONFIGURED_NOT_VERIFIED' | 'AUTHENTICATED' | 'AUTH_INVALID' | 'AUTH_UNAVAILABLE' | 'TOKEN_EXPIRED' | 'RATE_LIMITED' | 'DISCONNECTED' | string;
+  canonicalStatus?: string;
+  verified: boolean;
+  checkedAt: string;
+  verifiedAt?: string | null;
+  accountMask?: string;
+  message?: string;
+  reason?: string;
+}
+export interface MonitoredContractPairInput {
+  symbol: string; sessionDate: string; expiry: string; strike: number; ceKey: string; peKey: string; underlyingKey: string;
+  role: 'reference' | 'monitored'; ceMetadata: JsonRecord; peMetadata: JsonRecord; underlyingMetadata: JsonRecord;
+}
 
 /** Local-only durable store. Vercel instances must not construct this as persistent storage. */
 export class LocalTradingStore {
@@ -25,6 +41,7 @@ export class LocalTradingStore {
       CREATE TABLE IF NOT EXISTS candles (instrument_key TEXT NOT NULL, timeframe TEXT NOT NULL, candle_time INTEGER NOT NULL, data_source TEXT NOT NULL, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL NOT NULL, quality TEXT NOT NULL, PRIMARY KEY (instrument_key, timeframe, candle_time));
       CREATE TABLE IF NOT EXISTS strategy_configs (strategy_id TEXT PRIMARY KEY, version TEXT NOT NULL, enabled INTEGER NOT NULL, config_json TEXT NOT NULL, updated_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS signals (signal_id TEXT PRIMARY KEY, strategy_id TEXT NOT NULL, strategy_version TEXT NOT NULL, data_source TEXT NOT NULL, status TEXT NOT NULL, payload_json TEXT NOT NULL, detected_at INTEGER NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS signal_revisions (revision_id TEXT PRIMARY KEY, signal_id TEXT NOT NULL, revision_number INTEGER NOT NULL, strategy_id TEXT NOT NULL, status TEXT NOT NULL, payload_json TEXT NOT NULL, detected_at INTEGER NOT NULL, recorded_at TEXT NOT NULL, changed_fields_json TEXT NOT NULL, UNIQUE(signal_id, revision_number));
       CREATE TABLE IF NOT EXISTS paper_orders (order_id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, signal_id TEXT NOT NULL, status TEXT NOT NULL, payload_json TEXT NOT NULL, created_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS fills (fill_id TEXT PRIMARY KEY, order_id TEXT NOT NULL, event_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, filled_at INTEGER NOT NULL, FOREIGN KEY(order_id) REFERENCES paper_orders(order_id));
       CREATE TABLE IF NOT EXISTS positions (position_id TEXT PRIMARY KEY, strategy_id TEXT NOT NULL, signal_id TEXT NOT NULL, status TEXT NOT NULL, payload_json TEXT NOT NULL, updated_at TEXT NOT NULL);
@@ -46,9 +63,11 @@ export class LocalTradingStore {
       CREATE TABLE IF NOT EXISTS notification_delivery_attempts (attempt_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, attempted_at TEXT NOT NULL, status TEXT NOT NULL, response_code INTEGER, error TEXT);
       CREATE TABLE IF NOT EXISTS daily_monitoring_reports (report_id TEXT PRIMARY KEY, session_date TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, json_payload TEXT NOT NULL, csv_payload TEXT NOT NULL, html_payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS monitoring_candles (session_date TEXT NOT NULL, instrument_key TEXT NOT NULL, option_type TEXT NOT NULL, timeframe TEXT NOT NULL, candle_time INTEGER NOT NULL, source TEXT NOT NULL, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL, volume REAL NOT NULL, PRIMARY KEY(instrument_key,timeframe,candle_time));
+      CREATE TABLE IF NOT EXISTS monitored_contract_pairs (symbol TEXT NOT NULL, session_date TEXT NOT NULL, expiry TEXT NOT NULL, strike REAL NOT NULL, ce_key TEXT NOT NULL, pe_key TEXT NOT NULL, underlying_key TEXT NOT NULL, role TEXT NOT NULL, metadata_json TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(symbol,session_date,expiry,strike,role));
       CREATE TABLE IF NOT EXISTS monitoring_outcomes (event_id TEXT PRIMARY KEY, status TEXT NOT NULL, outcome_json TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY(event_id) REFERENCES monitoring_events(event_id));
       CREATE INDEX IF NOT EXISTS idx_monitoring_candles_session ON monitoring_candles(session_date,option_type,candle_time);
       CREATE INDEX IF NOT EXISTS idx_signals_strategy_time ON signals(strategy_id, detected_at);
+      CREATE INDEX IF NOT EXISTS idx_signal_revisions_signal_time ON signal_revisions(signal_id, revision_number);
       CREATE INDEX IF NOT EXISTS idx_positions_status ON positions(status);
       CREATE INDEX IF NOT EXISTS idx_trade_events_trade_time ON trade_events(trade_id, event_time);
       INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (1, datetime('now'));
@@ -79,6 +98,141 @@ export class LocalTradingStore {
     return row?.payload_json ? JSON.parse(row.payload_json) as JsonRecord : null;
   }
 
+  /**
+   * Canonical paper entry used by both manual tickets and automated paper
+   * execution. The whole lifecycle is committed with the fill and position so
+   * a browser refresh can never create a second entry or lose the fill.
+   */
+  createCanonicalPaperOrder(request: ExecutionOrderRequest, lease: WorkerLeaseToken, costsRs = 0): JsonRecord {
+    const existing = this.db.prepare('SELECT payload_json FROM paper_orders WHERE idempotency_key=?').get(request.idempotencyKey) as { payload_json?: string } | undefined;
+    if (existing?.payload_json) return JSON.parse(existing.payload_json) as JsonRecord;
+    const orderId = `paper-${randomUUID()}`;
+    const positionId = `${orderId}:position`;
+    const createdAt = Number.isFinite(request.createdAt) ? request.createdAt : Math.floor(Date.now() / 1000);
+    const orderPayload: JsonRecord = {
+      ...request,
+      orderId,
+      positionId,
+      state: 'FILLED' satisfies CanonicalOrderState,
+      stateTransitions: ['CREATED', 'VALIDATING', 'FILLED'],
+      filledQuantity: request.quantity,
+      remainingQuantity: 0,
+      fillPrice: request.fillPrice,
+      costsRs: Number(costsRs.toFixed(2)),
+      priceBasis: request.dataSource === 'UPSTOX_LIVE' ? 'BROKER_ASK' : 'ESTIMATED_OPTION',
+      provenance: 'PHASE4_COORDINATOR',
+    };
+    const positionPayload: JsonRecord = {
+      positionId,
+      orderId,
+      signalId: request.signalId,
+      strategyId: request.strategyId,
+      mode: request.mode,
+      symbol: request.symbol,
+      tradingSymbol: request.tradingSymbol,
+      instrumentKey: request.instrumentKey,
+      optionType: request.optionType,
+      strike: request.strike,
+      expiry: request.expiry,
+      quantity: request.quantity,
+      lots: request.lots,
+      lotSize: request.lotSize,
+      entryTime: createdAt,
+      entryPrice: request.fillPrice,
+      currentPrice: request.fillPrice,
+      grossPnlRs: 0,
+      costsRs: Number(costsRs.toFixed(2)),
+      netPnlRs: Number((-costsRs).toFixed(2)),
+      status: 'open',
+      source: request.source,
+      dataSource: request.dataSource,
+      priceBasis: orderPayload.priceBasis,
+      provenance: 'PHASE4_COORDINATOR',
+    };
+    this.db.prepare('BEGIN IMMEDIATE').run();
+    try {
+      this.assertLeaseInTransaction(lease);
+      this.db.prepare('INSERT INTO paper_orders(order_id,idempotency_key,signal_id,status,payload_json,created_at) VALUES(?,?,?,?,?,?)').run(orderId, request.idempotencyKey, request.signalId, 'FILLED', JSON.stringify(orderPayload), createdAt);
+      this.db.prepare('INSERT INTO fills(fill_id,order_id,event_key,payload_json,filled_at) VALUES(?,?,?,?,?)').run(`${orderId}:fill`, orderId, `${request.idempotencyKey}:fill`, JSON.stringify({ fillId: `${orderId}:fill`, orderId, quantity: request.quantity, price: request.fillPrice, side: request.side, filledAt: createdAt, source: 'PAPER_SIMULATION' }), createdAt);
+      this.db.prepare('INSERT INTO positions(position_id,strategy_id,signal_id,status,payload_json,updated_at) VALUES(?,?,?,?,?,?)').run(positionId, request.strategyId, request.signalId, 'open', JSON.stringify(positionPayload), new Date(createdAt * 1000).toISOString());
+      this.db.prepare('INSERT INTO trade_events(event_id,trade_id,event_type,event_time,payload_json) VALUES(?,?,?,?,?)').run(`${orderId}:created`, positionId, 'PAPER_ORDER_FILLED', createdAt, JSON.stringify(orderPayload));
+      this.db.prepare('COMMIT').run();
+      return orderPayload;
+    } catch (error) {
+      this.db.prepare('ROLLBACK').run();
+      throw error;
+    }
+  }
+
+  listCanonicalOrders(limit = 500): JsonRecord[] {
+    const bounded = Math.max(1, Math.min(2000, Math.floor(limit)));
+    // Legacy snapshots are preserved in the same SQLite tables for audit, but
+    // they are not Phase 4 coordinator records and must not appear as
+    // canonical Orders or be mixed into canonical Performance.
+    const rows = this.db.prepare("SELECT order_id,payload_json,status,created_at FROM paper_orders WHERE json_extract(payload_json,'$.provenance')='PHASE4_COORDINATOR' ORDER BY created_at DESC LIMIT ?").all(bounded) as Array<{ order_id: string; payload_json: string; status: string; created_at: number }>;
+    return rows.map((row) => ({ orderId: row.order_id, state: row.status, ...JSON.parse(row.payload_json) as JsonRecord }));
+  }
+
+  listCanonicalPositions(limit = 500): JsonRecord[] {
+    const bounded = Math.max(1, Math.min(2000, Math.floor(limit)));
+    const rows = this.db.prepare("SELECT position_id,payload_json,status,updated_at FROM positions WHERE json_extract(payload_json,'$.provenance')='PHASE4_COORDINATOR' ORDER BY updated_at DESC LIMIT ?").all(bounded) as Array<{ position_id: string; payload_json: string; status: string; updated_at: string }>;
+    return rows.map((row) => ({ positionId: row.position_id, state: row.status, ...JSON.parse(row.payload_json) as JsonRecord }));
+  }
+
+  canonicalPerformance(): JsonRecord {
+    const rows = this.listCanonicalPositions(2000);
+    const closed = rows.filter((row) => row.status === 'closed');
+    const open = rows.filter((row) => row.status === 'open');
+    const realisedValues = closed.map((row) => Number(row.netPnlRs)).filter(Number.isFinite);
+    const realized = realisedValues.reduce((sum, value) => sum + value, 0);
+    const unrealized = open.reduce((sum, row) => sum + (Number.isFinite(Number(row.netPnlRs)) ? Number(row.netPnlRs) : 0), 0);
+    const wins = realisedValues.filter((value) => value > 0).length;
+    const losses = realisedValues.filter((value) => value < 0).length;
+    const grossProfit = realisedValues.filter((value) => value > 0).reduce((sum, value) => sum + value, 0);
+    const grossLoss = Math.abs(realisedValues.filter((value) => value < 0).reduce((sum, value) => sum + value, 0));
+    const chronological = closed
+      .filter((row) => Number.isFinite(Number(row.exitTime ?? row.entryTime)))
+      .sort((a, b) => Number(a.exitTime ?? a.entryTime) - Number(b.exitTime ?? b.entryTime));
+    let running = 0;
+    let peak = 0;
+    let maxDrawdown = 0;
+    for (const row of chronological) {
+      running += Number(row.netPnlRs ?? 0);
+      peak = Math.max(peak, running);
+      maxDrawdown = Math.max(maxDrawdown, peak - running);
+    }
+    const durations = closed.map((row) => Number(row.exitTime) - Number(row.entryTime)).filter((value) => Number.isFinite(value) && value >= 0);
+    const breakdown = (key: string) => Object.entries(closed.reduce<Record<string, { trades: number; netPnlRs: number; wins: number }>>((acc, row) => {
+      const name = String(row[key] ?? 'unknown');
+      const value = Number(row.netPnlRs ?? 0);
+      const bucket = acc[name] ?? { trades: 0, netPnlRs: 0, wins: 0 };
+      bucket.trades += 1;
+      bucket.netPnlRs += Number.isFinite(value) ? value : 0;
+      if (value > 0) bucket.wins += 1;
+      acc[name] = bucket;
+      return acc;
+    }, {})).map(([name, value]) => ({ name, ...value, netPnlRs: Number(value.netPnlRs.toFixed(2)) }));
+    const derived = realisedValues.length ? {
+      profitFactor: grossLoss > 0 ? Number((grossProfit / grossLoss).toFixed(2)) : null,
+      expectancyRs: Number((realized / realisedValues.length).toFixed(2)),
+      maxDrawdownRs: Number(maxDrawdown.toFixed(2)),
+      averageDurationSeconds: durations.length ? Math.round(durations.reduce((sum, value) => sum + value, 0) / durations.length) : null,
+    } : {
+      profitFactor: null,
+      expectancyRs: null,
+      maxDrawdownRs: null,
+      averageDurationSeconds: null,
+    };
+    return {
+      source: 'SQLITE_LEDGER',
+      paper: { trades: closed.length, open: open.length, realizedPnlRs: Number(realized.toFixed(2)), unrealizedPnlRs: Number(unrealized.toFixed(2)), netPnlRs: Number((realized + unrealized).toFixed(2)), winRatePct: realisedValues.length ? Number((wins / realisedValues.length * 100).toFixed(2)) : null, losses, ...derived },
+      breakdown: { strategy: breakdown('strategyId'), optionType: breakdown('optionType'), source: breakdown('source') },
+      research: { trades: 0, note: 'Research and observation are excluded from execution performance.' },
+      observation: { signals: 0, note: 'Observation has no financial P&L.' },
+      ledgerRows: rows,
+    };
+  }
+
   saveAlgoSnapshot(snapshot: JsonRecord, lease: WorkerLeaseToken): void {
     const now = new Date().toISOString();
     const config = (snapshot.config ?? {}) as JsonRecord;
@@ -105,6 +259,22 @@ export class LocalTradingStore {
       for (const position of positions) {
         const id = String(position.id ?? '');
         if (!id) continue;
+        if (position.provenance === 'PHASE4_COORDINATOR') {
+          const existing = this.db.prepare('SELECT payload_json FROM positions WHERE position_id=?').get(id) as { payload_json?: string } | undefined;
+          if (existing?.payload_json) {
+            const merged = { ...JSON.parse(existing.payload_json) as JsonRecord, ...position, positionId: id, orderId: position.orderId ?? (JSON.parse(existing.payload_json) as JsonRecord).orderId };
+            this.db.prepare('UPDATE positions SET status=?,payload_json=?,updated_at=? WHERE position_id=?').run(String(position.status ?? 'open'), JSON.stringify(merged), now, id);
+            if (position.status === 'closed' && Number.isFinite(Number(position.exitTime))) {
+              const signalId = String(position.signalId ?? id);
+              const orderId = String(merged.orderId ?? id.replace(/:position$/, ''));
+              const exitAt = Number(position.exitTime);
+              const exitKey = `${signalId}:exit`;
+              this.db.prepare('INSERT OR IGNORE INTO paper_orders(order_id,idempotency_key,signal_id,status,payload_json,created_at) VALUES(?,?,?,?,?,?)').run(`${orderId}:exit`, exitKey, signalId, 'FILLED', JSON.stringify({ positionId: id, leg: 'exit', position: merged, provenance: 'PHASE4_COORDINATOR' }), exitAt);
+              this.db.prepare('INSERT OR IGNORE INTO fills(fill_id,order_id,event_key,payload_json,filled_at) VALUES(?,?,?,?,?)').run(`${orderId}:exit:fill`, `${orderId}:exit`, exitKey, JSON.stringify({ price: position.exitOptionPrice, quantity: position.quantity, leg: 'exit', reason: position.exitReason }), exitAt);
+            }
+          }
+          continue;
+        }
         this.db.prepare('INSERT INTO positions(position_id,strategy_id,signal_id,status,payload_json,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(position_id) DO UPDATE SET status=excluded.status,payload_json=excluded.payload_json,updated_at=excluded.updated_at').run(id, String(position.strategyId ?? 'unknown'), String(position.signalId ?? id), String(position.status ?? 'open'), JSON.stringify(position), now);
         if (position.mode === 'paper') {
           const signalId = String(position.signalId ?? id);
@@ -145,6 +315,16 @@ export class LocalTradingStore {
     this.db.prepare('BEGIN IMMEDIATE').run();
     try {
       this.assertLeaseInTransaction(lease);
+      const existing = this.db.prepare('SELECT status,payload_json FROM signals WHERE signal_id=?').get(id) as { status?: string; payload_json?: string } | undefined;
+      const previous = existing?.payload_json ? JSON.parse(existing.payload_json) as JsonRecord : null;
+      const levelFields = ['entryPrice', 'entrySpot', 'triggerPrice', 'stopLoss', 'stopSpot', 'invalidationLevel', 'takeProfit', 'targetSpot', 'targetPrice'];
+      const changedFields = previous
+        ? [...levelFields.filter((field) => String(previous[field] ?? '') !== String(signal[field] ?? '')), ...(String(existing?.status ?? '') !== status ? ['status'] : [])]
+        : ['initial'];
+      if (changedFields.length > 0) {
+        const nextRevision = Number((this.db.prepare('SELECT COALESCE(MAX(revision_number),0) AS revision FROM signal_revisions WHERE signal_id=?').get(id) as { revision?: number } | undefined)?.revision ?? 0) + 1;
+        this.db.prepare('INSERT INTO signal_revisions(revision_id,signal_id,revision_number,strategy_id,status,payload_json,detected_at,recorded_at,changed_fields_json) VALUES(?,?,?,?,?,?,?,?,?)').run(`${id}:revision:${nextRevision}`, id, nextRevision, String(signal.strategyId ?? 'unknown'), status, JSON.stringify(signal), time, new Date().toISOString(), JSON.stringify(changedFields));
+      }
       this.db.prepare('INSERT INTO signals(signal_id,strategy_id,strategy_version,data_source,status,payload_json,detected_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(signal_id) DO UPDATE SET status=excluded.status,payload_json=excluded.payload_json,updated_at=excluded.updated_at').run(id, String(signal.strategyId ?? 'unknown'), strategyVersion, String(signal.source ?? 'UNAVAILABLE'), status, JSON.stringify(signal), time, new Date().toISOString());
       this.db.prepare('COMMIT').run();
     } catch (error) { this.db.prepare('ROLLBACK').run(); throw error; }
@@ -152,9 +332,65 @@ export class LocalTradingStore {
 
   listSignals(limit = 200): Array<JsonRecord & { ledgerStatus: string; ledgerSource: string }> {
     const bounded = Math.max(1, Math.min(1000, Math.floor(limit)));
-    return (this.db.prepare('SELECT payload_json,status,data_source FROM signals ORDER BY detected_at DESC LIMIT ?').all(bounded) as Array<{ payload_json: string; status: string; data_source: string }>).map((row) => ({
-      ...(JSON.parse(row.payload_json) as JsonRecord), ledgerStatus: row.status, ledgerSource: row.data_source,
-    }));
+    const rows = this.db.prepare('SELECT signal_id,payload_json,status,data_source,updated_at FROM signals ORDER BY detected_at DESC LIMIT ?').all(bounded) as Array<{ signal_id: string; payload_json: string; status: string; data_source: string; updated_at: string }>;
+    const numberFrom = (payload: JsonRecord, keys: string[]): number | null => {
+      for (const key of keys) { const value = Number(payload[key]); if (Number.isFinite(value) && value > 0) return value; }
+      return null;
+    };
+    const round2 = (value: number | null): number | null => value == null || !Number.isFinite(value) ? null : Number(value.toFixed(2));
+    return rows.map((row) => {
+      const payload = JSON.parse(row.payload_json) as JsonRecord;
+      const revisions = (this.db.prepare('SELECT revision_number,recorded_at,status,payload_json,detected_at,changed_fields_json FROM signal_revisions WHERE signal_id=? ORDER BY revision_number').all(row.signal_id) as Array<{ revision_number: number; recorded_at: string; status: string; payload_json: string; detected_at: number; changed_fields_json: string }>).map((revision) => {
+        const revisionPayload = JSON.parse(revision.payload_json) as JsonRecord;
+        return { revision: Number(revision.revision_number), recordedAt: revision.recorded_at, detectedAt: Number(revision.detected_at), status: revision.status, entryPrice: numberFrom(revisionPayload, ['entryPrice', 'entrySpot', 'triggerPrice']), stopLoss: numberFrom(revisionPayload, ['stopLoss', 'stopSpot', 'invalidationLevel']), targetPrice: numberFrom(revisionPayload, ['takeProfit', 'targetSpot', 'targetPrice']), changedFields: JSON.parse(revision.changed_fields_json) as string[] };
+      });
+      const entryPrice = numberFrom(payload, ['entryPrice', 'entrySpot', 'triggerPrice']);
+      const stopLoss = numberFrom(payload, ['stopLoss', 'stopSpot', 'invalidationLevel']);
+      const targetPrice = numberFrom(payload, ['takeProfit', 'targetSpot', 'targetPrice']);
+      const direction = String(payload.direction ?? (String(payload.bias) === 'bearish' ? 'short' : 'long')) === 'short' ? 'short' : 'long';
+      let outcome: JsonRecord = { status: 'TRACKING', points: null, optionPoints: null, source: 'UNRESOLVED', pointBasis: 'UNDERLYING_SPOT' };
+      const position = this.db.prepare('SELECT status,payload_json FROM positions WHERE signal_id=? ORDER BY updated_at DESC LIMIT 1').get(row.signal_id) as { status?: string; payload_json?: string } | undefined;
+      if (position?.payload_json) {
+        const positionPayload = JSON.parse(position.payload_json) as JsonRecord;
+        const exit = Number(positionPayload.exitSpot);
+        const entry = Number(positionPayload.entrySpot ?? entryPrice);
+        const points = Number.isFinite(exit) && Number.isFinite(entry) ? round2((exit - entry) * (direction === 'short' ? -1 : 1)) : null;
+        const optionEntry = Number(positionPayload.entryOptionPrice);
+        const optionExit = Number(positionPayload.exitOptionPrice);
+        const optionPoints = Number.isFinite(optionEntry) && Number.isFinite(optionExit) ? round2(optionExit - optionEntry) : null;
+        const optionPnlRs = optionPoints == null || !Number.isFinite(Number(positionPayload.quantity)) ? null : round2(optionPoints * Number(positionPayload.quantity));
+        const resultPoints = optionPoints ?? points;
+        outcome = { status: position.status === 'open' ? 'OPEN' : resultPoints == null ? 'UNRESOLVED' : resultPoints > 0 ? 'WIN' : resultPoints < 0 ? 'LOSS' : 'BREAKEVEN', points, optionPoints, optionPnlRs, exitPrice: Number.isFinite(exit) ? exit : null, exitAt: Number(positionPayload.exitTime) || null, source: 'PAPER_POSITION', pointBasis: optionPoints == null ? 'UNDERLYING_SPOT' : 'OPTION_PREMIUM', reason: positionPayload.exitReason ?? null };
+      } else {
+        const monitoring = this.db.prepare("SELECT o.status,o.outcome_json FROM monitoring_events e LEFT JOIN monitoring_outcomes o ON o.event_id=e.event_id WHERE e.category='CONFIRMED' AND (json_extract(e.payload_json,'$.id')=? OR e.event_id=?) ORDER BY e.event_time DESC LIMIT 1").get(row.signal_id, row.signal_id) as { status?: string; outcome_json?: string } | undefined;
+        if (monitoring?.status) {
+          const observed = monitoring.outcome_json ? JSON.parse(monitoring.outcome_json) as JsonRecord : {};
+          const observedStatus = String(monitoring.status);
+          const observedEntry = Number(observed.entryReference ?? entryPrice);
+          const observedExit = observedStatus === 'TARGET_2_OBSERVED' ? Number(observed.target2Reference) : observedStatus === 'TARGET_1_OBSERVED' ? Number(observed.target1Reference) : observedStatus === 'STOP_OBSERVED' ? Number(observed.stopReference) : NaN;
+          const points = Number.isFinite(observedExit) && Number.isFinite(observedEntry) ? round2((observedExit - observedEntry) * (direction === 'short' ? -1 : 1)) : null;
+          outcome = { status: observedStatus === 'TARGET_1_OBSERVED' || observedStatus === 'TARGET_2_OBSERVED' ? 'WIN' : observedStatus === 'STOP_OBSERVED' ? 'LOSS' : observedStatus === 'AMBIGUOUS_INTRABAR' ? 'AMBIGUOUS' : 'TRACKING', points, optionPoints: null, exitPrice: Number.isFinite(observedExit) ? observedExit : null, exitAt: Number(observed.outcomeAt) || null, source: 'HISTORICAL_CANDLES', pointBasis: 'UNDERLYING_SPOT', reason: observedStatus };
+        }
+        if (outcome.status === 'TRACKING' && entryPrice != null && stopLoss != null && targetPrice != null) {
+          const underlying = this.db.prepare("SELECT instrument_key FROM instruments WHERE symbol=? AND option_type='UNDERLYING' ORDER BY expiry DESC LIMIT 1").get(String(payload.symbol ?? '')) as { instrument_key?: string } | undefined;
+          const signalTime = Number(payload.time ?? payload.timestamp ?? 0);
+          const bars = underlying?.instrument_key && signalTime > 0
+            ? this.db.prepare('SELECT candle_time,high,low FROM candles WHERE instrument_key=? AND timeframe=? AND candle_time>? ORDER BY candle_time').all(underlying.instrument_key, String(payload.timeframe ?? '5m'), signalTime) as Array<{ candle_time: number; high: number; low: number }>
+            : [];
+          for (const bar of bars) {
+            const hitStop = direction === 'long' ? Number(bar.low) <= stopLoss : Number(bar.high) >= stopLoss;
+            const hitTarget = direction === 'long' ? Number(bar.high) >= targetPrice : Number(bar.low) <= targetPrice;
+            if (!hitStop && !hitTarget) continue;
+            const ambiguous = hitStop && hitTarget;
+            const exitPrice = ambiguous ? null : hitTarget ? targetPrice : stopLoss;
+            const points = exitPrice == null ? null : round2((exitPrice - entryPrice) * (direction === 'short' ? -1 : 1));
+            outcome = { status: ambiguous ? 'AMBIGUOUS' : hitTarget ? 'WIN' : 'LOSS', points, optionPoints: null, exitPrice, exitAt: Number(bar.candle_time), source: 'HISTORICAL_CANDLES', pointBasis: 'UNDERLYING_SPOT', reason: ambiguous ? 'Both stop and target touched in one candle.' : hitTarget ? 'Target touched by a persisted candle.' : 'Stop loss touched by a persisted candle.' };
+            break;
+          }
+        }
+      }
+      return { ...payload, ledgerStatus: row.status, ledgerSource: row.data_source, updatedAt: row.updated_at, entryPrice, stopLoss, targetPrice, outcome, revisions };
+    });
   }
 
   getMonitoringSettings<T extends JsonRecord>(defaults: T): T {
@@ -247,18 +483,209 @@ export class LocalTradingStore {
   }
 
   monitoringCandles(sessionDate: string, instrumentKey: string, fromTime: number): Array<JsonRecord & { time: number; high: number; low: number; close: number }> {
-    return this.db.prepare('SELECT candle_time AS time,open,high,low,close,volume,source FROM monitoring_candles WHERE session_date=? AND instrument_key=? AND candle_time>=? ORDER BY candle_time').all(sessionDate, instrumentKey, fromTime) as Array<JsonRecord & { time: number; high: number; low: number; close: number }>;
+    return this.db.prepare("SELECT candle_time AS time,open,high,low,close,volume,source FROM monitoring_candles WHERE timeframe='5m' AND session_date=? AND instrument_key=? AND candle_time>=? ORDER BY candle_time").all(sessionDate, instrumentKey, fromTime) as Array<JsonRecord & { time: number; high: number; low: number; close: number }>;
   }
 
-  monitoringSessionStats(sessionDate: string, expectedBars = 75): JsonRecord {
-    const rows = this.db.prepare('SELECT option_type,COUNT(*) AS count FROM monitoring_candles WHERE session_date=? GROUP BY option_type').all(sessionDate) as Array<{ option_type: string; count: number }>;
-    const bySide = Object.fromEntries(rows.map((row) => [row.option_type, Number(row.count)]));
-    const synchronized = this.db.prepare("SELECT COUNT(DISTINCT ce.candle_time) AS count FROM monitoring_candles ce JOIN monitoring_candles pe ON pe.session_date=ce.session_date AND pe.candle_time=ce.candle_time AND pe.option_type='PE' AND pe.timeframe=ce.timeframe AND pe.instrument_key=substr(ce.instrument_key,1,length(ce.instrument_key)-2)||'PE' JOIN monitoring_candles spot ON spot.session_date=ce.session_date AND spot.candle_time=ce.candle_time AND spot.option_type='SPOT' AND spot.timeframe=ce.timeframe WHERE ce.session_date=? AND ce.option_type='CE'").get(sessionDate) as { count: number };
-    const spotRow = this.db.prepare("SELECT COUNT(DISTINCT candle_time) AS count FROM monitoring_candles WHERE session_date=? AND option_type='SPOT'").get(sessionDate) as { count: number };
-    const synchronizedBars = Number(synchronized.count);
-    const spotBars = Number(spotRow.count);
+  monitoringSessionStats(sessionDate: string, expectedBars = 75, pair?: { ceKey: string; peKey: string; spotKey: string }): JsonRecord {
+    // Rows are stored under the day they were captured while a broker series can
+    // span several sessions, so completeness is measured only inside this
+    // session's 09:15 IST five-minute grid (the same grid gap recovery expects).
+    const sessionStart = Date.parse(`${sessionDate}T09:15:00+05:30`) / 1000;
+    const sessionEnd = sessionStart + Math.max(0, expectedBars) * 300;
+    const counts = this.db.prepare('SELECT instrument_key,option_type,COUNT(DISTINCT candle_time) AS count FROM monitoring_candles WHERE session_date=? AND candle_time>=? AND candle_time<? GROUP BY instrument_key,option_type').all(sessionDate, sessionStart, sessionEnd) as Array<{ instrument_key: string; option_type: string; count: number }>;
+    const byContract = Object.fromEntries(counts.map((row) => [`${row.instrument_key}:${row.option_type}`, Number(row.count)]));
+    const spotRows = this.db.prepare("SELECT candle_time FROM monitoring_candles WHERE session_date=? AND instrument_key=? AND option_type='SPOT' AND timeframe='5m' AND candle_time>=? AND candle_time<?").all(sessionDate, pair?.spotKey ?? 'NSE_INDEX|Nifty 50', sessionStart, sessionEnd) as Array<{ candle_time: number }>;
+    const ceRows = pair ? this.db.prepare("SELECT candle_time FROM monitoring_candles WHERE session_date=? AND instrument_key=? AND option_type='CE' AND timeframe='5m' AND candle_time>=? AND candle_time<?").all(sessionDate, pair.ceKey, sessionStart, sessionEnd) as Array<{ candle_time: number }> : [];
+    const peRows = pair ? this.db.prepare("SELECT candle_time FROM monitoring_candles WHERE session_date=? AND instrument_key=? AND option_type='PE' AND timeframe='5m' AND candle_time>=? AND candle_time<?").all(sessionDate, pair.peKey, sessionStart, sessionEnd) as Array<{ candle_time: number }> : [];
+    const spot = new Set(spotRows.map((row) => Number(row.candle_time)));
+    const pe = new Set(peRows.map((row) => Number(row.candle_time)));
+    const synchronizedBars = pair ? ceRows.filter((row) => pe.has(Number(row.candle_time)) && spot.has(Number(row.candle_time))).length : 0;
+    const spotBars = spot.size;
     const expected = expectedBars;
-    return { expectedBars: expected, synchronizedBars, spotBars, missingSynchronizedBars: Math.max(0, expected - synchronizedBars), bySide, complete: synchronizedBars >= expected && spotBars >= expected };
+    return { expectedBars: expected, synchronizedBars, spotBars, missingSynchronizedBars: Math.max(0, expected - synchronizedBars), byContract, complete: Boolean(pair) && synchronizedBars >= expected };
+  }
+
+  private validateMonitoredContractPair(pair: MonitoredContractPairInput): void {
+    if (!pair.ceKey || !pair.peKey || !pair.underlyingKey || pair.ceKey === pair.peKey) throw new Error('Invalid monitored contract mapping.');
+    if (String(pair.ceMetadata.instrument_key) !== pair.ceKey || String(pair.peMetadata.instrument_key) !== pair.peKey || String(pair.underlyingMetadata.instrument_key) !== pair.underlyingKey) throw new Error('Contract mapping keys do not match authoritative metadata.');
+    if (String(pair.ceMetadata.expiry) !== pair.expiry || String(pair.peMetadata.expiry) !== pair.expiry || (pair.role === 'monitored' && (Number(pair.ceMetadata.strike_price) !== pair.strike || Number(pair.peMetadata.strike_price) !== pair.strike)) || pair.ceMetadata.instrument_type !== 'CE' || pair.peMetadata.instrument_type !== 'PE') throw new Error('CE/PE metadata does not describe the required strike and expiry.');
+  }
+
+  private insertMonitoredContractPair(pair: MonitoredContractPairInput, provenance: JsonRecord = {}): void {
+    this.validateMonitoredContractPair(pair);
+    this.db.prepare('INSERT INTO monitored_contract_pairs(symbol,session_date,expiry,strike,ce_key,pe_key,underlying_key,role,metadata_json,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(symbol,session_date,expiry,strike,role) DO UPDATE SET ce_key=excluded.ce_key,pe_key=excluded.pe_key,underlying_key=excluded.underlying_key,metadata_json=excluded.metadata_json,updated_at=excluded.updated_at').run(pair.symbol,pair.sessionDate,pair.expiry,pair.strike,pair.ceKey,pair.peKey,pair.underlyingKey,pair.role,JSON.stringify({ce:pair.ceMetadata,pe:pair.peMetadata,underlying:pair.underlyingMetadata,provenance}),new Date().toISOString());
+  }
+
+  saveMonitoredContractPair(pair: MonitoredContractPairInput): void {
+    this.insertMonitoredContractPair(pair);
+  }
+
+  saveVerifiedFundFlowMapping(sessionDate: string, preparation: unknown, pairs: MonitoredContractPairInput[], provenance: JsonRecord, lease: WorkerLeaseToken): void {
+    if (pairs.length !== 2 || pairs.some((pair) => pair.sessionDate !== sessionDate)) throw new Error('A verified Fund Flow mapping requires one reference pair and one monitored pair for the same session.');
+    for (const pair of pairs) this.validateMonitoredContractPair(pair);
+    this.db.prepare('BEGIN IMMEDIATE').run();
+    try {
+      this.assertLeaseInTransaction(lease);
+      const now = new Date().toISOString();
+      this.db.prepare('INSERT INTO app_state(key,payload_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at').run(`fundflow_opposite_premium_sniper:${sessionDate}`, JSON.stringify(preparation), now);
+      for (const pair of pairs) this.insertMonitoredContractPair(pair, provenance);
+      this.db.prepare('INSERT INTO app_state(key,payload_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at').run(`fundflow_mapping:${sessionDate}`, JSON.stringify({ ...provenance, sessionDate, strategyVersion: '1.0.0' }), now);
+      this.db.prepare('COMMIT').run();
+    } catch (error) { this.db.prepare('ROLLBACK').run(); throw error; }
+  }
+
+  saveFundFlowPreparation(sessionDate: string, preparation: unknown, lease: WorkerLeaseToken): void {
+    this.db.prepare('BEGIN IMMEDIATE').run();
+    try {
+      this.assertLeaseInTransaction(lease);
+      this.db.prepare('INSERT INTO app_state(key,payload_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at').run(`fundflow_opposite_premium_sniper:${sessionDate}`, JSON.stringify(preparation), new Date().toISOString());
+      this.db.prepare('COMMIT').run();
+    } catch (error) { this.db.prepare('ROLLBACK').run(); throw error; }
+  }
+
+  loadFundFlowPreparation(sessionDate: string): JsonRecord | null {
+    const row = this.db.prepare('SELECT payload_json FROM app_state WHERE key=?').get(`fundflow_opposite_premium_sniper:${sessionDate}`) as { payload_json?: string } | undefined;
+    return row?.payload_json ? JSON.parse(row.payload_json) as JsonRecord : null;
+  }
+
+  saveFundFlowOpportunityLedger(sessionDate: string, payload: JsonRecord, lease: WorkerLeaseToken): void {
+    this.db.prepare('BEGIN IMMEDIATE').run();
+    try {
+      this.assertLeaseInTransaction(lease);
+      this.db.prepare('INSERT INTO app_state(key,payload_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at').run(`fundflow_phase3_opportunities:${sessionDate}`, JSON.stringify(payload), new Date().toISOString());
+      this.db.prepare('COMMIT').run();
+    } catch (error) { this.db.prepare('ROLLBACK').run(); throw error; }
+  }
+
+  loadFundFlowOpportunityLedger(sessionDate: string): JsonRecord | null {
+    const row = this.db.prepare('SELECT payload_json FROM app_state WHERE key=?').get(`fundflow_phase3_opportunities:${sessionDate}`) as { payload_json?: string } | undefined;
+    if (!row?.payload_json) return null;
+    try { return JSON.parse(row.payload_json) as JsonRecord; } catch { return null; }
+  }
+
+  saveBrokerSessionState(state: BrokerSessionState): void {
+    this.db.prepare('INSERT INTO app_state(key,payload_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at').run('broker_session:upstox', JSON.stringify(state), state.checkedAt);
+  }
+
+  loadBrokerSessionState(): BrokerSessionState | null {
+    const row = this.db.prepare('SELECT payload_json FROM app_state WHERE key=?').get('broker_session:upstox') as { payload_json?: string } | undefined;
+    if (!row?.payload_json) return null;
+    try { return JSON.parse(row.payload_json) as BrokerSessionState; } catch { return null; }
+  }
+
+  latestFundFlowPreparation(): JsonRecord | null {
+    const row = this.db.prepare("SELECT key,payload_json,updated_at FROM app_state WHERE key LIKE 'fundflow_opposite_premium_sniper:%' ORDER BY updated_at DESC LIMIT 1").get() as { key?: string; payload_json?: string; updated_at?: string } | undefined;
+    if (!row?.payload_json) return null;
+    try { return { key: row.key, updatedAt: row.updated_at, payload: JSON.parse(row.payload_json) }; } catch { return null; }
+  }
+
+  saveFundFlowResearchRun(runId: string, payload: JsonRecord, lease: WorkerLeaseToken): void {
+    this.db.prepare('BEGIN IMMEDIATE').run();
+    try {
+      this.assertLeaseInTransaction(lease);
+      this.db.prepare('INSERT INTO app_state(key,payload_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at').run(`fundflow_research_run:${runId}`, JSON.stringify(payload), new Date().toISOString());
+      this.db.prepare('COMMIT').run();
+    } catch (error) { this.db.prepare('ROLLBACK').run(); throw error; }
+  }
+
+  fundFlowResearchRuns(limit = 20): JsonRecord[] {
+    const bounded = Math.max(1, Math.min(100, Math.floor(limit)));
+    const rows = this.db.prepare("SELECT key,payload_json,updated_at FROM app_state WHERE key LIKE 'fundflow_research_run:%' ORDER BY updated_at DESC LIMIT ?").all(bounded) as Array<{ key: string; payload_json: string; updated_at: string }>;
+    return rows.map((row) => ({ key: row.key, updatedAt: row.updated_at, ...(JSON.parse(row.payload_json) as JsonRecord) }));
+  }
+
+  fundFlowResearchRun(runId: string): JsonRecord | null {
+    const row = this.db.prepare('SELECT payload_json FROM app_state WHERE key=?').get(`fundflow_research_run:${runId}`) as { payload_json?: string } | undefined;
+    if (!row?.payload_json) return null;
+    try { return JSON.parse(row.payload_json) as JsonRecord; } catch { return null; }
+  }
+
+  recoveryDates(through: string): string[] {
+    return this.db.prepare("SELECT DISTINCT session_date FROM monitored_contract_pairs WHERE role='monitored' AND session_date<=? ORDER BY session_date DESC").all(through).map(row => String(row.session_date));
+  }
+
+  monitoredContractPairs(sessionDate: string): Array<{ symbol: string; sessionDate: string; expiry: string; strike: number; ceKey: string; peKey: string; underlyingKey: string; role: string; metadata: JsonRecord }> {
+    return (this.db.prepare('SELECT symbol,session_date AS sessionDate,expiry,strike,ce_key AS ceKey,pe_key AS peKey,underlying_key AS underlyingKey,role,metadata_json AS raw FROM monitored_contract_pairs WHERE session_date=?').all(sessionDate) as Array<JsonRecord & { raw: string }>).map(({raw,...row})=>({...row,metadata:JSON.parse(raw) as JsonRecord})) as Array<{ symbol: string; sessionDate: string; expiry: string; strike: number; ceKey: string; peKey: string; underlyingKey: string; role: string; metadata: JsonRecord }>;
+  }
+
+  monitoringSessionStatsForSavedPair(sessionDate: string, expectedBars = 75): JsonRecord {
+    const pair = this.monitoredContractPairs(sessionDate).find((item) => item.role === 'monitored');
+    return this.monitoringSessionStats(sessionDate, expectedBars, pair ? { ceKey: pair.ceKey, peKey: pair.peKey, spotKey: pair.underlyingKey } : undefined);
+  }
+
+  /** A read-only projection used by the Automation Center. Every count and gap
+   * comes from the persisted monitoring_candles rows for the authoritative pair. */
+  monitoringDataHealth(sessionDate: string, expectedBars: number, nowSeconds = Math.floor(Date.now() / 1000)): JsonRecord {
+    const pair = this.monitoredContractPairs(sessionDate).find((item) => item.role === 'monitored');
+    const boundedExpected = Math.max(0, Math.min(75, Math.floor(expectedBars)));
+    const start = Date.parse(`${sessionDate}T09:15:00+05:30`) / 1000;
+    const slots = Array.from({ length: boundedExpected }, (_, index) => start + index * 300);
+    const instrument = (key: string | undefined, optionType: string) => {
+      if (!pair || !key) return { instrumentKey: null, optionType, collected: null, missing: null, completenessPercentage: null, status: 'unavailable' };
+      const rows = this.db.prepare("SELECT DISTINCT candle_time FROM monitoring_candles WHERE session_date=? AND instrument_key=? AND option_type=? AND timeframe='5m' AND candle_time>=? AND candle_time<? ORDER BY candle_time").all(sessionDate, key, optionType, start, start + 75 * 300) as Array<{ candle_time: number }>;
+      const collectedTimes = new Set(rows.map((row) => Number(row.candle_time)));
+      const missing = slots.filter((time) => !collectedTimes.has(time));
+      const collected = slots.filter((time) => collectedTimes.has(time)).length;
+      return {
+        instrumentKey: key,
+        optionType,
+        collected,
+        missing,
+        completenessPercentage: boundedExpected === 0 ? null : Number(((collected / boundedExpected) * 100).toFixed(2)),
+        status: missing.length === 0 && boundedExpected > 0 ? 'complete' : 'incomplete',
+      };
+    };
+    const spot = instrument(pair?.underlyingKey, 'SPOT');
+    const ce = instrument(pair?.ceKey, 'CE');
+    const pe = instrument(pair?.peKey, 'PE');
+    const completeSets = [spot, ce, pe].every((item) => typeof item.collected === 'number');
+    const synchronized = completeSets ? slots.filter((time) => [spot, ce, pe].every((item) => Array.isArray(item.missing) && !(item.missing as number[]).includes(time))).length : null;
+    const lastCandle = this.db.prepare('SELECT MAX(candle_time) AS time FROM monitoring_candles WHERE session_date=?').get(sessionDate) as { time?: number | null } | undefined;
+    const recovery = this.db.prepare("SELECT job_key,status,scheduled_at,updated_at,payload_json FROM automation_jobs WHERE job_type='candle_recovery' ORDER BY updated_at DESC LIMIT 1").get() as { job_key?: string; status?: string; scheduled_at?: string; updated_at?: string; payload_json?: string } | undefined;
+    const recoveryPayload = recovery?.payload_json ? JSON.parse(recovery.payload_json) as JsonRecord : {};
+    const errors = this.latestMonitoringEvents(100).filter((event) => ['RECOVERY_ERROR', 'AUTHENTICATION_FAILURE', 'CONNECTION_FAILURE', 'DATA_QUALITY_BLOCK'].includes(String(event.category))).slice(0, 8);
+    if (recoveryPayload && Array.isArray(recoveryPayload.errors)) {
+      for (const error of recoveryPayload.errors as unknown[]) errors.unshift({ category: 'RECOVERY_ERROR', payload: { message: String(error) }, eventTime: recovery?.updated_at ?? null });
+    }
+    const preparation = this.latestFundFlowPreparation() ?? this.latestMonitoringEvents(100).find((event) => event.strategyId === 'snipper_daily_forecast' && event.category === 'SNIPPER_FORECAST') ?? null;
+    const heartbeat = this.db.prepare("SELECT status,heartbeat_at,payload_json FROM worker_health WHERE worker_id='niftydesk-algo-worker'").get() as { status?: string; heartbeat_at?: string; payload_json?: string } | undefined;
+    const heartbeatAt = heartbeat?.heartbeat_at ? Date.parse(heartbeat.heartbeat_at) : NaN;
+    const brokerSession = this.loadBrokerSessionState();
+    return {
+      sessionDate,
+      expectedCompletedCandles: boundedExpected,
+      collected: { spot: spot.collected, ce: ce.collected, pe: pe.collected },
+      instruments: { spot, ce, pe },
+      synchronizedCandles: synchronized,
+      synchronizationPercentage: synchronized == null || boundedExpected === 0 ? null : Number(((synchronized / boundedExpected) * 100).toFixed(2)),
+      completenessPercentage: { spot: spot.completenessPercentage, ce: ce.completenessPercentage, pe: pe.completenessPercentage },
+      lastSuccessfulCollection: lastCandle?.time == null ? null : new Date((Number(lastCandle.time) + 300) * 1000).toISOString(),
+      lastSuccessfulRecovery: recovery?.status === 'COMPLETED' || recovery?.status === 'PARTIALLY_RECOVERED' || recovery?.status === 'NO_GAPS_FOUND' ? recovery.updated_at ?? null : null,
+      monitoredInstruments: pair ? { symbol: pair.symbol, expiry: pair.expiry, strike: pair.strike, spot: { key: pair.underlyingKey, metadata: pair.metadata.underlying ?? null }, ce: { key: pair.ceKey, metadata: pair.metadata.ce ?? null }, pe: { key: pair.peKey, metadata: pair.metadata.pe ?? null } } : null,
+      workerHeartbeat: heartbeat ? { status: heartbeat.status ?? 'unknown', at: heartbeat.heartbeat_at ?? null, ageSeconds: Number.isFinite(heartbeatAt) ? Math.max(0, Math.floor(Date.now() / 1000 - heartbeatAt / 1000)) : null, payload: heartbeat.payload_json ? JSON.parse(heartbeat.payload_json) : null } : null,
+      recovery: recovery ? { jobId: recovery.job_key, status: recovery.status, scheduledAt: recovery.scheduled_at, updatedAt: recovery.updated_at, ...recoveryPayload } : null,
+      recentRecoveryErrors: errors,
+      latestSnipperPreparation: preparation,
+      brokerStatus: brokerSession?.status ?? (heartbeat?.payload_json ? (JSON.parse(heartbeat.payload_json) as JsonRecord).broker ?? 'unknown' : 'unknown'),
+      brokerSession,
+      generatedAt: new Date(nowSeconds * 1000).toISOString(),
+    };
+  }
+
+  monitoringStrategyCounters(sessionDate: string, strategyId: string): JsonRecord {
+    const rows = this.db.prepare("SELECT category,COUNT(*) AS count FROM monitoring_events WHERE strategy_id=? AND date(event_time,'unixepoch','+5 hours','+30 minutes')=? GROUP BY category").all(strategyId, sessionDate) as Array<{ category: string; count: number }>;
+    const counts = Object.fromEntries(rows.map((row) => [row.category, Number(row.count)]));
+    const outcomes = this.db.prepare("SELECT o.status,COUNT(*) AS count FROM monitoring_outcomes o JOIN monitoring_events e ON e.event_id=o.event_id WHERE e.strategy_id=? AND date(e.event_time,'unixepoch','+5 hours','+30 minutes')=? GROUP BY o.status").all(strategyId, sessionDate) as Array<{ status: string; count: number }>;
+    const outcomeCounts = Object.fromEntries(outcomes.map((row) => [row.status, Number(row.count)]));
+    return {
+      candidates: Number(counts.REJECTED ?? 0) + Number(counts.CANDIDATE_REJECTED ?? 0) + Number(counts.CONFIRMED ?? 0) + Number(counts.PROVISIONAL ?? 0) + Number(counts.INVALIDATED ?? 0),
+      confirmed: Number(counts.CONFIRMED ?? 0),
+      rejected: Number(counts.REJECTED ?? 0) + Number(counts.CANDIDATE_REJECTED ?? 0),
+      invalidated: Number(counts.INVALIDATED ?? 0),
+      completedOutcomes: Object.entries(outcomeCounts).filter(([status]) => !['UNRESOLVED', 'PENDING'].includes(status)).reduce((sum, [, count]) => sum + count, 0),
+      unresolvedOutcomes: Number(outcomeCounts.UNRESOLVED ?? 0) + Number(outcomeCounts.PENDING ?? 0),
+      eventCategories: counts,
+    };
   }
 
   latestMonitoringCandleTime(sessionDate: string): number | null {
@@ -384,6 +811,11 @@ export class LocalTradingStore {
     return { ...settings, scheduler: worker?.status === 'RUNNING' ? 'RUNNING' : 'STOPPED', workerHeartbeatAt: worker?.heartbeat_at ?? null, workerHealth: worker?.payload_json ? JSON.parse(worker.payload_json) : null, lastJob: row ?? null, workerFenced: true, storage: 'sqlite' };
   }
 
+  latestAutomationJob(jobType: string): JsonRecord | null {
+    const row = this.db.prepare('SELECT job_key,job_type,scheduled_at,status,attempts,payload_json,updated_at,claim_until FROM automation_jobs WHERE job_type=? ORDER BY updated_at DESC LIMIT 1').get(jobType) as { job_key?: string; job_type?: string; scheduled_at?: string; status?: string; attempts?: number; payload_json?: string; updated_at?: string; claim_until?: string | null } | undefined;
+    return row ? { jobKey: row.job_key, jobType: row.job_type, scheduledAt: row.scheduled_at, status: row.status, attempts: row.attempts, payload: row.payload_json ? JSON.parse(row.payload_json) : {}, updatedAt: row.updated_at, claimUntil: row.claim_until ?? null } : null;
+  }
+
   setWorkerHealth(workerId: string, pid: number, status: string, lease: WorkerLeaseToken, payload: JsonRecord = {}): void {
     this.db.prepare('BEGIN IMMEDIATE').run();
     try {
@@ -440,7 +872,19 @@ export class LocalTradingStore {
     return { instruments: count('instruments'), candles: count('candles'), strategies: count('strategy_configs'), signals: count('signals'), orders: count('paper_orders'), fills: count('fills'), positions: count('positions') };
   }
 
-  close(): void { this.db.close(); }
+  /** Graceful shutdown releases only the leases this instance still owns so a
+   * restarted worker can fence immediately instead of waiting for TTL expiry. */
+  close(): void {
+    for (const [workerId, token] of this.leases) {
+      try {
+        this.db.prepare('DELETE FROM worker_leases WHERE worker_id=? AND owner_id=? AND epoch=?').run(workerId, token.ownerId, token.epoch);
+      } catch {
+        // A superseded or already released lease leaves the row untouched.
+      }
+    }
+    this.leases.clear();
+    this.db.close();
+  }
 
   private importArchives(dataDirectory: string): void {
     const archiveDirectory = path.join(dataDirectory, 'historical');

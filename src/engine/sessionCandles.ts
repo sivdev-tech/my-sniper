@@ -40,12 +40,21 @@ export function withRealtimeCandle(candles: Candle[], price: number, tickTime: n
   const intervalMinutes = timeframe === '5m' ? 5 : timeframe === '15m' ? 15 : timeframe === '1h' ? 60 : 390;
   const bucketMinute = timeframe === '1d' ? 0 : Math.floor(minutes / intervalMinutes) * intervalMinutes;
   const bucketTime = dayStart + OPEN_SECONDS + bucketMinute * 60 - IST_OFFSET_SECONDS;
-  const last = candles[candles.length - 1];
-  if (last?.time === bucketTime) {
+  // History responses can briefly lag the tick stream or contain a partial bar
+  // that is not the last array item. Always merge by bucket timestamp first.
+  const existingIndex = candles.findIndex((candle) => candle.time === bucketTime);
+  if (existingIndex >= 0) {
     const next = [...candles];
-    next[next.length - 1] = { ...last, high: Math.max(last.high, price), low: Math.min(last.low, price), close: price };
+    const existing = next[existingIndex];
+    next[existingIndex] = {
+      ...existing,
+      high: Math.max(existing.high, price),
+      low: Math.min(existing.low, price),
+      close: price,
+    };
     return next;
   }
+  const last = candles[candles.length - 1];
   if (last && bucketTime < last.time) return candles;
   return [...candles, { time: bucketTime, open: price, high: price, low: price, close: price, volume: 0 }];
 }

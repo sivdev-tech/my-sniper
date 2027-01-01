@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Link2, CheckCircle2, ShieldAlert, X } from 'lucide-react';
 import {
   ALL_SYMBOL_IDS,
@@ -28,27 +28,31 @@ const GrowwTerminal = lazy(() => import('./components/GrowwTerminal').then((m) =
 const StrategyLabView = lazy(() => import('./components/StrategyLabView').then((m) => ({ default: m.StrategyLabView })));
 const BacktestView = lazy(() => import('./components/BacktestView').then((m) => ({ default: m.BacktestView })));
 const SnipperValueView = lazy(() => import('./components/SnipperValueView').then((m) => ({ default: m.SnipperValueView })));
-const AlgoDeskView = lazy(() => import('./components/AlgoDeskView').then((m) => ({ default: m.AlgoDeskView })));
 const AutomationView = lazy(() => import('./components/AutomationView').then((m) => ({ default: m.AutomationView })));
+const BrokerOrdersView = lazy(() => import('./components/BrokerOrdersView').then((m) => ({ default: m.BrokerOrdersView })));
+const BrokerPositionsView = lazy(() => import('./components/BrokerPositionsView').then((m) => ({ default: m.BrokerPositionsView })));
+const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })));
 const GuideView = lazy(() => import('./components/GuideView').then((m) => ({ default: m.GuideView })));
 const NewsPulseView = lazy(() => import('./components/NewsPulseView').then((m) => ({ default: m.NewsPulseView })));
 const GiftNiftyView = lazy(() => import('./components/GiftNiftyView').then((m) => ({ default: m.GiftNiftyView })));
 const SignalOutcomesView = lazy(() => import('./components/SignalOutcomesView').then((m) => ({ default: m.SignalOutcomesView })));
+const PerformanceView = lazy(() => import('./components/PerformanceView').then((m) => ({ default: m.PerformanceView })));
 const LongHistoryView = lazy(() => import('./components/LongHistoryView').then((m) => ({ default: m.LongHistoryView })));
 import { BrandLogo } from './components/BrandLogo';
 import { HostedLoginGate } from './components/HostedLoginGate';
 import { readSnipperRecords, SNIPPER_RECORD_EVENT, type SnipperRecord } from './engine/snipper';
 import type { AlgoMode } from './types/algo';
 
-type ActiveTab = 'landing' | 'terminal' | 'algo' | 'automation' | 'outcomes' | 'backtest' | 'strategies' | 'history' | 'snipper' | 'gift' | 'news' | 'guide';
-const ACTIVE_TABS: ActiveTab[] = ['landing', 'terminal', 'algo', 'automation', 'outcomes', 'backtest', 'strategies', 'history', 'snipper', 'gift', 'news', 'guide'];
+type ActiveTab = 'landing' | 'terminal' | 'orders' | 'positions' | 'outcomes' | 'performance' | 'automation' | 'settings' | 'algo' | 'backtest' | 'strategies' | 'history' | 'snipper' | 'gift' | 'news' | 'guide';
+const ACTIVE_TABS: ActiveTab[] = ['landing', 'terminal', 'orders', 'positions', 'outcomes', 'performance', 'automation', 'settings', 'backtest', 'strategies', 'history', 'snipper', 'gift', 'news', 'guide'];
 const SYMBOL_IDS: SymbolId[] = ALL_SYMBOL_IDS;
 const TIMEFRAME_IDS: TimeframeId[] = ['5m', '15m', '1h', '1d'];
 const RANGE_IDS: RangeId[] = ['5d', '1mo', '3mo', '6mo', '1y'];
 
 function readActiveTabFromUrl(): ActiveTab {
   const requested = window.location.hash.slice(1);
-  if (requested === 'data') return 'algo';
+  if (requested === 'data' || requested === 'algo') return 'settings';
+  if (requested === 'signals') return 'outcomes';
   return ACTIVE_TABS.includes(requested as ActiveTab) ? (requested as ActiveTab) : 'landing';
 }
 
@@ -76,6 +80,9 @@ export default function App() {
   const [upstoxVerified, setUpstoxVerified] = useState<'connected' | 'expired' | 'disconnected' | 'error' | null>(null);
   const [upstoxConnecting, setUpstoxConnecting] = useState(false);
   const [terminalFullscreen, setTerminalFullscreen] = useState(false);
+  const quotesRequestRef = useRef<AbortController | null>(null);
+  const historyRequestRef = useRef<AbortController | null>(null);
+  const historyRequestIdRef = useRef(0);
   const [algoState, setAlgoState] = useState<{ armed: boolean; mode: AlgoMode }>({
     armed: false,
     mode: 'paper',
@@ -122,13 +129,14 @@ export default function App() {
   const [pairLaunch, setPairLaunch] = useState<PairLaunchPayload | null>(null);
 
   const navigateToTab = useCallback((tab: ActiveTab, replace = false) => {
-    setActiveTab(tab);
+    const canonicalTab = tab === 'algo' ? 'settings' : tab;
+    setActiveTab(canonicalTab);
     const url = new URL(window.location.href);
-    url.hash = tab === 'landing' ? '' : tab;
+    url.hash = canonicalTab === 'landing' ? '' : canonicalTab;
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     if (!replace && nextUrl === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
-    if (replace) window.history.replaceState({ tab }, '', nextUrl);
-    else window.history.pushState({ tab }, '', nextUrl);
+    if (replace) window.history.replaceState({ tab: canonicalTab }, '', nextUrl);
+    else window.history.pushState({ tab: canonicalTab }, '', nextUrl);
   }, []);
 
   useEffect(() => {
@@ -153,6 +161,10 @@ export default function App() {
 
   const fetchHistory = useCallback(
     async (sym: SymbolId, tf: TimeframeId, rng: RangeId, silent = false) => {
+      const requestId = ++historyRequestIdRef.current;
+      historyRequestRef.current?.abort();
+      const controller = new AbortController();
+      historyRequestRef.current = controller;
       if (!silent) {
         setLoading(true);
         setError(null);
@@ -164,12 +176,14 @@ export default function App() {
         const resp = await fetch(
           `/api/nifty/history?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(
             tf
-          )}&range=${encodeURIComponent(requestRange)}`
+          )}&range=${encodeURIComponent(requestRange)}`,
+          { cache: 'no-store', signal: controller.signal }
         );
         if (!resp.ok) {
           throw new Error(`Server responded with ${resp.status}`);
         }
         const data = (await resp.json()) as HistoryResponse;
+        if (requestId !== historyRequestIdRef.current) return;
         const sessions = rng === '5d' ? computeLastNDaysLevels(data.candles, 5) : [];
         const firstVisibleIndex = sessions.length === 5
           ? Math.min(...sessions.map((session) => session.startIndex))
@@ -181,25 +195,31 @@ export default function App() {
         });
         if (silent) setError(null);
       } catch (err) {
-        if (!silent) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (!silent && requestId === historyRequestIdRef.current) {
           setError(err instanceof Error ? err.message : 'Failed to load NIFTY historical data.');
         }
       } finally {
-        if (!silent) setLoading(false);
+        if (!silent && requestId === historyRequestIdRef.current) setLoading(false);
+        if (requestId === historyRequestIdRef.current) historyRequestRef.current = null;
       }
     },
     []
   );
 
   const fetchQuotes = useCallback(async () => {
+    quotesRequestRef.current?.abort();
+    const controller = new AbortController();
+    quotesRequestRef.current = controller;
     try {
-      const resp = await fetch('/api/nifty/quotes');
+      const resp = await fetch('/api/nifty/quotes', { cache: 'no-store', signal: controller.signal });
       if (!resp.ok) return;
       const data = (await resp.json()) as { quotes?: TickerQuote[] };
       if (Array.isArray(data.quotes)) {
         setQuotes(data.quotes);
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
       // Keep last known live quotes on transient network issues
     }
   }, []);
@@ -246,10 +266,18 @@ export default function App() {
   }, [activeTab, symbol, timeframe, range, fetchHistory]);
 
   useEffect(() => {
-    fetchQuotes();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void fetchQuotes();
+    };
+    refreshWhenVisible();
     const ms = activeTab === 'terminal' ? 3000 : 12000;
-    const quoteTimer = window.setInterval(fetchQuotes, ms);
-    return () => window.clearInterval(quoteTimer);
+    const quoteTimer = window.setInterval(refreshWhenVisible, ms);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.clearInterval(quoteTimer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      quotesRequestRef.current?.abort();
+    };
   }, [fetchQuotes, activeTab]);
 
   useEffect(() => {
@@ -448,14 +476,17 @@ export default function App() {
     } catch {
       // Navigate to Algo Desk even if config sync fails so the user sees live state.
     }
-    navigateToTab('algo');
+    navigateToTab('settings');
   }, [enabledStrategies, navigateToTab, params, symbol, timeframe]);
 
   const navItems: Array<{ id: ActiveTab; label: string }> = [
     { id: 'terminal', label: 'Terminal' },
-    { id: 'algo', label: 'Algo Desk' },
-    { id: 'automation', label: 'Automation' },
+    { id: 'orders', label: 'Orders' },
+    { id: 'positions', label: 'Positions' },
     { id: 'outcomes', label: 'Signals' },
+    { id: 'performance', label: 'Performance' },
+    { id: 'automation', label: 'Automation' },
+    { id: 'settings', label: 'Settings' },
     { id: 'backtest', label: 'Backtest' },
     { id: 'history', label: '15Y Context' },
     { id: 'snipper', label: 'SNIPPER' },
@@ -476,7 +507,7 @@ export default function App() {
 
   return (
     <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-[#F8F9FB] text-sm text-[#667085]">Loading view…</div>}>
-    <div className="min-h-screen flex flex-col bg-[#F8F9FB] text-[#1E2233]">
+    <div className="min-h-screen min-w-0 flex flex-col overflow-x-hidden bg-[#F8F9FB] text-[#1E2233]">
       {/* Clean White Groww-style Top Bar */}
       {!hideChrome && (
       <header className="sticky top-0 z-40 h-auto min-h-[60px] px-4 py-2 lg:py-0 lg:h-[60px] lg:px-6 bg-white/95 backdrop-blur-md border-b border-[#E6E9EF] flex flex-wrap items-center justify-between gap-x-3 gap-y-1 lg:flex-nowrap lg:gap-6">
@@ -490,7 +521,8 @@ export default function App() {
           <span>NiftyDesk</span>
         </button>
 
-        <nav className="order-3 w-full flex items-center gap-5 overflow-x-auto no-scrollbar lg:order-none lg:w-auto lg:gap-7">
+        <div className="nd-nav-scroll order-3 w-full min-w-0 lg:order-none lg:w-auto" aria-label="Primary navigation">
+        <nav className="flex min-w-0 items-center gap-3 overflow-x-auto no-scrollbar sm:gap-4 lg:gap-5 xl:gap-7">
           {navItems.map((item) => {
             const isActive =
               activeTab === item.id || (item.id === 'backtest' && activeTab === 'strategies');
@@ -499,13 +531,13 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => navigateToTab(item.id)}
-                className={`relative py-[19px] text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`relative py-[15px] text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer lg:py-[19px] lg:text-[13px] xl:text-sm ${
                   isActive ? 'text-[#00B386]' : 'text-[#44475B] hover:text-[#1E2233]'
                 }`}
               >
                 <span className="inline-flex items-center gap-1.5">
                   {item.label}
-                  {item.id === 'algo' && algoState.armed && (
+                  {item.id === 'settings' && algoState.armed && (
                     <span
                       className={`w-1.5 h-1.5 rounded-full ${
                         algoState.mode === 'live' ? 'bg-[#EB5B3C]' : 'bg-[#00B386]'
@@ -524,6 +556,7 @@ export default function App() {
             );
           })}
         </nav>
+        </div>
 
         <div className="shrink-0 flex items-center gap-2.5">
           {/* Global Paper / Live Trading Switch (Strongly Highlighted) */}
@@ -706,7 +739,7 @@ export default function App() {
       {activeTab === 'gift' && <GiftNiftyView />}
 
       {activeTab !== 'landing' && activeTab !== 'terminal' && activeTab !== 'snipper' && activeTab !== 'gift' && (
-        <main className="flex-1 w-full px-4 lg:px-6 py-4">
+        <main className="flex-1 min-w-0 w-full overflow-x-hidden px-4 lg:px-6 py-4">
           {error && (
             <div className="mb-4 px-4 py-3 rounded-lg border border-[#EB5B3C]/40 bg-[#FEF2F0] flex flex-wrap items-center justify-between gap-3 text-sm text-[#C94126]">
               <div className="flex items-center gap-2">
@@ -739,16 +772,22 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'algo' && (
-            <AlgoDeskView
+          {activeTab === 'orders' && <BrokerOrdersView />}
+
+          {activeTab === 'positions' && <BrokerPositionsView />}
+
+          {activeTab === 'performance' && <PerformanceView />}
+
+          {activeTab === 'automation' && <AutomationView />}
+
+          {activeTab === 'settings' && (
+            <SettingsView
               onStatusChange={(armed, mode) => setAlgoState({ armed, mode })}
               onNavigateTab={(tab) => navigateToTab(tab)}
               onRequestModeChange={requestModeChange}
               globalMode={algoState.mode}
             />
           )}
-
-          {activeTab === 'automation' && <AutomationView />}
 
           {activeTab === 'outcomes' && <SignalOutcomesView />}
 

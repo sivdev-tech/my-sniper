@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Minus, Plus, X } from 'lucide-react';
 import type { OrderTicketDraft } from '../types/trading';
 import { formatInr } from '../engine/indicators';
-import { addManualPaperOrder } from '../engine/manualPaperOrders';
+import { createDurableManualPaperOrder } from '../engine/manualPaperOrders';
 
 interface OrderTicketModalProps {
   draft: OrderTicketDraft;
@@ -32,7 +32,7 @@ export function OrderTicketModal({ draft, onClose, onOrderPlaced }: OrderTicketM
     : Math.max(0.05, Number(limitPrice) || draft.ltp);
   const paperDebit = quantity * fillPrice;
 
-  const handleBuyPaper = () => {
+  const handleBuyPaper = async () => {
     if (!confirming) {
       setConfirming(true);
       setResultMsg(null);
@@ -44,7 +44,7 @@ export function OrderTicketModal({ draft, onClose, onOrderPlaced }: OrderTicketM
       return;
     }
     try {
-      addManualPaperOrder({
+      await createDurableManualPaperOrder({
         symbol: draft.symbol,
         contractLabel: draft.contractLabel,
         instrumentKey: draft.instrumentKey,
@@ -59,7 +59,7 @@ export function OrderTicketModal({ draft, onClose, onOrderPlaced }: OrderTicketM
         entryPrice: fillPrice,
         priceSource: draft.source === 'upstox_live' ? 'upstox_live' : 'spot_delta_estimate',
       });
-      setResultMsg({ ok: true, text: `Paper buy recorded: ${quantity} ${draft.strike} ${draft.optionType} at ₹${fillPrice.toFixed(2)}. Open Signals → Paper Orders to track it.` });
+      setResultMsg({ ok: true, text: `Paper buy recorded in the durable ledger: ${quantity} ${draft.strike} ${draft.optionType} at ₹${fillPrice.toFixed(2)}.` });
       setConfirming(false);
       onOrderPlaced?.();
     } catch (error) {
@@ -87,7 +87,21 @@ export function OrderTicketModal({ draft, onClose, onOrderPlaced }: OrderTicketM
         <div><div className="text-xs font-medium text-[#1E2233]">Lots</div><div className="text-[10px] text-[#7C7E8C]">{draft.lotSize} units per lot</div></div>
         <div className="flex items-center overflow-hidden rounded-lg border border-[#D8DCE3]">
           <button type="button" onClick={() => { setLots((value) => Math.max(1, value - 1)); setConfirming(false); }} aria-label="Decrease lots" className="px-2.5 py-1.5 text-[#44475B] hover:bg-[#F3F4F6]"><Minus className="h-3.5 w-3.5" /></button>
-          <span className="w-14 text-center font-mono text-xs font-semibold tabular-nums text-[#1E2233]">{lots}</span>
+          <input
+            aria-label="Number of lots"
+            type="number"
+            min="1"
+            max="25"
+            step="1"
+            inputMode="numeric"
+            value={lots}
+            onChange={(event) => {
+              const next = Number(event.target.value);
+              if (Number.isFinite(next)) setLots(Math.max(1, Math.min(25, Math.floor(next))));
+              setConfirming(false);
+            }}
+            className="w-14 appearance-none bg-white text-center font-mono text-xs font-semibold tabular-nums text-[#1E2233] outline-none"
+          />
           <button type="button" onClick={() => { setLots((value) => Math.min(25, value + 1)); setConfirming(false); }} aria-label="Increase lots" className="px-2.5 py-1.5 text-[#44475B] hover:bg-[#F3F4F6]"><Plus className="h-3.5 w-3.5" /></button>
         </div>
       </div>
