@@ -120,6 +120,8 @@ export const ALL_ALGO_STRATEGY_IDS: AlgoStrategyId[] = [
 export interface AlgoConfig {
   mode: AlgoMode;
   armed: boolean;
+  /** Independent permission for reviewed manual paper entries. */
+  manualPaperEnabled: boolean;
   symbols: SymbolId[];
   strategies: AlgoStrategyId[];
   timeframe: Extract<TimeframeId, '5m' | '15m'>;
@@ -324,6 +326,7 @@ export const ALL_CANDLE_PATTERN_TAGS = ['ENG+', 'ENG-', 'M-STR', 'E-STR', 'HMR',
 export const DEFAULT_ALGO_CONFIG: AlgoConfig = {
   mode: 'paper',
   armed: false,
+  manualPaperEnabled: false,
   symbols: ['NIFTY50', 'BANKNIFTY'],
   strategies: ['vwap_orb', 'sniper'],
   timeframe: '5m',

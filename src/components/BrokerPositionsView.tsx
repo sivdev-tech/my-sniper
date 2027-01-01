@@ -14,6 +14,8 @@ import {
 import { formatInr, formatIstDateTime } from '../engine/indicators';
 import {
   applyManualPaperTicks,
+  exitAllManualPaperOrders,
+  exitManualPaperOrder,
   MANUAL_PAPER_ORDERS_EVENT,
   readManualPaperOrders,
   resolveManualPaperOrderKeys,
@@ -105,6 +107,9 @@ export function BrokerPositionsView() {
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
   const [showClosedCanonical, setShowClosedCanonical] = useState(false);
+  const [exitQuantity, setExitQuantity] = useState('');
+  const [exitBusy, setExitBusy] = useState(false);
+  const [exitNotice, setExitNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [brokerPositions, setBrokerPositions] = useState<UpstoxPositionRecord[]>([]);
   const [algoPositions, setAlgoPositions] = useState<AlgoPosition[]>([]);
@@ -485,6 +490,81 @@ export function BrokerPositionsView() {
     [groupedPositions, selectedGroupKey],
   );
 
+  const actionHint = (group: GroupedPosition): string => {
+    if (group.ledger === 'browser') return group.allLive ? 'Fresh broker quote verified' : 'Fresh broker quote required';
+    if (group.ledger === 'canonical') return 'SQLite paper only';
+    return group.ledger === 'broker' ? 'Live broker exits are disabled here' : 'Legacy algo exits are not supported here';
+  };
+
+  const openExitDialog = (group: GroupedPosition) => {
+    setExitNotice(null);
+    setExitQuantity(String(group.totalQty));
+    setSelectedGroupKey(group.groupKey);
+  };
+
+  const executeExit = async () => {
+    if (!selectedGroup) return;
+    const quantity = Number(exitQuantity);
+    if (!Number.isInteger(quantity) || quantity <= 0 || quantity > selectedGroup.totalQty) {
+      setExitNotice({ ok: false, text: 'Enter a valid whole-number exit quantity.' });
+      return;
+    }
+    if (selectedGroup.ledger === 'browser' && quantity !== selectedGroup.totalQty) {
+      const lotSize = Math.max(1, paperOrders.find((order) => `browser:${order.id}` === selectedGroup.fills[0]?.id)?.lotSize ?? 1);
+      if (quantity % lotSize !== 0) {
+        setExitNotice({ ok: false, text: `Partial exits must use whole lots of ${lotSize}.` });
+        return;
+      }
+    }
+    setExitBusy(true);
+    setExitNotice(null);
+    try {
+      if (selectedGroup.ledger === 'browser') {
+        let remaining = quantity;
+        const fills = [...selectedGroup.fills].sort((a, b) => b.timestampMs - a.timestampMs);
+        for (const fill of fills) {
+          if (remaining <= 0) break;
+          const take = Math.min(remaining, fill.quantity);
+          if (take > 0) exitManualPaperOrder(fill.id.replace(/^browser:/, ''), take);
+          remaining -= take;
+        }
+        if (remaining > 0) throw new Error('The position changed while the exit was being prepared. Refresh and retry.');
+        setExitNotice({ ok: true, text: `Exited ${quantity.toLocaleString('en-IN')} units in browser paper.` });
+        setSelectedGroupKey(null);
+        return;
+      }
+      if (selectedGroup.ledger !== 'canonical') {
+        throw new Error(actionHint(selectedGroup));
+      }
+      const positionId = selectedGroup.fills[0]?.id.replace(/^canonical:/, '');
+      const response = await fetch('/api/algo/execution/exit-paper', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': `exit-${crypto.randomUUID()}` },
+        body: JSON.stringify({ positionId, quantity, confirmed: true, idempotencyKey: `exit-${crypto.randomUUID()}` }),
+      });
+      const payload = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? `Paper exit returned ${response.status}`);
+      setExitNotice({ ok: true, text: `Exited ${quantity.toLocaleString('en-IN')} units from SQLite paper.` });
+      setSelectedGroupKey(null);
+      await load();
+    } catch (cause) {
+      setExitNotice({ ok: false, text: cause instanceof Error ? cause.message : 'Paper exit failed.' });
+    } finally {
+      setExitBusy(false);
+    }
+  };
+
+  const exitAllBrowserPaper = () => {
+    if (!openPaper.length) return;
+    if (!window.confirm(`Exit all ${openPaper.length} browser-paper position${openPaper.length === 1 ? '' : 's'}? This uses only fresh broker quotes and never sends a live order.`)) return;
+    try {
+      const result = exitAllManualPaperOrders();
+      setExitNotice({ ok: true, text: `Exited ${result.exited.length} browser-paper position${result.exited.length === 1 ? '' : 's'}.` });
+    } catch (cause) {
+      setExitNotice({ ok: false, text: cause instanceof Error ? cause.message : 'Exit All was blocked.' });
+    }
+  };
+
   const toggleGroup = (key: string) => {
     setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
   };
@@ -512,6 +592,11 @@ export function BrokerPositionsView() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {openPaper.length > 0 && (
+            <button type="button" onClick={exitAllBrowserPaper} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--nd-danger)] hover:brightness-95 cursor-pointer whitespace-nowrap">
+              Exit All Paper
+            </button>
+          )}
           <a
             href="#terminal"
             className="inline-flex items-center gap-1 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface)] px-3 py-1.5 text-xs font-medium text-[var(--nd-body)] hover:text-[var(--nd-ink)] hover:bg-[var(--nd-surface-hover)] transition-colors whitespace-nowrap"
@@ -934,6 +1019,15 @@ export function BrokerPositionsView() {
                               >
                                 Inspect
                               </button>
+                              {(group.ledger === 'browser' || group.ledger === 'canonical') && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); openExitDialog(group); }}
+                                  className="rounded border border-[var(--nd-danger)]/40 bg-[var(--nd-danger-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--nd-danger)] hover:brightness-95 cursor-pointer transition-colors"
+                                >
+                                  Exit
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1167,6 +1261,11 @@ export function BrokerPositionsView() {
                       >
                         Details →
                       </button>
+                      {(group.ledger === 'browser' || group.ledger === 'canonical') && (
+                        <button type="button" onClick={() => openExitDialog(group)} className="text-[11px] font-semibold text-[var(--nd-danger)] hover:underline cursor-pointer">
+                          Exit
+                        </button>
+                      )}
                     </div>
                     {hasMulti && isExpanded && (
                       <div className="mt-1 divide-y divide-[var(--nd-border)] border-t border-[var(--nd-border)]">
@@ -1438,15 +1537,27 @@ export function BrokerPositionsView() {
               </div>
             </div>
 
-            <div className="px-4 py-3 border-t border-[var(--qa-border)] bg-[var(--qa-bg-secondary)] flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-[var(--qa-text-secondary)]">Read-only exposure inspection</span>
-              <a
-                href="#terminal"
-                className="inline-flex items-center gap-1 font-semibold text-[var(--qa-brand)] hover:underline"
-              >
-                Open Terminal
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </a>
+            <div className="px-4 py-3 border-t border-[var(--qa-border)] bg-[var(--qa-bg-secondary)] space-y-2 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--qa-text-secondary)]">{actionHint(selectedGroup)}</span>
+                <a href="#terminal" className="inline-flex items-center gap-1 font-semibold text-[var(--qa-brand)] hover:underline">
+                  Open Terminal <ArrowUpRight className="w-3.5 h-3.5" />
+                </a>
+              </div>
+              {(selectedGroup.ledger === 'browser' || selectedGroup.ledger === 'canonical') && (
+                <div className="rounded-lg border border-[var(--qa-border)] bg-[var(--qa-surface)] p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--qa-text-primary)]">Paper exit</span>
+                    <span className="font-mono text-[10px] text-[var(--qa-text-secondary)]">PAPER ONLY</span>
+                  </div>
+                  <p className="text-[10.5px] text-[var(--qa-text-secondary)]">Uses the current fresh broker quote. No live order is sent. Partial exits must use whole lots.</p>
+                  <div className="flex gap-2">
+                    <input aria-label="Exit quantity" inputMode="numeric" value={exitQuantity} onChange={(e) => setExitQuantity(e.target.value)} className="nd-input min-w-0 flex-1 rounded-md px-2 py-1.5 text-xs" />
+                    <button type="button" disabled={exitBusy} onClick={() => void executeExit()} className="rounded-md bg-[var(--qa-brand)] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer">{exitBusy ? 'Exiting…' : 'Confirm exit'}</button>
+                  </div>
+                  {exitNotice && <div role="status" className={exitNotice.ok ? 'text-[var(--qa-bull)]' : 'text-[var(--qa-bear)]'}>{exitNotice.text}</div>}
+                </div>
+              )}
             </div>
           </aside>
         </div>

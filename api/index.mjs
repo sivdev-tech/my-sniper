@@ -4733,6 +4733,7 @@ var ALL_CANDLE_PATTERN_TAGS = ["ENG+", "ENG-", "M-STR", "E-STR", "HMR", "S-STR"]
 var DEFAULT_ALGO_CONFIG = {
   mode: "paper",
   armed: false,
+  manualPaperEnabled: false,
   symbols: ["NIFTY50", "BANKNIFTY"],
   strategies: ["vwap_orb", "sniper"],
   timeframe: "5m",
@@ -4786,6 +4787,40 @@ var STRATEGY_REGISTRY = Object.freeze(
     return [id, { id, version: metadata.version, name: metadata.name, timeframes: metadata.timeframes.split(",").map((item) => item.trim()), executionBasis: metadata.executionBasis, validation: metadata.validation, implementation }];
   }))
 );
+
+// src/engine/executionCoordinator.ts
+function executionModeFor(input) {
+  if (input.observationOnly) return "OBSERVATION_ONLY";
+  if (input.historical) return "HISTORICAL_RESEARCH";
+  if (input.mode === "live") return "LIVE_DISABLED";
+  if (input.manual) return "MANUAL_PAPER";
+  return input.armed ? "AUTOMATED_PAPER" : "OBSERVATION_ONLY";
+}
+function evaluateExecutionGate(context) {
+  if (context.mode === "OBSERVATION_ONLY" || context.mode === "HISTORICAL_RESEARCH") return { allowed: false, reason: "Observation and historical research never create orders or fills." };
+  if (context.mode === "LIVE_DISABLED" || context.liveTradingEnabled || context.mode === "LIVE") return { allowed: false, reason: "Live execution is disabled in this release." };
+  if (context.killSwitch) return { allowed: false, reason: "Kill switch is active." };
+  if (!context.armed) return { allowed: false, reason: "Paper execution is disarmed." };
+  if (!context.dataFresh) return { allowed: false, reason: "Fresh validated market data is required." };
+  if (!context.exactContract) return { allowed: false, reason: "Exact option contract metadata is required." };
+  if (!Number.isInteger(context.quantity) || context.quantity <= 0 || !Number.isInteger(context.lotSize) || context.quantity % context.lotSize !== 0) return { allowed: false, reason: "Quantity must be a positive whole number of complete lots." };
+  return { allowed: true, reason: "Paper execution gate passed." };
+}
+function validatePaperOrder(request) {
+  if (!/^[A-Za-z0-9:_-]{8,160}$/.test(request.idempotencyKey)) return "A valid idempotency key is required.";
+  if (!request.signalId || !request.strategyId || !request.symbol || !request.tradingSymbol || !request.instrumentKey) return "Signal, strategy and exact contract identity are required.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(request.expiry)) return "A valid contract expiry is required.";
+  if (![request.strike, request.quantity, request.lots, request.lotSize, request.requestedPrice, request.fillPrice].every(Number.isFinite)) return "Order numeric fields are invalid.";
+  if (request.quantity <= 0 || request.lots <= 0 || request.lotSize <= 0 || request.quantity !== request.lots * request.lotSize) return "Order quantity must equal lots multiplied by lot size.";
+  if (request.requestedPrice <= 0 || request.fillPrice <= 0) return "A positive option price is required.";
+  return null;
+}
+function calculatePaperAccounting(entryPrice, exitPrice, quantity, entryCostsRs = 0, exitCostsRs = 0) {
+  const grossPnlRs = exitPrice == null ? null : Number(((exitPrice - entryPrice) * quantity).toFixed(2));
+  const costsRs = Number((entryCostsRs + exitCostsRs).toFixed(2));
+  const netPnlRs = grossPnlRs == null ? null : Number((grossPnlRs - costsRs).toFixed(2));
+  return { grossPnlRs, costsRs, netPnlRs };
+}
 
 // src/engine/localStore.ts
 var LocalTradingStore = class {
@@ -4921,6 +4956,62 @@ var LocalTradingStore = class {
       throw error;
     }
   }
+  /** Risk-reducing paper exit. This path is deliberately independent of the
+   * entry gate: it can never submit to a broker and only closes a coordinator
+   * position after the caller has verified a fresh exact-contract quote. */
+  exitCanonicalPaperPosition(positionId, quantity, exitPrice, exitTime, idempotencyKey, lease, exitCostsRs = 0) {
+    const existing = this.db.prepare("SELECT payload_json FROM paper_orders WHERE idempotency_key=?").get(idempotencyKey);
+    if (existing?.payload_json) return JSON.parse(existing.payload_json);
+    const row = this.db.prepare("SELECT position_id,strategy_id,signal_id,status,payload_json FROM positions WHERE position_id=?").get(positionId);
+    if (!row) throw new Error("SQLite paper position not found.");
+    const current = JSON.parse(row.payload_json);
+    if (row.status !== "open" || String(current.provenance) !== "PHASE4_COORDINATOR") throw new Error("Only an open canonical SQLite paper position can be exited.");
+    const openQuantity = Number(current.quantity);
+    const lotSize = Math.max(1, Number(current.lotSize ?? 1));
+    if (!Number.isInteger(quantity) || quantity <= 0 || quantity > openQuantity || quantity !== openQuantity && quantity % lotSize !== 0) throw new Error(`Exit quantity must be a whole position or a whole lot of ${lotSize}.`);
+    if (!Number.isFinite(exitPrice) || exitPrice <= 0) throw new Error("A fresh positive broker quote is required for the paper exit.");
+    const entryPrice = Number(current.entryPrice);
+    const entryCosts = Number(current.costsRs ?? 0);
+    const accounting = calculatePaperAccounting(entryPrice, exitPrice, quantity, quantity === openQuantity ? entryCosts : 0, exitCostsRs);
+    const orderId = `paper-exit-${randomUUID2()}`;
+    const closedPositionId = quantity === openQuantity ? positionId : `${positionId}:exit:${randomUUID2()}`;
+    const closedPayload = {
+      ...current,
+      positionId: closedPositionId,
+      parentPositionId: positionId,
+      orderId,
+      quantity,
+      lots: quantity / lotSize,
+      currentPrice: exitPrice,
+      exitPrice,
+      exitOptionPrice: exitPrice,
+      exitTime,
+      status: "closed",
+      exitReason: "MANUAL_PAPER_EXIT",
+      ...accounting,
+      provenance: "PHASE4_COORDINATOR"
+    };
+    const orderPayload = { orderId, positionId: closedPositionId, parentPositionId: positionId, idempotencyKey, signalId: row.signal_id, strategyId: row.strategy_id, mode: "MANUAL_PAPER_EXIT", side: "SELL", quantity, filledQuantity: quantity, fillPrice: exitPrice, state: "FILLED", createdAt: exitTime, dataSource: "UPSTOX_LIVE", provenance: "PHASE4_COORDINATOR", exitReason: "MANUAL_PAPER_EXIT" };
+    this.db.prepare("BEGIN IMMEDIATE").run();
+    try {
+      this.assertLeaseInTransaction(lease);
+      this.db.prepare("INSERT INTO paper_orders(order_id,idempotency_key,signal_id,status,payload_json,created_at) VALUES(?,?,?,?,?,?)").run(orderId, idempotencyKey, row.signal_id, "FILLED", JSON.stringify(orderPayload), exitTime);
+      this.db.prepare("INSERT INTO fills(fill_id,order_id,event_key,payload_json,filled_at) VALUES(?,?,?,?,?)").run(`${orderId}:fill`, orderId, `${idempotencyKey}:fill`, JSON.stringify({ fillId: `${orderId}:fill`, orderId, quantity, price: exitPrice, side: "SELL", filledAt: exitTime, source: "PAPER_SIMULATION" }), exitTime);
+      if (quantity === openQuantity) {
+        this.db.prepare("UPDATE positions SET status=?,payload_json=?,updated_at=? WHERE position_id=?").run("closed", JSON.stringify(closedPayload), new Date(exitTime * 1e3).toISOString(), positionId);
+      } else {
+        const remaining = { ...current, quantity: openQuantity - quantity, lots: (openQuantity - quantity) / lotSize, currentPrice: exitPrice, grossPnlRs: 0, netPnlRs: Number((-entryCosts).toFixed(2)), status: "open" };
+        this.db.prepare("UPDATE positions SET payload_json=?,updated_at=? WHERE position_id=?").run(JSON.stringify(remaining), new Date(exitTime * 1e3).toISOString(), positionId);
+        this.db.prepare("INSERT INTO positions(position_id,strategy_id,signal_id,status,payload_json,updated_at) VALUES(?,?,?,?,?,?)").run(closedPositionId, row.strategy_id, row.signal_id, "closed", JSON.stringify(closedPayload), new Date(exitTime * 1e3).toISOString());
+      }
+      this.db.prepare("INSERT INTO trade_events(event_id,trade_id,event_type,event_time,payload_json) VALUES(?,?,?,?,?)").run(`${orderId}:created`, closedPositionId, "PAPER_POSITION_EXITED", exitTime, JSON.stringify(orderPayload));
+      this.db.prepare("COMMIT").run();
+      return { ...orderPayload, position: closedPayload };
+    } catch (error) {
+      this.db.prepare("ROLLBACK").run();
+      throw error;
+    }
+  }
   listCanonicalOrders(limit = 500) {
     const bounded = Math.max(1, Math.min(2e3, Math.floor(limit)));
     const rows = this.db.prepare("SELECT order_id,payload_json,status,created_at FROM paper_orders WHERE json_extract(payload_json,'$.provenance')='PHASE4_COORDINATOR' ORDER BY created_at DESC LIMIT ?").all(bounded);
@@ -4930,6 +5021,10 @@ var LocalTradingStore = class {
     const bounded = Math.max(1, Math.min(2e3, Math.floor(limit)));
     const rows = this.db.prepare("SELECT position_id,payload_json,status,updated_at FROM positions WHERE json_extract(payload_json,'$.provenance')='PHASE4_COORDINATOR' ORDER BY updated_at DESC LIMIT ?").all(bounded);
     return rows.map((row) => ({ positionId: row.position_id, state: row.status, ...JSON.parse(row.payload_json) }));
+  }
+  getCanonicalPosition(positionId) {
+    const row = this.db.prepare("SELECT position_id,payload_json,status FROM positions WHERE position_id=? AND json_extract(payload_json,'$.provenance')='PHASE4_COORDINATOR'").get(positionId);
+    return row ? { positionId: row.position_id, state: row.status, ...JSON.parse(row.payload_json) } : null;
   }
   canonicalPerformance() {
     const rows = this.listCanonicalPositions(2e3);
@@ -5261,7 +5356,7 @@ var LocalTradingStore = class {
   validateMonitoredContractPair(pair) {
     if (!pair.ceKey || !pair.peKey || !pair.underlyingKey || pair.ceKey === pair.peKey) throw new Error("Invalid monitored contract mapping.");
     if (String(pair.ceMetadata.instrument_key) !== pair.ceKey || String(pair.peMetadata.instrument_key) !== pair.peKey || String(pair.underlyingMetadata.instrument_key) !== pair.underlyingKey) throw new Error("Contract mapping keys do not match authoritative metadata.");
-    if (String(pair.ceMetadata.expiry) !== pair.expiry || String(pair.peMetadata.expiry) !== pair.expiry || pair.role === "monitored" && (Number(pair.ceMetadata.strike_price) !== pair.strike || Number(pair.peMetadata.strike_price) !== pair.strike) || pair.ceMetadata.instrument_type !== "CE" || pair.peMetadata.instrument_type !== "PE") throw new Error("CE/PE metadata does not describe the required strike and expiry.");
+    if (String(pair.ceMetadata.expiry) !== pair.expiry || String(pair.peMetadata.expiry) !== pair.expiry || pair.role !== "reference" && (Number(pair.ceMetadata.strike_price) !== pair.strike || Number(pair.peMetadata.strike_price) !== pair.strike) || pair.ceMetadata.instrument_type !== "CE" || pair.peMetadata.instrument_type !== "PE") throw new Error("CE/PE metadata does not describe the required strike and expiry.");
   }
   insertMonitoredContractPair(pair, provenance = {}) {
     this.validateMonitoredContractPair(pair);
@@ -5290,15 +5385,17 @@ var LocalTradingStore = class {
     this.db.prepare("BEGIN IMMEDIATE").run();
     try {
       this.assertLeaseInTransaction(lease);
-      this.db.prepare("INSERT INTO app_state(key,payload_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at").run(`fundflow_opposite_premium_sniper:${sessionDate}`, JSON.stringify(preparation), (/* @__PURE__ */ new Date()).toISOString());
+      const symbol = typeof preparation === "object" && preparation !== null && typeof preparation.symbol === "string" ? String(preparation.symbol) : "";
+      const key2 = symbol ? `fundflow_opposite_premium_sniper:${symbol}:${sessionDate}` : `fundflow_opposite_premium_sniper:${sessionDate}`;
+      this.db.prepare("INSERT INTO app_state(key,payload_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at").run(key2, JSON.stringify(preparation), (/* @__PURE__ */ new Date()).toISOString());
       this.db.prepare("COMMIT").run();
     } catch (error) {
       this.db.prepare("ROLLBACK").run();
       throw error;
     }
   }
-  loadFundFlowPreparation(sessionDate) {
-    const row = this.db.prepare("SELECT payload_json FROM app_state WHERE key=?").get(`fundflow_opposite_premium_sniper:${sessionDate}`);
+  loadFundFlowPreparation(sessionDate, symbol) {
+    const row = symbol ? this.db.prepare("SELECT payload_json FROM app_state WHERE key=?").get(`fundflow_opposite_premium_sniper:${symbol}:${sessionDate}`) : this.db.prepare("SELECT payload_json FROM app_state WHERE (key=? OR key LIKE ?) ORDER BY CASE WHEN json_extract(payload_json,'$.symbol')='NIFTY50' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1").get(`fundflow_opposite_premium_sniper:${sessionDate}`, `fundflow_opposite_premium_sniper:%:${sessionDate}`);
     return row?.payload_json ? JSON.parse(row.payload_json) : null;
   }
   saveFundFlowOpportunityLedger(sessionDate, payload, lease) {
@@ -5333,8 +5430,8 @@ var LocalTradingStore = class {
       return null;
     }
   }
-  latestFundFlowPreparation() {
-    const row = this.db.prepare("SELECT key,payload_json,updated_at FROM app_state WHERE key LIKE 'fundflow_opposite_premium_sniper:%' ORDER BY updated_at DESC LIMIT 1").get();
+  latestFundFlowPreparation(sessionDate, symbol) {
+    const row = sessionDate && symbol ? this.db.prepare("SELECT key,payload_json,updated_at FROM app_state WHERE key=?").get(`fundflow_opposite_premium_sniper:${symbol}:${sessionDate}`) : sessionDate ? this.db.prepare("SELECT key,payload_json,updated_at FROM app_state WHERE (key=? OR key LIKE ?) ORDER BY CASE WHEN json_extract(payload_json,'$.symbol')='NIFTY50' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1").get(`fundflow_opposite_premium_sniper:${sessionDate}`, `fundflow_opposite_premium_sniper:%:${sessionDate}`) : this.db.prepare("SELECT key,payload_json,updated_at FROM app_state WHERE key LIKE 'fundflow_opposite_premium_sniper:%' ORDER BY updated_at DESC LIMIT 1").get();
     if (!row?.payload_json) return null;
     try {
       return { key: row.key, updatedAt: row.updated_at, payload: JSON.parse(row.payload_json) };
@@ -5371,7 +5468,7 @@ var LocalTradingStore = class {
     return this.db.prepare("SELECT DISTINCT session_date FROM monitored_contract_pairs WHERE role='monitored' AND session_date<=? ORDER BY session_date DESC").all(through).map((row) => String(row.session_date));
   }
   monitoredContractPairs(sessionDate) {
-    return this.db.prepare("SELECT symbol,session_date AS sessionDate,expiry,strike,ce_key AS ceKey,pe_key AS peKey,underlying_key AS underlyingKey,role,metadata_json AS raw FROM monitored_contract_pairs WHERE session_date=?").all(sessionDate).map(({ raw, ...row }) => ({ ...row, metadata: JSON.parse(raw) }));
+    return this.db.prepare("SELECT symbol,session_date AS sessionDate,expiry,strike,ce_key AS ceKey,pe_key AS peKey,underlying_key AS underlyingKey,role,metadata_json AS raw FROM monitored_contract_pairs WHERE session_date=? ORDER BY CASE WHEN json_extract(metadata_json,'$.ce.role')='monitored' THEN 0 ELSE 1 END, CASE WHEN symbol='NIFTY50' THEN 0 ELSE 1 END, updated_at DESC").all(sessionDate).map(({ raw, ...row }) => ({ ...row, metadata: JSON.parse(raw) }));
   }
   monitoringSessionStatsForSavedPair(sessionDate, expectedBars = 75) {
     const pair = this.monitoredContractPairs(sessionDate).find((item) => item.role === "monitored");
@@ -5407,11 +5504,11 @@ var LocalTradingStore = class {
     const lastCandle = this.db.prepare("SELECT MAX(candle_time) AS time FROM monitoring_candles WHERE session_date=?").get(sessionDate);
     const recovery = this.db.prepare("SELECT job_key,status,scheduled_at,updated_at,payload_json FROM automation_jobs WHERE job_type='candle_recovery' ORDER BY updated_at DESC LIMIT 1").get();
     const recoveryPayload = recovery?.payload_json ? JSON.parse(recovery.payload_json) : {};
-    const errors = this.latestMonitoringEvents(100).filter((event) => ["RECOVERY_ERROR", "AUTHENTICATION_FAILURE", "CONNECTION_FAILURE", "DATA_QUALITY_BLOCK"].includes(String(event.category))).slice(0, 8);
+    const errors = this.latestMonitoringEvents(100, sessionDate).filter((event) => ["RECOVERY_ERROR", "AUTHENTICATION_FAILURE", "CONNECTION_FAILURE", "DATA_QUALITY_BLOCK"].includes(String(event.category))).slice(0, 8);
     if (recoveryPayload && Array.isArray(recoveryPayload.errors)) {
       for (const error of recoveryPayload.errors) errors.unshift({ category: "RECOVERY_ERROR", payload: { message: String(error) }, eventTime: recovery?.updated_at ?? null });
     }
-    const preparation = this.latestFundFlowPreparation() ?? this.latestMonitoringEvents(100).find((event) => event.strategyId === "snipper_daily_forecast" && event.category === "SNIPPER_FORECAST") ?? null;
+    const preparation = this.latestFundFlowPreparation(sessionDate) ?? this.latestMonitoringEvents(100, sessionDate).find((event) => event.strategyId === "snipper_daily_forecast" && event.category === "SNIPPER_FORECAST") ?? null;
     const heartbeat = this.db.prepare("SELECT status,heartbeat_at,payload_json FROM worker_health WHERE worker_id='niftydesk-algo-worker'").get();
     const heartbeatAt = heartbeat?.heartbeat_at ? Date.parse(heartbeat.heartbeat_at) : NaN;
     const brokerSession = this.loadBrokerSessionState();
@@ -5564,9 +5661,9 @@ var LocalTradingStore = class {
     const rows = this.db.prepare("SELECT event_id,strategy_id,strategy_version,category,event_time,detected_at,data_source,payload_json FROM monitoring_events WHERE date(event_time,'unixepoch','+5 hours','+30 minutes')=? ORDER BY event_time").all(date);
     return rows.map((row) => ({ eventId: row.event_id, strategyId: row.strategy_id, version: row.strategy_version, category: row.category, eventTime: row.event_time, detectedAt: row.detected_at, source: row.data_source, payload: JSON.parse(row.payload_json) }));
   }
-  latestMonitoringEvents(limit = 10) {
+  latestMonitoringEvents(limit = 10, sessionDate) {
     const bounded = Math.max(1, Math.min(100, Math.floor(limit)));
-    const rows = this.db.prepare("SELECT event_id,strategy_id,strategy_version,category,event_time,detected_at,data_source,payload_json FROM monitoring_events ORDER BY event_time DESC LIMIT ?").all(bounded);
+    const rows = sessionDate ? this.db.prepare("SELECT event_id,strategy_id,strategy_version,category,event_time,detected_at,data_source,payload_json FROM monitoring_events WHERE date(event_time,'unixepoch','+5 hours','+30 minutes')=? ORDER BY event_time DESC LIMIT ?").all(sessionDate, bounded) : this.db.prepare("SELECT event_id,strategy_id,strategy_version,category,event_time,detected_at,data_source,payload_json FROM monitoring_events ORDER BY event_time DESC LIMIT ?").all(bounded);
     return rows.map((row) => ({ eventId: row.event_id, strategyId: row.strategy_id, version: row.strategy_version, category: row.category, eventTime: row.event_time, detectedAt: row.detected_at, source: row.data_source, payload: JSON.parse(row.payload_json) }));
   }
   monitoringStatus() {
@@ -6300,34 +6397,6 @@ function evaluateCentralRisk(config, context) {
   const lots = Math.min(Math.max(1, Math.floor(context.requestedLots ?? config.fixedLots)), Math.floor(budget / riskPerLot), Math.floor(config.availableCapitalRs / riskPerLot));
   if (lots < 1) return reject("Premium capital or remaining risk budget is insufficient for one complete contract lot.", budget);
   return { allowed: true, reason: "Central risk checks passed; premium-at-risk is fully funded.", approvedLots: lots, maximumLossAtRiskRs: Number((riskPerLot * lots).toFixed(2)), availableRiskBudgetRs: Number(budget.toFixed(2)) };
-}
-
-// src/engine/executionCoordinator.ts
-function executionModeFor(input) {
-  if (input.observationOnly) return "OBSERVATION_ONLY";
-  if (input.historical) return "HISTORICAL_RESEARCH";
-  if (input.mode === "live") return "LIVE_DISABLED";
-  if (input.manual) return "MANUAL_PAPER";
-  return input.armed ? "AUTOMATED_PAPER" : "OBSERVATION_ONLY";
-}
-function evaluateExecutionGate(context) {
-  if (context.mode === "OBSERVATION_ONLY" || context.mode === "HISTORICAL_RESEARCH") return { allowed: false, reason: "Observation and historical research never create orders or fills." };
-  if (context.mode === "LIVE_DISABLED" || context.liveTradingEnabled || context.mode === "LIVE") return { allowed: false, reason: "Live execution is disabled in this release." };
-  if (context.killSwitch) return { allowed: false, reason: "Kill switch is active." };
-  if (!context.armed) return { allowed: false, reason: "Paper execution is disarmed." };
-  if (!context.dataFresh) return { allowed: false, reason: "Fresh validated market data is required." };
-  if (!context.exactContract) return { allowed: false, reason: "Exact option contract metadata is required." };
-  if (!Number.isInteger(context.quantity) || context.quantity <= 0 || !Number.isInteger(context.lotSize) || context.quantity % context.lotSize !== 0) return { allowed: false, reason: "Quantity must be a positive whole number of complete lots." };
-  return { allowed: true, reason: "Paper execution gate passed." };
-}
-function validatePaperOrder(request) {
-  if (!/^[A-Za-z0-9:_-]{8,160}$/.test(request.idempotencyKey)) return "A valid idempotency key is required.";
-  if (!request.signalId || !request.strategyId || !request.symbol || !request.tradingSymbol || !request.instrumentKey) return "Signal, strategy and exact contract identity are required.";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(request.expiry)) return "A valid contract expiry is required.";
-  if (![request.strike, request.quantity, request.lots, request.lotSize, request.requestedPrice, request.fillPrice].every(Number.isFinite)) return "Order numeric fields are invalid.";
-  if (request.quantity <= 0 || request.lots <= 0 || request.lotSize <= 0 || request.quantity !== request.lots * request.lotSize) return "Order quantity must equal lots multiplied by lot size.";
-  if (request.requestedPrice <= 0 || request.fillPrice <= 0) return "A positive option price is required.";
-  return null;
 }
 
 // algoEngine.ts
@@ -7258,7 +7327,7 @@ function mountAlgoEngine(app2, deps) {
         ceKey: ceQuote.instrumentKey,
         peKey: peQuote.instrumentKey,
         underlyingKey: meta.upstoxInstrumentKey,
-        role: "monitored",
+        role: "strategy_monitored",
         ceMetadata: { instrument_key: ceQuote.instrumentKey, expiry: ceQuote.expiry, strike_price: ceQuote.strike, instrument_type: "CE", trading_symbol: ceQuote.tradingSymbol },
         peMetadata: { instrument_key: peQuote.instrumentKey, expiry: peQuote.expiry, strike_price: peQuote.strike, instrument_type: "PE", trading_symbol: peQuote.tradingSymbol },
         underlyingMetadata: { instrument_key: meta.upstoxInstrumentKey, underlying: symbol, exchange: "NSE_INDEX" }
@@ -7516,7 +7585,7 @@ function mountAlgoEngine(app2, deps) {
     if (!referenceCe?.instrumentKey || !referencePe?.instrumentKey || !monitoredCe?.instrumentKey || !monitoredPe?.instrumentKey) return block("Exact reference and monitored contract metadata could not be resolved.");
     const toIdentity = (quote, role, optionType) => ({ instrumentKey: quote.instrumentKey, underlying: symbol, exchange: symbol === "SENSEX" ? "BSE_FO" : "NSE_FO", expiry: quote.expiry ?? record.expiry, strike: quote.strike, optionType, role, tradingSymbol: quote.tradingSymbol, lotSize: quote.lotSize, tickSize: quote.tickSize, source: quote.priceSource });
     const calculatedPreparation = buildFundFlowPreparation({ symbol, sessionDate, inputDate: record.inputDate, previousClose: record.close, referenceCePremium: record.ce, referencePePremium: record.pe, expiry: record.expiry, monitoredStrike: record.fundFlow, inputTimestamp: new Date(nowSeconds2() * 1e3).toISOString(), source: "UPSTOX_HISTORICAL_CANDLES", referenceCeInstrumentKey: referenceCe.instrumentKey, referencePeInstrumentKey: referencePe.instrumentKey, monitoredCeInstrumentKey: monitoredCe.instrumentKey, monitoredPeInstrumentKey: monitoredPe.instrumentKey });
-    const persistedPreparation = localStore?.loadFundFlowPreparation(sessionDate);
+    const persistedPreparation = localStore?.loadFundFlowPreparation(sessionDate, symbol);
     const persistedKeysMatch = Boolean(persistedPreparation && persistedPreparation.reference?.ceInstrumentKey === referenceCe.instrumentKey && persistedPreparation.reference?.peInstrumentKey === referencePe.instrumentKey && persistedPreparation.monitored?.ceInstrumentKey === monitoredCe.instrumentKey && persistedPreparation.monitored?.peInstrumentKey === monitoredPe.instrumentKey);
     const preparation = persistedKeysMatch ? persistedPreparation : calculatedPreparation;
     if (localStore && workerLeaseToken) {
@@ -8518,7 +8587,10 @@ Mode: OBSERVATION ONLY. No order has been placed.`;
     const quoteFresh = request.dataSource === "UPSTOX_LIVE" && Number.isFinite(quoteTime) && Math.abs(Date.now() / 1e3 - quoteTime) <= 2;
     const executionGate = evaluateExecutionGate({
       mode: "MANUAL_PAPER",
-      armed: state.config.armed,
+      // Manual paper entry permission is deliberately independent from the
+      // automatic-paper armed flag. The kill switch is still evaluated first
+      // by the shared gate and therefore blocks every new entry.
+      armed: state.config.manualPaperEnabled,
       killSwitch: state.config.killSwitch,
       liveTradingEnabled: false,
       dataFresh: quoteFresh,
@@ -8535,6 +8607,50 @@ Mode: OBSERVATION ONLY. No order has been placed.`;
       res.status(201).json({ ok: true, order, executionMode: "MANUAL_PAPER" });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : "Paper order could not be committed." });
+    }
+  });
+  app2.post("/api/algo/execution/exit-paper", async (req, res) => {
+    if (!monitoringAuthorized(req, res)) return;
+    if (!localStore || !workerLeaseToken) {
+      res.status(503).json({ error: "Durable paper execution is unavailable." });
+      return;
+    }
+    if (req.body?.confirmed !== true) {
+      res.status(400).json({ error: "Explicit exit confirmation is required." });
+      return;
+    }
+    const positionId = String(req.body?.positionId ?? "");
+    const quantity = Number(req.body?.quantity);
+    const idempotencyKey = String(req.body?.idempotencyKey ?? req.get("Idempotency-Key") ?? "");
+    if (!/^[A-Za-z0-9:_-]{8,160}$/.test(idempotencyKey)) {
+      res.status(400).json({ error: "A valid exit idempotency key is required." });
+      return;
+    }
+    const position = localStore.getCanonicalPosition(positionId);
+    if (!position || String(position.state) !== "open") {
+      res.status(404).json({ error: "Open canonical SQLite paper position not found." });
+      return;
+    }
+    if (String(position.provenance) !== "PHASE4_COORDINATOR" || String(position.mode) !== "MANUAL_PAPER") {
+      res.status(409).json({ error: "Only manual SQLite paper positions are eligible for this exit path." });
+      return;
+    }
+    if (!deps.getLiveOptionQuote) {
+      res.status(503).json({ error: "Fresh broker quote adapter is unavailable; no exit was recorded." });
+      return;
+    }
+    try {
+      const quote = await deps.getLiveOptionQuote(String(position.instrumentKey));
+      const quoteTime = quote?.time ?? 0;
+      const quoteSeconds = quoteTime > 1e12 ? quoteTime / 1e3 : quoteTime;
+      if (!quote || !quote.fresh || !Number.isFinite(quote.price) || quote.price <= 0 || Math.abs(Date.now() / 1e3 - quoteSeconds) > 5) {
+        res.status(409).json({ error: "Exit blocked: a fresh broker quote for the exact stored contract is required." });
+        return;
+      }
+      const result = localStore.exitCanonicalPaperPosition(positionId, quantity, quote.price, Math.floor(Date.now() / 1e3), idempotencyKey, workerLeaseToken);
+      res.status(201).json({ ok: true, executionMode: "MANUAL_PAPER_EXIT", order: result });
+    } catch (error) {
+      res.status(409).json({ error: error instanceof Error ? error.message : "Paper exit could not be committed." });
     }
   });
   app2.get("/api/algo/fundflow/status", (_req, res) => {
@@ -8585,6 +8701,7 @@ Mode: OBSERVATION ONLY. No order has been placed.`;
       ...state.config,
       mode: nextMode,
       armed: modeChanged || body.armed === false ? false : state.config.armed,
+      manualPaperEnabled: typeof body.manualPaperEnabled === "boolean" ? body.manualPaperEnabled : state.config.manualPaperEnabled,
       symbols: nextSymbols,
       strategies: nextStrategies,
       timeframe: body.timeframe === "15m" ? "15m" : body.timeframe === "5m" ? "5m" : state.config.timeframe,

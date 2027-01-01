@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyManualPaperTicks, type ManualPaperOrder } from '../src/engine/manualPaperOrders';
+import { applyManualPaperTicks, closeManualPaperOrders, type ManualPaperOrder } from '../src/engine/manualPaperOrders';
 
 const order: ManualPaperOrder = {
   id: 'paper-1',
@@ -51,4 +51,29 @@ test('paper positions ignore a quote without a broker trade timestamp', () => {
   }])[0];
   assert.equal(unchanged.currentPrice, order.currentPrice);
   assert.equal(unchanged.dataStatus, undefined);
+});
+
+test('paper exits require a fresh quote and preserve the original entry record on a partial exit', () => {
+  const now = Date.now();
+  const live = { ...order, dataStatus: 'LIVE_BROKER' as const, lastTickAt: now, currentPrice: 175 };
+  const result = closeManualPaperOrders([live], live.id, 65, now);
+  assert.equal(result.remainingQuantity, 0);
+  assert.equal(result.orders[0].status, 'closed');
+  assert.equal(result.orders[0].exitPrice, 175);
+  assert.throws(() => closeManualPaperOrders([{ ...live, quantity: 130, lots: 2 }], live.id, 30, now), /whole lots/);
+  assert.throws(() => closeManualPaperOrders([{ ...live, dataStatus: 'STALE' }], live.id, 65, now), /fresh broker quote/);
+});
+
+test('paper partial exits split a fill without changing its entry basis', () => {
+  const now = Date.now();
+  const live = { ...order, quantity: 130, lots: 2, dataStatus: 'LIVE_BROKER' as const, lastTickAt: now, currentPrice: 180 };
+  const result = closeManualPaperOrders([live], live.id, 65, now);
+  assert.equal(result.remainingQuantity, 65);
+  assert.equal(result.orders.length, 2);
+  const remaining = result.orders.find((candidate) => candidate.status === 'open')!;
+  const exited = result.orders.find((candidate) => candidate.status === 'closed')!;
+  assert.equal(remaining.quantity, 65);
+  assert.equal(remaining.entryPrice, 150);
+  assert.equal(exited.quantity, 65);
+  assert.equal(exited.exitPrice, 180);
 });

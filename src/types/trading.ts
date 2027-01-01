@@ -359,6 +359,7 @@ export interface OrderTicketDraft {
   delta?: number;
   spotPrice?: number;
   source?: 'upstox_live' | 'modelled_from_spot';
+  quoteTime?: number;
   bid?: number;
   ask?: number;
   changePct?: number;

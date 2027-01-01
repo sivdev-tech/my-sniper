@@ -27,3 +27,17 @@ test('realtime ticks start a new candle with a valid body and ignore out-of-sess
   const beforeOpen = withRealtimeCandle(next, 90, ist('2026-12-31', 9, 0), '5m');
   assert.deepEqual(beforeOpen, next);
 });
+
+test('realtime candles support milliseconds, timeframe rollovers, and daily session buckets', () => {
+  const base = [{ time: ist('2026-12-31', 9, 15), open: 100, high: 100, low: 100, close: 100, volume: 10 }];
+  const msTick = (ist('2026-12-31', 9, 31) + 1) * 1000;
+  const fifteen = withRealtimeCandle(base, 110, msTick, '15m');
+  assert.equal(fifteen.at(-1)?.time, ist('2026-12-31', 9, 30));
+  assert.equal(fifteen.at(-1)?.open, 110);
+  const hourly = withRealtimeCandle(base, 120, (ist('2026-12-31', 10, 16) + 1) * 1000, '1h');
+  assert.equal(hourly.at(-1)?.time, ist('2026-12-31', 10, 15));
+  const daily = withRealtimeCandle(base, 130, ist('2026-12-31', 15, 30), '1d');
+  assert.equal(daily.length, 1);
+  assert.equal(daily[0].high, 130);
+  assert.equal(daily[0].close, 130);
+});

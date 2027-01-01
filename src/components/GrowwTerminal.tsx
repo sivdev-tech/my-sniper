@@ -200,7 +200,7 @@ interface GrowwTerminalProps {
   pairLaunch?: PairLaunchPayload | null;
   onClearPairLaunch?: () => void;
   onClearFocus: () => void;
-  onNavigateTab: (tab: 'backtest' | 'strategies' | 'algo' | 'outcomes' | 'snipper' | 'news') => void;
+  onNavigateTab: (tab: 'backtest' | 'strategies' | 'algo' | 'outcomes' | 'snipper' | 'news' | 'positions' | 'settings') => void;
   fullscreen?: boolean;
   onFullscreenChange?: (next: boolean) => void;
   tradingMode?: 'paper' | 'live';
@@ -1453,7 +1453,7 @@ export function GrowwTerminal({
   );
 
   const liveSpotCandles = useMemo(
-    () => liveSpotTick?.symbol === symbol && marketFeedStatus === 'live'
+    () => liveSpotTick?.symbol === symbol && (marketFeedStatus === 'live' || marketFeedStatus === 'polling')
       ? withRealtimeCandle(spotCandles, liveSpotTick.price, liveSpotTick.time, timeframe)
       : spotCandles,
     [spotCandles, liveSpotTick, symbol, timeframe, marketFeedStatus]
@@ -1461,7 +1461,7 @@ export function GrowwTerminal({
   const liveOptionCandlesForChart = useMemo(
     () => {
       const tick = selectedInstrumentKey ? marketTicks[selectedInstrumentKey] : undefined;
-      return selectedInstrument.mode === 'option' && marketFeedStatus === 'live' && tick
+      return selectedInstrument.mode === 'option' && (marketFeedStatus === 'live' || marketFeedStatus === 'polling') && tick
         ? withRealtimeCandle(optionCandles, tick.ltp, tick.lastTradeTime ?? Date.now(), timeframe)
         : optionCandles;
     },
@@ -1641,6 +1641,10 @@ export function GrowwTerminal({
     }
     const row = chain.rows.find((r) => r.strike === strike) ?? selectedRow;
     const leg = optionType === 'CE' ? row.ce : row.pe;
+    const tick = leg.instrumentKey ? marketTicks[leg.instrumentKey] : undefined;
+    const quoteTime = tick?.lastTradeTime
+      ? (tick.lastTradeTime > 1e12 ? tick.lastTradeTime : tick.lastTradeTime * 1000)
+      : undefined;
     setOrderDraft({
       symbol,
       contractLabel: `${symbolMeta.shortName} ${chain.expiryLabel} ${row.strike} ${
@@ -1655,6 +1659,7 @@ export function GrowwTerminal({
       delta: leg.delta,
       spotPrice,
       source: chain.source,
+      quoteTime,
       bid: leg.bid,
       ask: leg.ask,
       changePct: leg.changePct,
@@ -1714,6 +1719,7 @@ export function GrowwTerminal({
         delta: leg.delta,
         entryPrice: Number(price.toFixed(2)),
         priceSource: chain.source === 'upstox_live' ? 'upstox_live' : 'spot_delta_estimate',
+        quoteTime: tickTimeMs || undefined,
         dataStatus: chain.source === 'upstox_live' ? 'LIVE_BROKER' : 'ESTIMATED_OPTION',
       });
       const slTag = oneClickSettings.stopLossPts > 0 ? ` · SL -${oneClickSettings.stopLossPts}` : '';
@@ -5286,8 +5292,6 @@ export function GrowwTerminal({
                   )}
                 </div>
 
-              </div>
-
               {/* Extra Multi-Chart Panes (2, 3, or 4 charts at a time — click any pane to target it from Option Chain, or × to remove) */}
               {chartCount >= 2 && (
                 <MiniChartPane
@@ -5517,6 +5521,7 @@ export function GrowwTerminal({
               )}
             </div>
           )}
+        </div>
         </div>
         </div>
 
@@ -6846,9 +6851,13 @@ export function GrowwTerminal({
         <OrderTicketModal
           draft={orderDraft}
           onClose={() => setOrderDraft(null)}
+          onNavigateSettings={() => { setOrderDraft(null); onNavigateTab('settings'); }}
           onOrderPlaced={() => {
             setOrderDraft(null);
-            onNavigateTab('outcomes');
+            // Show the canonical durable position immediately after a paper
+            // fill. The signal ledger is observation-only and does not prove
+            // that the execution lifecycle completed.
+            onNavigateTab('positions');
           }}
         />
       )}

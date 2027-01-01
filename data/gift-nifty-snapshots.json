@@ -94,5 +94,17 @@
     "rawGapPoints": 15.6,
     "rawGapPercent": 0.06,
     "bias": "flat"
+  },
+  {
+    "id": "2027-01-01:09:14:premarket",
+    "capturedAt": "2027-01-01T03:44:06.532Z",
+    "sessionDate": "2027-01-01",
+    "kind": "premarket",
+    "giftPrice": 25222.5,
+    "giftPreviousClose": 25222.5,
+    "niftyPreviousClose": 25206.3,
+    "rawGapPoints": 16.2,
+    "rawGapPercent": 0.06,
+    "bias": "flat"
   }
 ]

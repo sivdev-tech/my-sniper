@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { STRATEGY_REGISTRY } from './strategyRegistry';
-import type { ExecutionOrderRequest, CanonicalOrderState } from './executionCoordinator';
+import { calculatePaperAccounting, type ExecutionOrderRequest, type CanonicalOrderState } from './executionCoordinator';
 
 type JsonRecord = Record<string, unknown>;
 export interface WorkerLeaseToken { workerId: string; ownerId: string; epoch: number; }
@@ -20,7 +20,7 @@ export interface BrokerSessionState {
 }
 export interface MonitoredContractPairInput {
   symbol: string; sessionDate: string; expiry: string; strike: number; ceKey: string; peKey: string; underlyingKey: string;
-  role: 'reference' | 'monitored'; ceMetadata: JsonRecord; peMetadata: JsonRecord; underlyingMetadata: JsonRecord;
+  role: 'reference' | 'monitored' | 'strategy_monitored'; ceMetadata: JsonRecord; peMetadata: JsonRecord; underlyingMetadata: JsonRecord;
 }
 
 /** Local-only durable store. Vercel instances must not construct this as persistent storage. */
@@ -164,6 +164,60 @@ export class LocalTradingStore {
     }
   }
 
+  /** Risk-reducing paper exit. This path is deliberately independent of the
+   * entry gate: it can never submit to a broker and only closes a coordinator
+   * position after the caller has verified a fresh exact-contract quote. */
+  exitCanonicalPaperPosition(positionId: string, quantity: number, exitPrice: number, exitTime: number, idempotencyKey: string, lease: WorkerLeaseToken, exitCostsRs = 0): JsonRecord {
+    const existing = this.db.prepare('SELECT payload_json FROM paper_orders WHERE idempotency_key=?').get(idempotencyKey) as { payload_json?: string } | undefined;
+    if (existing?.payload_json) return JSON.parse(existing.payload_json) as JsonRecord;
+    const row = this.db.prepare('SELECT position_id,strategy_id,signal_id,status,payload_json FROM positions WHERE position_id=?').get(positionId) as { position_id: string; strategy_id: string; signal_id: string; status: string; payload_json: string } | undefined;
+    if (!row) throw new Error('SQLite paper position not found.');
+    const current = JSON.parse(row.payload_json) as JsonRecord;
+    if (row.status !== 'open' || String(current.provenance) !== 'PHASE4_COORDINATOR') throw new Error('Only an open canonical SQLite paper position can be exited.');
+    const openQuantity = Number(current.quantity);
+    const lotSize = Math.max(1, Number(current.lotSize ?? 1));
+    if (!Number.isInteger(quantity) || quantity <= 0 || quantity > openQuantity || (quantity !== openQuantity && quantity % lotSize !== 0)) throw new Error(`Exit quantity must be a whole position or a whole lot of ${lotSize}.`);
+    if (!Number.isFinite(exitPrice) || exitPrice <= 0) throw new Error('A fresh positive broker quote is required for the paper exit.');
+    const entryPrice = Number(current.entryPrice);
+    const entryCosts = Number(current.costsRs ?? 0);
+    const accounting = calculatePaperAccounting(entryPrice, exitPrice, quantity, quantity === openQuantity ? entryCosts : 0, exitCostsRs);
+    const orderId = `paper-exit-${randomUUID()}`;
+    const closedPositionId = quantity === openQuantity ? positionId : `${positionId}:exit:${randomUUID()}`;
+    const closedPayload: JsonRecord = {
+      ...current,
+      positionId: closedPositionId,
+      parentPositionId: positionId,
+      orderId,
+      quantity,
+      lots: quantity / lotSize,
+      currentPrice: exitPrice,
+      exitPrice,
+      exitOptionPrice: exitPrice,
+      exitTime,
+      status: 'closed',
+      exitReason: 'MANUAL_PAPER_EXIT',
+      ...accounting,
+      provenance: 'PHASE4_COORDINATOR',
+    };
+    const orderPayload: JsonRecord = { orderId, positionId: closedPositionId, parentPositionId: positionId, idempotencyKey, signalId: row.signal_id, strategyId: row.strategy_id, mode: 'MANUAL_PAPER_EXIT', side: 'SELL', quantity, filledQuantity: quantity, fillPrice: exitPrice, state: 'FILLED', createdAt: exitTime, dataSource: 'UPSTOX_LIVE', provenance: 'PHASE4_COORDINATOR', exitReason: 'MANUAL_PAPER_EXIT' };
+    this.db.prepare('BEGIN IMMEDIATE').run();
+    try {
+      this.assertLeaseInTransaction(lease);
+      this.db.prepare('INSERT INTO paper_orders(order_id,idempotency_key,signal_id,status,payload_json,created_at) VALUES(?,?,?,?,?,?)').run(orderId, idempotencyKey, row.signal_id, 'FILLED', JSON.stringify(orderPayload), exitTime);
+      this.db.prepare('INSERT INTO fills(fill_id,order_id,event_key,payload_json,filled_at) VALUES(?,?,?,?,?)').run(`${orderId}:fill`, orderId, `${idempotencyKey}:fill`, JSON.stringify({ fillId: `${orderId}:fill`, orderId, quantity, price: exitPrice, side: 'SELL', filledAt: exitTime, source: 'PAPER_SIMULATION' }), exitTime);
+      if (quantity === openQuantity) {
+        this.db.prepare('UPDATE positions SET status=?,payload_json=?,updated_at=? WHERE position_id=?').run('closed', JSON.stringify(closedPayload), new Date(exitTime * 1000).toISOString(), positionId);
+      } else {
+        const remaining = { ...current, quantity: openQuantity - quantity, lots: (openQuantity - quantity) / lotSize, currentPrice: exitPrice, grossPnlRs: 0, netPnlRs: Number((-entryCosts).toFixed(2)), status: 'open' };
+        this.db.prepare('UPDATE positions SET payload_json=?,updated_at=? WHERE position_id=?').run(JSON.stringify(remaining), new Date(exitTime * 1000).toISOString(), positionId);
+        this.db.prepare('INSERT INTO positions(position_id,strategy_id,signal_id,status,payload_json,updated_at) VALUES(?,?,?,?,?,?)').run(closedPositionId, row.strategy_id, row.signal_id, 'closed', JSON.stringify(closedPayload), new Date(exitTime * 1000).toISOString());
+      }
+      this.db.prepare('INSERT INTO trade_events(event_id,trade_id,event_type,event_time,payload_json) VALUES(?,?,?,?,?)').run(`${orderId}:created`, closedPositionId, 'PAPER_POSITION_EXITED', exitTime, JSON.stringify(orderPayload));
+      this.db.prepare('COMMIT').run();
+      return { ...orderPayload, position: closedPayload };
+    } catch (error) { this.db.prepare('ROLLBACK').run(); throw error; }
+  }
+
   listCanonicalOrders(limit = 500): JsonRecord[] {
     const bounded = Math.max(1, Math.min(2000, Math.floor(limit)));
     // Legacy snapshots are preserved in the same SQLite tables for audit, but
@@ -177,6 +231,11 @@ export class LocalTradingStore {
     const bounded = Math.max(1, Math.min(2000, Math.floor(limit)));
     const rows = this.db.prepare("SELECT position_id,payload_json,status,updated_at FROM positions WHERE json_extract(payload_json,'$.provenance')='PHASE4_COORDINATOR' ORDER BY updated_at DESC LIMIT ?").all(bounded) as Array<{ position_id: string; payload_json: string; status: string; updated_at: string }>;
     return rows.map((row) => ({ positionId: row.position_id, state: row.status, ...JSON.parse(row.payload_json) as JsonRecord }));
+  }
+
+  getCanonicalPosition(positionId: string): JsonRecord | null {
+    const row = this.db.prepare("SELECT position_id,payload_json,status FROM positions WHERE position_id=? AND json_extract(payload_json,'$.provenance')='PHASE4_COORDINATOR'").get(positionId) as { position_id: string; payload_json: string; status: string } | undefined;
+    return row ? { positionId: row.position_id, state: row.status, ...JSON.parse(row.payload_json) as JsonRecord } : null;
   }
 
   canonicalPerformance(): JsonRecord {
@@ -508,7 +567,7 @@ export class LocalTradingStore {
   private validateMonitoredContractPair(pair: MonitoredContractPairInput): void {
     if (!pair.ceKey || !pair.peKey || !pair.underlyingKey || pair.ceKey === pair.peKey) throw new Error('Invalid monitored contract mapping.');
     if (String(pair.ceMetadata.instrument_key) !== pair.ceKey || String(pair.peMetadata.instrument_key) !== pair.peKey || String(pair.underlyingMetadata.instrument_key) !== pair.underlyingKey) throw new Error('Contract mapping keys do not match authoritative metadata.');
-    if (String(pair.ceMetadata.expiry) !== pair.expiry || String(pair.peMetadata.expiry) !== pair.expiry || (pair.role === 'monitored' && (Number(pair.ceMetadata.strike_price) !== pair.strike || Number(pair.peMetadata.strike_price) !== pair.strike)) || pair.ceMetadata.instrument_type !== 'CE' || pair.peMetadata.instrument_type !== 'PE') throw new Error('CE/PE metadata does not describe the required strike and expiry.');
+    if (String(pair.ceMetadata.expiry) !== pair.expiry || String(pair.peMetadata.expiry) !== pair.expiry || (pair.role !== 'reference' && (Number(pair.ceMetadata.strike_price) !== pair.strike || Number(pair.peMetadata.strike_price) !== pair.strike)) || pair.ceMetadata.instrument_type !== 'CE' || pair.peMetadata.instrument_type !== 'PE') throw new Error('CE/PE metadata does not describe the required strike and expiry.');
   }
 
   private insertMonitoredContractPair(pair: MonitoredContractPairInput, provenance: JsonRecord = {}): void {
@@ -538,13 +597,17 @@ export class LocalTradingStore {
     this.db.prepare('BEGIN IMMEDIATE').run();
     try {
       this.assertLeaseInTransaction(lease);
-      this.db.prepare('INSERT INTO app_state(key,payload_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at').run(`fundflow_opposite_premium_sniper:${sessionDate}`, JSON.stringify(preparation), new Date().toISOString());
+      const symbol = typeof preparation === 'object' && preparation !== null && typeof (preparation as { symbol?: unknown }).symbol === 'string' ? String((preparation as { symbol: string }).symbol) : '';
+      const key = symbol ? `fundflow_opposite_premium_sniper:${symbol}:${sessionDate}` : `fundflow_opposite_premium_sniper:${sessionDate}`;
+      this.db.prepare('INSERT INTO app_state(key,payload_json,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET payload_json=excluded.payload_json,updated_at=excluded.updated_at').run(key, JSON.stringify(preparation), new Date().toISOString());
       this.db.prepare('COMMIT').run();
     } catch (error) { this.db.prepare('ROLLBACK').run(); throw error; }
   }
 
-  loadFundFlowPreparation(sessionDate: string): JsonRecord | null {
-    const row = this.db.prepare('SELECT payload_json FROM app_state WHERE key=?').get(`fundflow_opposite_premium_sniper:${sessionDate}`) as { payload_json?: string } | undefined;
+  loadFundFlowPreparation(sessionDate: string, symbol?: string): JsonRecord | null {
+    const row = symbol
+      ? this.db.prepare('SELECT payload_json FROM app_state WHERE key=?').get(`fundflow_opposite_premium_sniper:${symbol}:${sessionDate}`) as { payload_json?: string } | undefined
+      : this.db.prepare("SELECT payload_json FROM app_state WHERE (key=? OR key LIKE ?) ORDER BY CASE WHEN json_extract(payload_json,'$.symbol')='NIFTY50' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1").get(`fundflow_opposite_premium_sniper:${sessionDate}`, `fundflow_opposite_premium_sniper:%:${sessionDate}`) as { payload_json?: string } | undefined;
     return row?.payload_json ? JSON.parse(row.payload_json) as JsonRecord : null;
   }
 
@@ -573,8 +636,12 @@ export class LocalTradingStore {
     try { return JSON.parse(row.payload_json) as BrokerSessionState; } catch { return null; }
   }
 
-  latestFundFlowPreparation(): JsonRecord | null {
-    const row = this.db.prepare("SELECT key,payload_json,updated_at FROM app_state WHERE key LIKE 'fundflow_opposite_premium_sniper:%' ORDER BY updated_at DESC LIMIT 1").get() as { key?: string; payload_json?: string; updated_at?: string } | undefined;
+  latestFundFlowPreparation(sessionDate?: string, symbol?: string): JsonRecord | null {
+    const row = sessionDate && symbol
+      ? this.db.prepare('SELECT key,payload_json,updated_at FROM app_state WHERE key=?').get(`fundflow_opposite_premium_sniper:${symbol}:${sessionDate}`) as { key?: string; payload_json?: string; updated_at?: string } | undefined
+      : sessionDate
+      ? this.db.prepare("SELECT key,payload_json,updated_at FROM app_state WHERE (key=? OR key LIKE ?) ORDER BY CASE WHEN json_extract(payload_json,'$.symbol')='NIFTY50' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1").get(`fundflow_opposite_premium_sniper:${sessionDate}`, `fundflow_opposite_premium_sniper:%:${sessionDate}`) as { key?: string; payload_json?: string; updated_at?: string } | undefined
+      : this.db.prepare("SELECT key,payload_json,updated_at FROM app_state WHERE key LIKE 'fundflow_opposite_premium_sniper:%' ORDER BY updated_at DESC LIMIT 1").get() as { key?: string; payload_json?: string; updated_at?: string } | undefined;
     if (!row?.payload_json) return null;
     try { return { key: row.key, updatedAt: row.updated_at, payload: JSON.parse(row.payload_json) }; } catch { return null; }
   }
@@ -605,7 +672,7 @@ export class LocalTradingStore {
   }
 
   monitoredContractPairs(sessionDate: string): Array<{ symbol: string; sessionDate: string; expiry: string; strike: number; ceKey: string; peKey: string; underlyingKey: string; role: string; metadata: JsonRecord }> {
-    return (this.db.prepare('SELECT symbol,session_date AS sessionDate,expiry,strike,ce_key AS ceKey,pe_key AS peKey,underlying_key AS underlyingKey,role,metadata_json AS raw FROM monitored_contract_pairs WHERE session_date=?').all(sessionDate) as Array<JsonRecord & { raw: string }>).map(({raw,...row})=>({...row,metadata:JSON.parse(raw) as JsonRecord})) as Array<{ symbol: string; sessionDate: string; expiry: string; strike: number; ceKey: string; peKey: string; underlyingKey: string; role: string; metadata: JsonRecord }>;
+    return (this.db.prepare("SELECT symbol,session_date AS sessionDate,expiry,strike,ce_key AS ceKey,pe_key AS peKey,underlying_key AS underlyingKey,role,metadata_json AS raw FROM monitored_contract_pairs WHERE session_date=? ORDER BY CASE WHEN json_extract(metadata_json,'$.ce.role')='monitored' THEN 0 ELSE 1 END, CASE WHEN symbol='NIFTY50' THEN 0 ELSE 1 END, updated_at DESC").all(sessionDate) as Array<JsonRecord & { raw: string }>).map(({raw,...row})=>({...row,metadata:JSON.parse(raw) as JsonRecord})) as Array<{ symbol: string; sessionDate: string; expiry: string; strike: number; ceKey: string; peKey: string; underlyingKey: string; role: string; metadata: JsonRecord }>;
   }
 
   monitoringSessionStatsForSavedPair(sessionDate: string, expectedBars = 75): JsonRecord {
@@ -643,11 +710,11 @@ export class LocalTradingStore {
     const lastCandle = this.db.prepare('SELECT MAX(candle_time) AS time FROM monitoring_candles WHERE session_date=?').get(sessionDate) as { time?: number | null } | undefined;
     const recovery = this.db.prepare("SELECT job_key,status,scheduled_at,updated_at,payload_json FROM automation_jobs WHERE job_type='candle_recovery' ORDER BY updated_at DESC LIMIT 1").get() as { job_key?: string; status?: string; scheduled_at?: string; updated_at?: string; payload_json?: string } | undefined;
     const recoveryPayload = recovery?.payload_json ? JSON.parse(recovery.payload_json) as JsonRecord : {};
-    const errors = this.latestMonitoringEvents(100).filter((event) => ['RECOVERY_ERROR', 'AUTHENTICATION_FAILURE', 'CONNECTION_FAILURE', 'DATA_QUALITY_BLOCK'].includes(String(event.category))).slice(0, 8);
+    const errors = this.latestMonitoringEvents(100, sessionDate).filter((event) => ['RECOVERY_ERROR', 'AUTHENTICATION_FAILURE', 'CONNECTION_FAILURE', 'DATA_QUALITY_BLOCK'].includes(String(event.category))).slice(0, 8);
     if (recoveryPayload && Array.isArray(recoveryPayload.errors)) {
       for (const error of recoveryPayload.errors as unknown[]) errors.unshift({ category: 'RECOVERY_ERROR', payload: { message: String(error) }, eventTime: recovery?.updated_at ?? null });
     }
-    const preparation = this.latestFundFlowPreparation() ?? this.latestMonitoringEvents(100).find((event) => event.strategyId === 'snipper_daily_forecast' && event.category === 'SNIPPER_FORECAST') ?? null;
+    const preparation = this.latestFundFlowPreparation(sessionDate) ?? this.latestMonitoringEvents(100, sessionDate).find((event) => event.strategyId === 'snipper_daily_forecast' && event.category === 'SNIPPER_FORECAST') ?? null;
     const heartbeat = this.db.prepare("SELECT status,heartbeat_at,payload_json FROM worker_health WHERE worker_id='niftydesk-algo-worker'").get() as { status?: string; heartbeat_at?: string; payload_json?: string } | undefined;
     const heartbeatAt = heartbeat?.heartbeat_at ? Date.parse(heartbeat.heartbeat_at) : NaN;
     const brokerSession = this.loadBrokerSessionState();
@@ -798,9 +865,11 @@ export class LocalTradingStore {
     return rows.map((row) => ({ eventId: row.event_id, strategyId: row.strategy_id, version: row.strategy_version, category: row.category, eventTime: row.event_time, detectedAt: row.detected_at, source: row.data_source, payload: JSON.parse(row.payload_json) as JsonRecord }));
   }
 
-  latestMonitoringEvents(limit = 10): JsonRecord[] {
+  latestMonitoringEvents(limit = 10, sessionDate?: string): JsonRecord[] {
     const bounded = Math.max(1, Math.min(100, Math.floor(limit)));
-    const rows = this.db.prepare('SELECT event_id,strategy_id,strategy_version,category,event_time,detected_at,data_source,payload_json FROM monitoring_events ORDER BY event_time DESC LIMIT ?').all(bounded) as Array<{ event_id: string; strategy_id: string; strategy_version: string; category: string; event_time: number; detected_at: number; data_source: string; payload_json: string }>;
+    const rows = (sessionDate
+      ? this.db.prepare("SELECT event_id,strategy_id,strategy_version,category,event_time,detected_at,data_source,payload_json FROM monitoring_events WHERE date(event_time,'unixepoch','+5 hours','+30 minutes')=? ORDER BY event_time DESC LIMIT ?").all(sessionDate, bounded)
+      : this.db.prepare('SELECT event_id,strategy_id,strategy_version,category,event_time,detected_at,data_source,payload_json FROM monitoring_events ORDER BY event_time DESC LIMIT ?').all(bounded)) as Array<{ event_id: string; strategy_id: string; strategy_version: string; category: string; event_time: number; detected_at: number; data_source: string; payload_json: string }>;
     return rows.map((row) => ({ eventId: row.event_id, strategyId: row.strategy_id, version: row.strategy_version, category: row.category, eventTime: row.event_time, detectedAt: row.detected_at, source: row.data_source, payload: JSON.parse(row.payload_json) as JsonRecord }));
   }
 

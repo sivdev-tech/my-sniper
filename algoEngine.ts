@@ -1139,7 +1139,7 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
         ceKey: ceQuote.instrumentKey!,
         peKey: peQuote.instrumentKey!,
         underlyingKey: meta.upstoxInstrumentKey,
-        role: 'monitored',
+        role: 'strategy_monitored',
         ceMetadata: { instrument_key: ceQuote.instrumentKey, expiry: ceQuote.expiry, strike_price: ceQuote.strike, instrument_type: 'CE', trading_symbol: ceQuote.tradingSymbol },
         peMetadata: { instrument_key: peQuote.instrumentKey, expiry: peQuote.expiry, strike_price: peQuote.strike, instrument_type: 'PE', trading_symbol: peQuote.tradingSymbol },
         underlyingMetadata: { instrument_key: meta.upstoxInstrumentKey, underlying: symbol, exchange: 'NSE_INDEX' },
@@ -1334,7 +1334,7 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
     if (!referenceCe?.instrumentKey || !referencePe?.instrumentKey || !monitoredCe?.instrumentKey || !monitoredPe?.instrumentKey) return block('Exact reference and monitored contract metadata could not be resolved.');
     const toIdentity = (quote: ResolvedAlgoOption, role: FundFlowContractIdentity['role'], optionType: 'CE' | 'PE'): FundFlowContractIdentity => ({ instrumentKey: quote.instrumentKey!, underlying: symbol, exchange: symbol === 'SENSEX' ? 'BSE_FO' : 'NSE_FO', expiry: quote.expiry ?? record.expiry!, strike: quote.strike, optionType, role, tradingSymbol: quote.tradingSymbol, lotSize: quote.lotSize, tickSize: quote.tickSize, source: quote.priceSource });
     const calculatedPreparation = buildFundFlowPreparation({ symbol, sessionDate, inputDate: record.inputDate, previousClose: record.close, referenceCePremium: record.ce, referencePePremium: record.pe, expiry: record.expiry, monitoredStrike: record.fundFlow, inputTimestamp: new Date(nowSeconds() * 1000).toISOString(), source: 'UPSTOX_HISTORICAL_CANDLES', referenceCeInstrumentKey: referenceCe.instrumentKey, referencePeInstrumentKey: referencePe.instrumentKey, monitoredCeInstrumentKey: monitoredCe.instrumentKey, monitoredPeInstrumentKey: monitoredPe.instrumentKey });
-    const persistedPreparation = localStore?.loadFundFlowPreparation(sessionDate) as typeof calculatedPreparation | null;
+    const persistedPreparation = localStore?.loadFundFlowPreparation(sessionDate, symbol) as typeof calculatedPreparation | null;
     const persistedKeysMatch = Boolean(persistedPreparation
       && persistedPreparation.reference?.ceInstrumentKey === referenceCe.instrumentKey
       && persistedPreparation.reference?.peInstrumentKey === referencePe.instrumentKey
@@ -2297,7 +2297,10 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
       && Math.abs(Date.now() / 1000 - quoteTime) <= 2;
     const executionGate = evaluateExecutionGate({
       mode: 'MANUAL_PAPER',
-      armed: state.config.armed,
+      // Manual paper entry permission is deliberately independent from the
+      // automatic-paper armed flag. The kill switch is still evaluated first
+      // by the shared gate and therefore blocks every new entry.
+      armed: state.config.manualPaperEnabled,
       killSwitch: state.config.killSwitch,
       liveTradingEnabled: false,
       dataFresh: quoteFresh,
@@ -2311,6 +2314,32 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
       res.status(201).json({ ok: true, order, executionMode: 'MANUAL_PAPER' });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Paper order could not be committed.' });
+    }
+  });
+  app.post('/api/algo/execution/exit-paper', async (req: Request, res: Response) => {
+    if (!monitoringAuthorized(req, res)) return;
+    if (!localStore || !workerLeaseToken) { res.status(503).json({ error: 'Durable paper execution is unavailable.' }); return; }
+    if (req.body?.confirmed !== true) { res.status(400).json({ error: 'Explicit exit confirmation is required.' }); return; }
+    const positionId = String(req.body?.positionId ?? '');
+    const quantity = Number(req.body?.quantity);
+    const idempotencyKey = String(req.body?.idempotencyKey ?? req.get('Idempotency-Key') ?? '');
+    if (!/^[A-Za-z0-9:_-]{8,160}$/.test(idempotencyKey)) { res.status(400).json({ error: 'A valid exit idempotency key is required.' }); return; }
+    const position = localStore.getCanonicalPosition(positionId);
+    if (!position || String(position.state) !== 'open') { res.status(404).json({ error: 'Open canonical SQLite paper position not found.' }); return; }
+    if (String(position.provenance) !== 'PHASE4_COORDINATOR' || String(position.mode) !== 'MANUAL_PAPER') { res.status(409).json({ error: 'Only manual SQLite paper positions are eligible for this exit path.' }); return; }
+    if (!deps.getLiveOptionQuote) { res.status(503).json({ error: 'Fresh broker quote adapter is unavailable; no exit was recorded.' }); return; }
+    try {
+      const quote = await deps.getLiveOptionQuote(String(position.instrumentKey));
+      const quoteTime = quote?.time ?? 0;
+      const quoteSeconds = quoteTime > 1e12 ? quoteTime / 1000 : quoteTime;
+      if (!quote || !quote.fresh || !Number.isFinite(quote.price) || quote.price <= 0 || Math.abs(Date.now() / 1000 - quoteSeconds) > 5) {
+        res.status(409).json({ error: 'Exit blocked: a fresh broker quote for the exact stored contract is required.' });
+        return;
+      }
+      const result = localStore.exitCanonicalPaperPosition(positionId, quantity, quote.price, Math.floor(Date.now() / 1000), idempotencyKey, workerLeaseToken);
+      res.status(201).json({ ok: true, executionMode: 'MANUAL_PAPER_EXIT', order: result });
+    } catch (error) {
+      res.status(409).json({ error: error instanceof Error ? error.message : 'Paper exit could not be committed.' });
     }
   });
 
@@ -2384,6 +2413,7 @@ export function mountAlgoEngine(app: Express, deps: AlgoEngineDeps) {
       ...state.config,
       mode: nextMode,
       armed: modeChanged || body.armed === false ? false : state.config.armed,
+      manualPaperEnabled: typeof body.manualPaperEnabled === 'boolean' ? body.manualPaperEnabled : state.config.manualPaperEnabled,
       symbols: nextSymbols,
       strategies: nextStrategies,
       timeframe: body.timeframe === '15m' ? '15m' : body.timeframe === '5m' ? '5m' : state.config.timeframe,

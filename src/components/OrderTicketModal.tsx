@@ -8,15 +8,17 @@ interface OrderTicketModalProps {
   draft: OrderTicketDraft;
   onClose: () => void;
   onOrderPlaced?: () => void;
+  onNavigateSettings?: () => void;
 }
 
-export function OrderTicketModal({ draft, onClose, onOrderPlaced }: OrderTicketModalProps) {
+export function OrderTicketModal({ draft, onClose, onOrderPlaced, onNavigateSettings }: OrderTicketModalProps) {
   const [lots, setLots] = useState(1);
   const [orderType, setOrderType] = useState<'LIMIT' | 'MARKET'>('MARKET');
   const initialMarketPrice = draft.ask && draft.ask > 0 ? draft.ask : draft.ltp;
   const [limitPrice, setLimitPrice] = useState(initialMarketPrice.toFixed(2));
   const [confirming, setConfirming] = useState(false);
   const [resultMsg, setResultMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [permission, setPermission] = useState<{ manualPaperEnabled: boolean; armed: boolean; killSwitch: boolean } | null>(null);
 
   useEffect(() => {
     setLots(1);
@@ -25,6 +27,24 @@ export function OrderTicketModal({ draft, onClose, onOrderPlaced }: OrderTicketM
     setConfirming(false);
     setResultMsg(null);
   }, [draft]);
+
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/algo/status', { cache: 'no-store' }).then((response) => response.ok ? response.json() : null).then((data) => {
+      if (active && data?.config) setPermission({
+        manualPaperEnabled: Boolean(data.config.manualPaperEnabled),
+        armed: Boolean(data.config.armed),
+        killSwitch: Boolean(data.config.killSwitch),
+      });
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [draft]);
+
+  const blockedReason = permission?.killSwitch
+    ? 'Kill switch is active. This blocks all new entries.'
+    : permission && !permission.manualPaperEnabled
+      ? 'Manual paper entries are disabled in Trading Safety settings.'
+      : null;
 
   const quantity = lots * draft.lotSize;
   const fillPrice = orderType === 'MARKET'
@@ -58,6 +78,7 @@ export function OrderTicketModal({ draft, onClose, onOrderPlaced }: OrderTicketM
         delta: draft.delta ?? (draft.optionType === 'CE' ? 0.5 : -0.5),
         entryPrice: fillPrice,
         priceSource: draft.source === 'upstox_live' ? 'upstox_live' : 'spot_delta_estimate',
+        quoteTime: draft.quoteTime,
       });
       setResultMsg({ ok: true, text: `Paper buy recorded in the durable ledger: ${quantity} ${draft.strike} ${draft.optionType} at ₹${fillPrice.toFixed(2)}.` });
       setConfirming(false);
@@ -118,12 +139,17 @@ export function OrderTicketModal({ draft, onClose, onOrderPlaced }: OrderTicketM
       <div className="flex items-center justify-between border-t border-[var(--nd-border)] pt-2.5 text-[11px] text-[var(--nd-muted)]"><span>Total paper debit · {quantity} units</span><strong className="font-mono text-[var(--nd-ink)]">{formatInr(paperDebit)}</strong></div>
 
       {draft.source !== 'upstox_live' && <div className="rounded-lg border border-[#F1DEAA] bg-[#FFFBEE] px-3 py-2 text-[10px] leading-relaxed text-[#765800]">This option premium is modelled from spot, not a live contract quote. The paper ledger will mark it with a spot-delta estimate.</div>}
-      {confirming && <div className="flex items-start gap-2 rounded-lg border border-[#F59E0B]/40 bg-[#FFFBEB] px-3 py-2 text-[11px] text-[#92400E]"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>Confirm paper buy: <strong>{quantity} {draft.strike} {draft.optionType}</strong> at ₹{fillPrice.toFixed(2)}. This is saved in this browser only.</span></div>}
+      {confirming && <div className="flex items-start gap-2 rounded-lg border border-[#F59E0B]/40 bg-[#FFFBEB] px-3 py-2 text-[11px] text-[#92400E]"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>Confirm paper buy: <strong>{quantity} {draft.strike} {draft.optionType}</strong> at ₹{fillPrice.toFixed(2)}. This is committed to the local SQLite paper ledger only; no broker order is sent.</span></div>}
       {resultMsg && <div role="status" className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] ${resultMsg.ok ? 'border-[var(--nd-accent)]/50 bg-[var(--nd-accent-soft)] text-[var(--nd-accent)]' : 'border-[#EB5B3C]/40 bg-[var(--nd-danger-soft)] text-[var(--nd-danger)]'}`}>{resultMsg.ok ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" /> : <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />}<span>{resultMsg.text}</span></div>}
 
+      {blockedReason && <div role="alert" className="space-y-2 rounded-lg border border-[#EB5B3C]/40 bg-[var(--nd-danger-soft)] px-3 py-2 text-[11px] text-[var(--nd-danger)]">
+        <div className="font-semibold">Paper entry blocked</div>
+        <div>{blockedReason} Observation monitoring remains enabled; automatic paper execution is separate.</div>
+        <button type="button" onClick={onNavigateSettings} className="font-semibold underline underline-offset-2">Open Trading Safety settings</button>
+      </div>}
       <div className="grid grid-cols-2 gap-2 pt-0.5">
         <button type="button" onClick={() => confirming ? setConfirming(false) : onClose()} className="rounded-lg bg-[var(--nd-surface-muted)] py-2.5 text-xs font-semibold text-[var(--nd-body)] hover:bg-[var(--nd-border)]">{confirming ? 'Cancel' : 'Close'}</button>
-        <button type="button" disabled={draft.side !== 'BUY'} onClick={handleBuyPaper} className="rounded-lg bg-[var(--nd-accent)] py-2.5 text-xs font-semibold text-white hover:bg-[var(--nd-accent-hover)] disabled:cursor-not-allowed disabled:opacity-50">{confirming ? 'Confirm Paper Buy' : 'Review Paper Buy'}</button>
+        <button type="button" disabled={draft.side !== 'BUY' || Boolean(blockedReason)} onClick={handleBuyPaper} className="rounded-lg bg-[var(--nd-accent)] py-2.5 text-xs font-semibold text-white hover:bg-[var(--nd-accent-hover)] disabled:cursor-not-allowed disabled:opacity-50">{confirming ? 'Confirm Paper Buy' : 'Review Paper Buy'}</button>
       </div>
     </div>
   </div>;

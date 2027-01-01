@@ -25,6 +25,7 @@ export interface ManualPaperOrder {
   exitPrice?: number;
   exitTime?: number;
   lastTickAt?: number;
+  quoteTime?: number;
   priceSource: 'upstox_live' | 'spot_delta_estimate';
   dataStatus?: 'LIVE_BROKER' | 'ESTIMATED_OPTION' | 'STALE';
 }
@@ -97,7 +98,11 @@ export async function createDurableManualPaperOrder(order: Omit<ManualPaperOrder
       requestedPrice: order.entryPrice,
       fillPrice: order.entryPrice,
       dataSource: order.priceSource === 'upstox_live' ? 'UPSTOX_LIVE' : 'ESTIMATED_OPTION',
-      quoteTime: order.lastTickAt ? Math.floor(order.lastTickAt / 1000) : 0,
+      quoteTime: order.quoteTime
+        ? Math.floor((order.quoteTime > 1e12 ? order.quoteTime : order.quoteTime * 1000) / 1000)
+        : order.lastTickAt
+        ? Math.floor(order.lastTickAt / 1000)
+        : 0,
     }),
   });
   const payload = await response.json().catch(() => ({})) as { order?: Record<string, unknown>; error?: string };
@@ -138,6 +143,78 @@ export function applyManualPaperTicks(orders: ManualPaperOrder[], ticks: UpstoxM
       priceSource: 'upstox_live' as const,
     };
   });
+}
+
+export interface ManualPaperExitResult {
+  orders: ManualPaperOrder[];
+  exited: ManualPaperOrder[];
+  remainingQuantity: number;
+}
+
+function assertManualPaperExit(order: ManualPaperOrder, quantity: number, now: number): void {
+  if (order.status !== 'open') throw new Error('The paper position is already closed.');
+  if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('Exit quantity must be a positive whole number.');
+  if (quantity > order.quantity) throw new Error('Exit quantity cannot exceed the open quantity.');
+  if (quantity !== order.quantity && quantity % Math.max(1, order.lotSize) !== 0) {
+    throw new Error(`Partial exits must use whole lots of ${order.lotSize}.`);
+  }
+  if (order.dataStatus !== 'LIVE_BROKER' || !order.lastTickAt || now - order.lastTickAt < -5_000 || now - order.lastTickAt > STALE_QUOTE_MS) {
+    throw new Error('Exit blocked: a fresh broker quote is required.');
+  }
+  if (!Number.isFinite(order.currentPrice) || order.currentPrice <= 0) throw new Error('Exit blocked: the broker quote is invalid.');
+}
+
+const STALE_QUOTE_MS = 60_000;
+
+/** Pure, auditable browser-paper close operation. It never creates a broker order. */
+export function closeManualPaperOrders(
+  orders: ManualPaperOrder[],
+  orderId: string,
+  quantity: number,
+  now = Date.now(),
+): ManualPaperExitResult {
+  const target = orders.find((order) => order.id === orderId);
+  if (!target) throw new Error('Paper position not found.');
+  assertManualPaperExit(target, quantity, now);
+  const exitId = `${target.id}:exit:${now}`;
+  const closed: ManualPaperOrder = {
+    ...target,
+    id: exitId,
+    quantity,
+    lots: quantity / Math.max(1, target.lotSize),
+    status: 'closed',
+    exitPrice: target.currentPrice,
+    exitTime: now,
+  };
+  const remainingQuantity = target.quantity - quantity;
+  const next = orders.flatMap((order) => {
+    if (order.id !== orderId) return [order];
+    if (remainingQuantity === 0) return [{ ...order, status: 'closed' as const, exitPrice: order.currentPrice, exitTime: now }];
+    return [{ ...order, quantity: remainingQuantity, lots: remainingQuantity / Math.max(1, order.lotSize) }, closed];
+  });
+  return { orders: next, exited: [closed], remainingQuantity };
+}
+
+export function exitManualPaperOrder(orderId: string, quantity: number, now = Date.now()): ManualPaperExitResult {
+  const result = closeManualPaperOrders(readManualPaperOrders(), orderId, quantity, now);
+  writeManualPaperOrders(result.orders);
+  return result;
+}
+
+export function exitAllManualPaperOrders(now = Date.now()): ManualPaperExitResult {
+  const open = readManualPaperOrders().filter((order) => order.status === 'open');
+  if (!open.length) throw new Error('There are no open browser-paper positions.');
+  for (const order of open) assertManualPaperExit(order, order.quantity, now);
+  let current = readManualPaperOrders();
+  const exited: ManualPaperOrder[] = [];
+  for (const order of open) {
+    const result = closeManualPaperOrders(current, order.id, order.quantity, now);
+    current = result.orders;
+    exited.push(...result.exited);
+  }
+  const result = { orders: current, exited, remainingQuantity: 0 };
+  writeManualPaperOrders(current);
+  return result;
 }
 
 const VALID_INSTRUMENT_KEY = /^(NSE_INDEX|NSE_FO|BSE_FO|NSE_EQ|BSE_EQ)\|[A-Za-z0-9 _-]+$/;

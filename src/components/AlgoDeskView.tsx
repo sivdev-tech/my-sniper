@@ -640,6 +640,36 @@ export function AlgoDeskView({ onStatusChange, onNavigateTab, onRequestModeChang
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--nd-border)] bg-[var(--nd-surface-muted)] px-3 py-2.5">
+          <div>
+            <div className="text-xs font-semibold text-[var(--nd-ink)]">Manual paper entries</div>
+            <div className="text-[10px] text-[var(--nd-muted)]">Independent permission for reviewed CE/PE tickets. It does not arm automatic strategy execution.</div>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--nd-ink)]">
+            <input
+              type="checkbox"
+              checked={draft.manualPaperEnabled}
+              onChange={(event) => updateDraft('manualPaperEnabled', event.target.checked)}
+              disabled={busy || draft.mode !== 'paper'}
+            />
+            {draft.manualPaperEnabled ? 'Enabled' : 'Disabled'}
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Trading permission readiness">
+          {[
+            ['Observation', true, 'Monitoring only'],
+            ['Manual paper', draft.manualPaperEnabled && !draft.killSwitch && draft.mode === 'paper', 'Reviewed entries'],
+            ['Automatic paper', draft.armed && draft.acceptAllSignals && !draft.killSwitch && draft.mode === 'paper', 'Strategy entries'],
+            ['Live broker', false, 'Disabled in release'],
+          ].map(([label, ready, detail]) => (
+            <div key={String(label)} className={`rounded-lg border px-2.5 py-2 ${ready ? 'border-[var(--nd-accent)]/40 bg-[var(--nd-accent-soft)]' : 'border-[var(--nd-border)] bg-[var(--nd-surface)]'}`}>
+              <div className="text-[10px] font-semibold text-[var(--nd-ink)]">{String(label)}</div>
+              <div className={`mt-0.5 text-[10px] font-medium ${ready ? 'text-[var(--nd-accent)]' : 'text-[var(--nd-muted)]'}`}>{ready ? 'READY' : 'BLOCKED'} · {String(detail)}</div>
+            </div>
+          ))}
+        </div>
+
         <div className="flex flex-wrap items-end justify-between gap-4 border-t border-[var(--nd-border)] pt-4">
           <div className="flex flex-wrap items-end gap-3.5">
             <label className="block space-y-1">
