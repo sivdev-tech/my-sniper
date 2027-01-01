@@ -16,6 +16,11 @@ curl -fsS http://localhost:3000/api/upstox/status
 
 Confirm one worker, a current heartbeat, `fenced=true`, authenticated broker status, the exact monitored mapping and the required safety flags. A health response does not prove that the worker loaded the latest source.
 
+The environment file and SQLite database files must remain owner-only (`0600`).
+If a maintenance tool recreates `data/niftydesk.sqlite-wal` or
+`data/niftydesk.sqlite-shm` with broader permissions, correct only those
+explicit files and re-check the service; do not copy or replace the database.
+
 ## Install or reload the user service
 
 Do not run these automatically. The current acceptance intentionally did not restart the service.
@@ -33,9 +38,19 @@ If the user bus is unavailable, run the same commands from a logged-in desktop s
 
 ## Verify the actual service contract
 
-The verified template uses the Node executable `/home/venkat/.nvm/versions/node/v22.23.2/bin/node`, working directory `/home/venkat/my-sniper`, environment file `/home/venkat/.config/niftydesk/niftydesk.env`, SQLite `/home/venkat/my-sniper/data/niftydesk.sqlite`, command `npm run start` (`tsx server.ts`), port 3000, `Restart=on-failure` with a 5-second delay, SIGINT stop and a 30-second stop timeout. The source now defaults the bind host to `127.0.0.1`; `HOST=0.0.0.0` is an explicit LAN exposure choice and must not be used without a strong existing `APP_PASSWORD` and firewall policy.
+The verified template uses the Node executable `/home/venkat/.nvm/versions/node/v22.23.2/bin/node`, working directory `/home/venkat/my-sniper`, environment file `/home/venkat/.config/niftydesk/niftydesk.env`, SQLite `/home/venkat/my-sniper/data/niftydesk.sqlite`, command `npm run start` (`tsx server.ts`), port 3000, `Restart=on-failure` with a 5-second delay, SIGINT stop and a 30-second stop timeout. The active drop-in now sets `NODE_ENV=production` and `HOST=127.0.0.1`; the listener is loopback-only. Do not use `HOST=0.0.0.0` without a strong existing `APP_PASSWORD` and firewall policy.
 
-The inspected active unit does not set `NODE_ENV`, so it is running the Vite middleware/HMR development path. A production-serving mode is supported by adding `Environment=NODE_ENV=production` to the service and restarting with approval. This serves the existing `dist` build and removes Vite HMR; no dependency installation is required. The unit was not changed automatically.
+The active production unit serves the existing `dist` build and has no Vite HMR client. The current verified PIDs are npm `162548` and Node listener `162572`, with one listener on `127.0.0.1:3000`. Do not restart again without approval.
+
+OAuth token persistence follows the service's environment source: set
+`NIFTYDESK_ENV_FILE` when a custom file is used; otherwise an existing
+`~/.config/niftydesk/niftydesk.env` is selected before the repository `.env`.
+The callback writes atomically with mode `0600`, never displays the token and
+updates the in-memory process only after token exchange. If the service file
+contains a blank `UPSTOX_ACCESS_TOKEN`, reconnect through OAuth and verify
+read-only status, then restart once with approval so systemd loads the newly
+persisted value. Never copy a token into a shell command or reuse an expired
+token.
 
 Inspect without changing state:
 
@@ -53,7 +68,12 @@ Use the Automation page's read-only verification or:
 curl -fsS 'http://localhost:3000/api/upstox/verify?force=1'
 ```
 
-The response must be treated as a status check only. Never expose the access token or replace the secure environment file with a shell command containing credentials. If verification fails, keep monitoring blocked and do not retry rapidly against broker rate limits.
+The response must be treated as a status check only. Never expose the access token or replace the secure environment file with a shell command containing credentials. If application authentication is configured, log in through the local UI before calling protected status, research or Automation endpoints. If verification fails, keep monitoring blocked and do not retry rapidly against broker rate limits.
+
+At the final 1 January 2027 verification, `APP_PASSWORD` was empty in the
+service environment, so protected research and Automation endpoints correctly
+returned HTTP 401. Configure the user's existing password before claiming an
+authenticated API or browser acceptance.
 
 ## Data recovery
 
@@ -97,3 +117,34 @@ The expected state is `enabled=true`, a valid `nextScheduledTask` when the excha
 ## Operating limitations
 
 The local service is not an unattended cloud worker. Laptop sleep, logout, power loss, network loss, broker token expiry and Upstox throttling interrupt observation. Vercel is not a substitute for this SQLite-backed worker: the inspected deployment reports no durable storage/background execution and lacks the research route.
+
+## Current operational state — 1 January 2027
+
+The approved configuration is now active. systemd loads
+`/home/venkat/.config/niftydesk/niftydesk.env` with owner-only mode `0600` and
+starts the production server from `/home/venkat/my-sniper` using Node
+`v22.23.2`, `NODE_ENV=production`, `HOST=127.0.0.1`, and `npm run start`.
+There is exactly one listener on `127.0.0.1:3000`; do not start another local
+server or restart this unit without approval.
+
+APP_PASSWORD was entered through a hidden prompt. It must never be printed,
+placed in chat, committed, or copied into a shell command. Upstox OAuth has
+been reconnected and read-only verification reports `AUTHENTICATED`; token
+presence is verified in the service-loaded environment file without exposing
+the token.
+
+Observation only is ON. The worker heartbeat is current and the next scheduled
+job is `health` at `2027-01-01 08:45 IST`. Observation collects market data,
+persists synchronized candles, evaluates registered strategies, tracks
+opportunities, performs recovery and produces research reports. It cannot arm
+execution or create orders, fills or positions. PAPER, `armed=false`,
+`killSwitch=true`, `acceptAllSignals=false`, `liveTradingEnabled=false`,
+automatic paper execution and Telegram remain disabled.
+
+The authenticated data-health check is 31 Dec 2026: 75 expected, 75 collected
+for spot/CE/PE, 75 synchronized and 100% complete. Exact monitored contracts
+are NIFTY 25100 CE/PE, expiry 5 Jan 2027, lot size 65, tick size 5, with keys
+`NSE_FO|43995` and `NSE_FO|43999`. Existing order/fill/position counts remain
+unchanged at 4/4/2. The only remaining blocker is that no actual 1 January
+market-hours session has completed; do not claim live-session readiness or
+trading results before observing one.

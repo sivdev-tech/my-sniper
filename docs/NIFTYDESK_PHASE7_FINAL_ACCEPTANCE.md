@@ -95,3 +95,81 @@ Before edits, SQLite was copied with `VACUUM INTO` to `data/checkpoints/phase7-2
 3. Approve a separate service-unit hardening change: `NODE_ENV=production` and a controlled restart to load the loopback default host.
 4. Complete the manual mobile checklist at 375×812, 390×844 and 768×1024.
 5. Collect at least 20 independent sessions before considering any strategy parameter or execution-policy decision.
+
+## Final operational verification — 1 January 2027
+
+This is the final read-only verification after the user's approved service
+restart. No second restart, order, fill, position mutation, Telegram delivery
+or market-data fabrication was performed.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| systemd runtime | **PASS** | `niftydesk.service` is active; npm PID `162548`, Node listener PID `162572`; startup `06:21:29 IST`; working directory `/home/venkat/my-sniper`; Node `v22.23.2`. |
+| production host | **PASS** | The active unit drop-in sets `NODE_ENV=production` and `HOST=127.0.0.1`. |
+| single listener | **PASS** | Exactly one listener: `127.0.0.1:3000` owned by Node PID `162572`; no competing listener was found. |
+| local file permissions | **PASS** | The service environment and SQLite database/WAL/SHM are owner-only (`0600`); no records were changed. |
+| frontend serving mode | **PASS** | `/` returned HTTP 200 and the production `/assets/index-Yc4JB2UJ.js` returned HTTP 200. The HTML references hashed `/assets/...` files and contains no `@vite/client`. |
+| public health | **PASS** | `/api/health` returned HTTP 200 with durable storage/background execution and `liveTradingEnabled=false`. |
+| authenticated APIs | **BLOCKED** | `/api/research/fundflow/sessions` and `/api/automation/status` returned HTTP 401 because the service environment has an empty `APP_PASSWORD`; no application session can be created until the user configures an existing strong password. |
+| Upstox session | **FAIL** | The masked status reports `configured=true`, API key/secret/redirect URI present, `hasAccessToken=false`, `CONFIGURED_NOT_VERIFIED`, reason `ACCESS_TOKEN_MISSING`. No live broker data is claimed. |
+| token persistence fix | **PASS (source), PENDING (runtime)** | OAuth persistence now targets `NIFTYDESK_ENV_FILE`, or the existing `~/.config/niftydesk/niftydesk.env`, before falling back to the repository `.env`. This fixes the mismatch where systemd loaded one file while OAuth wrote another. It requires the next approved restart to become active; no restart was performed here. |
+| observation | **BLOCKED / OFF** | SQLite `MonitoringSettings.enabled=false`; the UI shows Observation only unchecked. It was not enabled without explicit approval. `nextScheduledTask` is therefore correctly null. |
+| worker | **PASS** | `niftydesk-algo-worker` PID `162572` is `RUNNING` with a current heartbeat; SQLite integrity check returned `ok`. |
+| safety | **PASS** | Persisted monitoring state remains PAPER, `armed=false`, `killSwitch=true`, `acceptAllSignals=false`, `liveTradingEnabled=false`, Telegram disabled. Observation code has no order/fill/position path. |
+| January 1 preparation | **PASS (persisted), BLOCKED (fresh broker recheck)** | The persisted NIFTY record matches previous close `25309.90`, Fund Flow `25300`, reference `25400 CE ₹70.85` / `25200 PE ₹96.30`, expiry `2027-01-05`; derived SNIPPER `83.575`, H1 `25383.575`, H2 `25321.8214325`, L2 `25278.1785675`, L1 `25216.425`, opposite threshold `91.575`. |
+| exact contracts | **PASS (persisted prior verification), BLOCKED (new Jan 1 verification)** | Persisted monitored mappings are NIFTY `25100 CE NSE_FO|43995` / `25100 PE NSE_FO|43999` for 31 Dec and `25300 CE NSE_FO|44014` / `25300 PE NSE_FO|44042` for 30 Dec, expiry `2027-01-05`, lot size `65`, tick size `5`. A new Jan 1 broker mapping was not fabricated without an active Upstox session. |
+| scheduled jobs | **BLOCKED by design** | No Jan 1 jobs were scheduled because monitoring is disabled. The configured schedule remains 08:45 health, 09:00 calendar, 09:10 preparation, 09:15 observation, 09:20 candle check, 15:15 cutoff, 15:30 finalize, 15:50 archive, 16:00 report and 16:10 summary. |
+| resource usage | **PASS** | Current systemd cgroup memory is `94,658,560` bytes (~90 MiB); Node RSS is `122,776` KiB. This is below the prior development sample of ~198 MiB cgroup / ~243 MB Node RSS, and HMR is now absent. |
+
+### Required user actions before observation acceptance
+
+1. Configure the existing application password in the service environment file
+   without sharing it in chat, then perform one approved service restart. This
+   makes authenticated research and Automation status APIs usable and keeps
+   protected financial routes behind login.
+2. Reconnect Upstox through the local OAuth button and complete read-only
+   verification. The corrected persistence path will write the token to the
+   service-loaded environment file; do not paste or reuse a token manually.
+3. Give explicit approval to enable **Observation only**. Then verify a live
+   heartbeat, a valid next scheduled job and no new rows in orders, fills or
+   positions.
+
+## Final operational configuration completion — 1 January 2027
+
+The three actions listed above are complete under the user's explicit approval:
+the service environment was configured securely, the service was restarted
+once, Upstox was reconnected through OAuth, and Observation only was enabled.
+No additional restart or execution action was taken.
+
+- **Runtime PASS:** systemd loads `/home/venkat/.config/niftydesk/niftydesk.env`
+  with mode `0600`; the active service is production-only on `127.0.0.1`, with
+  one listener on port 3000. npm PID `169110` started at `06:32:55 IST`; Node
+  listener PID `169136` owns the socket.
+- **API/security PASS:** health, authenticated Research and authenticated
+  Automation all return HTTP 200. Unauthenticated Research and Automation
+  return HTTP 401. The frontend serves hashed production assets with no Vite
+  HMR marker. The SQLite integrity check is `ok`.
+- **Broker PASS:** Upstox reports `AUTHENTICATED` and `verified=true` for the
+  masked account `•••B58`. The access token is present in the service-loaded
+  environment file, but its value was never printed, copied or committed.
+- **Observation PASS:** `enabled=true`, Observation only is ON, the worker is
+  RUNNING with a current heartbeat, and the next valid job is health at
+  `2027-01-01 08:45 IST`. The UI explicitly states that monitoring cannot arm
+  trading or create orders.
+- **Data PASS:** the authenticated data-health endpoint returns 31 Dec 2026
+  with 75 expected, 75 collected for spot/CE/PE, 75 synchronized and 100%
+  completeness. Recovery is recorded as completed with exact monitored keys
+  `NSE_FO|43995` (25100 CE) and `NSE_FO|43999` (25100 PE), expiry 2027-01-05,
+  lot size 65 and tick size 5.
+- **Safety PASS:** PAPER, `armed=false`, `killSwitch=true`,
+  `acceptAllSignals=false`, `liveTradingEnabled=false`, automatic paper
+  execution disabled and Telegram disabled remain unchanged. Existing SQLite
+  counts are 4 paper orders, 4 fills and 2 positions before and after
+  Observation activation.
+- **Jan 1 boundary:** the persisted preparation source row contains the
+  verified close, Fund Flow, expiry and reference premiums. The next session
+  has not yet been observed, so no live-session result or signal is claimed.
+
+The 130-test baseline remains preserved. No source changes were required for
+this operational completion; only the acceptance/runbook documentation and
+owner-only permissions on the existing local runtime files were updated.

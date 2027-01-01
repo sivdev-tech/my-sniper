@@ -917,3 +917,57 @@ are in `docs/NIFTYDESK_PHASE7_FINAL_ACCEPTANCE.md`,
 `docs/NIFTYDESK_RELEASE_CHECKLIST.md`. The final decision is conditional: the
 source is safe and validated, but unattended monitoring, forward-session
 acceptance and live trading remain blocked.
+
+## Final operational verification — 1 January 2027
+
+The user-approved service restart is now verified as production-only:
+
+- **PASS:** systemd is active with `NODE_ENV=production`, `HOST=127.0.0.1`,
+  one Node listener on `127.0.0.1:3000`, and hashed production assets with no
+  `@vite/client` HMR marker.
+- **PASS:** health is HTTP 200; the service uses the expected working directory
+  and Node `v22.23.2`. Current cgroup memory is about 90 MiB and Node RSS is
+  about 120 MiB, below the earlier development sample.
+- **BLOCKED:** protected research and Automation APIs return HTTP 401 because
+  the service environment has no configured application password. No
+  unauthenticated workaround was used.
+- **FAIL:** Upstox has no active access token (`ACCESS_TOKEN_MISSING`). The
+  persistence defect was corrected in source: OAuth now writes atomically to
+  the service-loaded environment file when present. It needs a future approved
+  restart after a real OAuth reconnection; no token was printed or reused.
+- **BLOCKED/OFF:** observation remains disabled, so no next job is scheduled.
+  PAPER, disarmed, kill switch, live-trading and automatic-paper-execution
+  safety controls remain unchanged.
+- **PASS (persisted):** the January 1 NIFTY preparation and previously verified
+  exact CE/PE mappings, expiry, lot size and tick-size metadata remain intact.
+  A fresh January 1 broker mapping was not claimed without authentication.
+
+See `docs/NIFTYDESK_PHASE7_FINAL_ACCEPTANCE.md` for the evidence table and
+`docs/NIFTYDESK_OPERATIONS_RUNBOOK.md` for exact user-side remediation.
+
+## Final operational configuration completion — 1 January 2027
+
+This section supersedes the earlier pending configuration snapshot above. The
+user approved one controlled restart, secure application-password setup,
+Upstox OAuth reconnection, and Observation-only activation. No second restart,
+order, fill, position mutation, Telegram delivery, or fabricated market data
+was performed.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Service environment | **PASS** | systemd loads `/home/venkat/.config/niftydesk/niftydesk.env`; it is mode `0600`. |
+| Runtime | **PASS** | `niftydesk.service` is active; npm PID `169110`, Node listener PID `169136`; startup `06:32:55 IST`; Node `v22.23.2`; `NODE_ENV=production`; `HOST=127.0.0.1`. |
+| Listener and frontend | **PASS** | Exactly one listener on `127.0.0.1:3000`; root HTTP 200; hashed production assets load; no `@vite/client` HMR marker. |
+| Health and storage | **PASS** | `/api/health` HTTP 200; `appAuthEnabled=true`, durable storage/background execution true; SQLite `PRAGMA integrity_check` returned `ok`. |
+| Authentication | **PASS** | APP_PASSWORD was configured through hidden input and is not recorded here. Login succeeds; protected Research and Automation APIs return HTTP 200; unauthenticated calls return HTTP 401. |
+| Upstox | **PASS** | Read-only OAuth session is `AUTHENTICATED`, verified, account masked as `•••B58`; access-token presence is confirmed without displaying the token. |
+| Observation | **PASS** | Automation shows `enabled=true`, Observation only ON, worker RUNNING, and next job `health · 2027-01-01 08:45 IST`. |
+| Data health | **PASS** | 31 Dec session has 75/75 spot, CE and PE candles, 75 synchronized, 100% completeness, successful collection and recovery timestamps, exact mapping and lot/tick metadata. |
+| Execution isolation | **PASS** | Safety remains PAPER, `armed=false`, `killSwitch=true`, `acceptAllSignals=false`, `liveTradingEnabled=false`, automatic paper execution disabled and Telegram disabled. Existing counts remain 4 paper orders, 4 fills and 2 positions; Observation added none. |
+| Jan 1 preparation | **PASS / session pending** | Persisted NIFTY Jan 1 source row contains close `25309.90`, Fund Flow `25300`, expiry `2027-01-05`, reference CE/PE premiums `70.85`/`96.30`. No Jan 1 market-session result is claimed before observation. |
+| Resource use | **PASS** | Current cgroup memory is about 98 MiB, below the earlier development sample of about 198 MiB; production serving has no HMR. |
+
+The only genuine remaining blocker is evidence, not configuration: no actual
+January 1 market-hours observation has completed yet. The service is ready to
+observe when the exchange calendar reaches the scheduled jobs, but no live
+session, signal, order, fill, or profitability result is claimed in advance.
